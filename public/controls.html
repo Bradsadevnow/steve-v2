@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Steve — Operator Controls</title>
+    <style>
+      :root {
+        --bg: #0b0f17;
+        --panel: #131a26;
+        --panel-2: #192233;
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #eef2ff;
+        --muted: #93a1bc;
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.15);
+        --green: #22c55e;
+        --amber: #f59e0b;
+        --red: #ef4444;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        line-height: 1.45;
+      }
+
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(15, 21, 32, 0.9);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        backdrop-filter: blur(10px);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 18px;
+      }
+
+      .pills {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+
+      .pill strong {
+        color: var(--text);
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--amber);
+      }
+
+      .dot.ok {
+        background: var(--green);
+      }
+
+      .dot.err {
+        background: var(--red);
+      }
+
+      .btn {
+        appearance: none;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--text);
+        padding: 8px 13px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+        transition: border-color 120ms ease, background 120ms ease;
+      }
+
+      .btn:hover {
+        border-color: var(--accent);
+      }
+
+      .btn.primary {
+        background: #0284c7;
+        border-color: #38bdf8;
+      }
+
+      .btn.primary:hover {
+        background: #0369a1;
+      }
+
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 24px;
+        display: grid;
+        grid-template-columns: 1.55fr 1fr;
+        gap: 20px;
+      }
+
+      @media (max-width: 920px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+      }
+
+      .card h2 {
+        margin: 0 0 12px;
+        font-size: 15px;
+        letter-spacing: 0.01em;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .subtext {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      .pose-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+        gap: 12px;
+      }
+
+      .pose-btn {
+        text-align: left;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+        color: var(--text);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        transition: transform 100ms ease, border-color 120ms ease, background 120ms ease;
+      }
+
+      .pose-btn:hover {
+        border-color: var(--accent);
+        transform: translateY(-1px);
+      }
+
+      .pose-btn.active {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        box-shadow: 0 0 0 1px var(--accent) inset;
+      }
+
+      .pose-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .pose-name {
+        font-weight: 600;
+        font-size: 15px;
+      }
+
+      .pose-key {
+        font-size: 11px;
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 1px 6px;
+      }
+
+      .pose-desc {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .pose-meta {
+        margin-top: 2px;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .tag {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 2px 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--muted);
+      }
+
+      .tag.impulse {
+        color: #fbbf24;
+        background: rgba(245, 158, 11, 0.14);
+      }
+
+      .tag.vrma {
+        color: #4ade80;
+        background: rgba(34, 197, 94, 0.14);
+      }
+
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .seg-btn {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        border-radius: 8px;
+        padding: 6px 11px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .seg-btn.active {
+        color: var(--text);
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .field-label {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+        display: block;
+      }
+
+      .toggles {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      label.toggle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        background: var(--panel-2);
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        cursor: pointer;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 92px;
+        background: #0c111b;
+        color: #dbeafe;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        resize: vertical;
+      }
+
+      .error-msg {
+        color: #fca5a5;
+        font-size: 12px;
+        min-height: 18px;
+      }
+
+      .history-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 220px;
+        overflow-y: auto;
+        font-size: 12px;
+      }
+
+      .history-item {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+      }
+
+      .history-item .muted {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>Steve Operator Controls</h1>
+        <div class="pills">
+          <span class="pill">
+            <span id="conn-dot" class="dot"></span>
+            <span id="conn-text">Connecting…</span>
+          </span>
+          <span class="pill">Stage tabs: <strong id="stage-count">0</strong></span>
+          <span class="pill">Active: <strong id="active-pose-label">neutral</strong></span>
+          <span class="pill">Sticky base: <strong id="sticky-pose-label">neutral</strong></span>
+        </div>
+      </div>
+
+      <div class="pills">
+        <button id="burst-btn" class="btn">Fireworks Burst!</button>
+        <button id="reset-btn" class="btn">Reset to Neutral (Esc)</button>
+        <a class="btn primary" href="/stage" target="_blank" rel="noopener">Open Stage Tab</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="stack">
+        <div class="card">
+          <h2>
+            <span>Bundled Poses (Phase 1)</span>
+            <span class="subtext">Keys 1–9 · Click any pose mid-motion to test interruption</span>
+          </h2>
+          <div id="pose-grid" class="pose-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>Phase 2 AI Payload Simulator</span>
+            <span class="subtext">Tests server validation via POST /api/pose</span>
+          </h2>
+          <label class="field-label" for="ai-json">Model JSON output</label>
+          <textarea id="ai-json">{
+  "response": "Oh, absolutely not.",
+  "pose": "annoyed"
+}</textarea>
+          <div class="row" style="margin-top: 10px; justify-content: space-between; align-items: center;">
+            <span id="ai-error" class="error-msg"></span>
+            <button id="send-ai-btn" class="btn primary">Send AI Payload</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="stack">
+        <div class="card">
+          <h2>
+            <span>Stage &amp; StreamYard Framing</span>
+          </h2>
+
+          <div style="margin-bottom: 12px;">
+            <span class="field-label">Background</span>
+            <div id="bg-buttons" class="row">
+              <button class="seg-btn" data-bg="studio">Studio</button>
+              <button class="seg-btn" data-bg="green">Green</button>
+              <button class="seg-btn" data-bg="blue">Blue</button>
+              <button class="seg-btn" data-bg="slate">Slate</button>
+              <button class="seg-btn" data-bg="transparent">Transparent</button>
+            </div>
+          </div>
+
+          <div>
+            <span class="field-label">Camera Preset</span>
+            <div id="cam-buttons" class="row">
+              <button class="seg-btn" data-cam="bust">Bust</button>
+              <button class="seg-btn" data-cam="waist">Waist</button>
+              <button class="seg-btn" data-cam="full">Full Body</button>
+            </div>
+          </div>
+
+          <div class="toggles">
+            <label class="toggle">
+              <span>Natural Blinking</span>
+              <input id="toggle-blink" type="checkbox" checked />
+            </label>
+            <label class="toggle">
+              <span>Idle Breathing &amp; Micro-Motion</span>
+              <input id="toggle-idle" type="checkbox" checked />
+            </label>
+            <label class="toggle">
+              <span>Pose VFX (Glitter, Hearts &amp; Fireworks)</span>
+              <input id="toggle-vfx" type="checkbox" checked />
+            </label>
+            <label class="toggle">
+              <span>Show Response Caption on Stage</span>
+              <input id="toggle-caption" type="checkbox" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>Transition Log</span>
+            <span class="subtext">Latest 25</span>
+          </h2>
+          <div id="history-list" class="history-list"></div>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="/js/controls.js"></script>
+  </body>
+</html>

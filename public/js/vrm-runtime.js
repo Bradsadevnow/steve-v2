@@ -1,0 +1,554 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
+import { SteveVfxLayer } from '/js/vfx-layer.js';
+
+const EXPRESSION_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh'];
+const CONTROLLED_BONES = [
+  'spine',
+  'chest',
+  'neck',
+  'head',
+  'leftShoulder',
+  'leftUpperArm',
+  'leftLowerArm',
+  'leftHand',
+  'rightShoulder',
+  'rightUpperArm',
+  'rightLowerArm',
+  'rightHand',
+  'leftIndexProximal',
+  'leftIndexIntermediate',
+  'leftMiddleProximal',
+  'leftMiddleIntermediate',
+  'leftRingProximal',
+  'leftRingIntermediate',
+  'leftLittleProximal',
+  'leftLittleIntermediate',
+  'rightIndexProximal',
+  'rightIndexIntermediate',
+  'rightMiddleProximal',
+  'rightMiddleIntermediate',
+  'rightRingProximal',
+  'rightRingIntermediate',
+  'rightLittleProximal',
+  'rightLittleIntermediate',
+];
+
+const CAMERA_PRESETS = {
+  bust: { yOffset: -0.01, distance: 1.24, fov: 30 },
+  waist: { yOffset: -0.24, distance: 1.75, fov: 32 },
+  full: { yOffset: -0.68, distance: 2.95, fov: 34 },
+};
+
+const DEG2RAD = Math.PI / 180;
+
+function dampFactor(dt, durationMs) {
+  const tau = Math.max(0.03, (durationMs || 280) / 1000 / 3);
+  return 1 - Math.exp(-dt / tau);
+}
+
+export class SteveStageRuntime {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.poses = {};
+    this.activePoseId = 'neutral';
+    this.stageSettings = {
+      background: 'studio',
+      cameraPreset: 'bust',
+      autoBlink: true,
+      idleMotion: true,
+      effectsEnabled: true,
+    };
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 30);
+    this.camera.position.set(0, 1.42, 1.05);
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+
+    this.controls = new OrbitControls(this.camera, this.canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.enablePan = true;
+    this.controls.minDistance = 0.6;
+    this.controls.maxDistance = 4.5;
+    this.controls.target.set(0, 1.38, 0);
+
+    this.setupLighting();
+
+    this.lookTarget = new THREE.Object3D();
+    this.lookTarget.position.set(0, 1.45, 1.5);
+    this.scene.add(this.lookTarget);
+
+    this.vfx = new SteveVfxLayer(this.scene);
+
+    this.vrm = null;
+    this.headWorldY = 1.45;
+    this.mixer = null;
+    this.vrmaCache = new Map();
+    this.clipCache = new Map();
+    this.activeVrmaAction = null;
+    this.usingVrmaClip = false;
+
+    // Layer state
+    this.elapsed = 0;
+    this.poseEnteredAt = 0;
+    this.expressionWeights = Object.fromEntries(EXPRESSION_KEYS.map((k) => [k, 0]));
+    this.morphWeights = {};
+    this.morphMeshes = [];
+    this.currentBoneQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
+    this.targetBoneQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
+    this.vrmaBlendFromQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
+    this.vrmaBlendElapsed = 0;
+    this.vrmaBlendDuration = 0;
+    this.currentGazeOffset = new THREE.Vector3(0, 0, 1.5);
+
+    // Autonomic blink state
+    this.blinkTimer = 2.5;
+    this.blinkPhase = -1;
+    this.doubleBlinkPending = false;
+
+    // Scratch math objects to avoid GC pressure in render loop
+    this._euler = new THREE.Euler(0, 0, 0, 'XYZ');
+    this._motionQuat = new THREE.Quaternion();
+    this._combinedQuat = new THREE.Quaternion();
+    this._gazeGoal = new THREE.Vector3();
+
+    this.loader = new GLTFLoader();
+    this.loader.register((parser) => new VRMLoaderPlugin(parser));
+    this.loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+
+    window.addEventListener('resize', () => this.onResize());
+  }
+
+  setupLighting() {
+    const keyLight = new THREE.DirectionalLight(0xfff6ed, 1.75);
+    keyLight.position.set(1.2, 2.1, 2.2);
+    this.scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xcfe4ff, 0.75);
+    fillLight.position.set(-1.6, 1.4, 1.2);
+    this.scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x9be7ff, 0.85);
+    rimLight.position.set(0.0, 2.0, -2.0);
+    this.scene.add(rimLight);
+
+    const ambient = new THREE.HemisphereLight(0xf6f8ff, 0x2a2f3d, 0.7);
+    this.scene.add(ambient);
+  }
+
+  async loadAvatar(url = '/assets/Steve.vrm') {
+    const gltf = await this.loader.loadAsync(url);
+    const vrm = gltf.userData.vrm;
+    if (!vrm) {
+      throw new Error('Failed to parse VRM from Steve.vrm');
+    }
+
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+
+    this.morphMeshes = [];
+    vrm.scene.traverse((obj) => {
+      obj.frustumCulled = false;
+      if (obj.isMesh && obj.morphTargetDictionary && obj.morphTargetInfluences) {
+        this.morphMeshes.push(obj);
+      }
+    });
+
+    this.vrm = vrm;
+    this.scene.add(vrm.scene);
+    this.mixer = new THREE.AnimationMixer(vrm.scene);
+
+    if (vrm.lookAt) {
+      vrm.lookAt.target = this.lookTarget;
+    }
+
+    // Measure actual head bone Y for accurate camera framing
+    vrm.scene.updateMatrixWorld(true);
+    const headNode = vrm.humanoid?.getNormalizedBoneNode('head');
+    if (headNode) {
+      const pos = new THREE.Vector3();
+      headNode.getWorldPosition(pos);
+      this.headWorldY = pos.y;
+      this.vfx.setAnchorY(this.headWorldY);
+    }
+
+    this.applyCameraPreset(this.stageSettings.cameraPreset);
+    this.setPose(this.activePoseId, true);
+    return vrm;
+  }
+
+  setCatalog(poses, applyCurrent = true) {
+    this.poses = poses || {};
+    if (applyCurrent) {
+      this.setPose(this.activePoseId, true);
+    }
+  }
+
+  applyStageSettings(patch = {}) {
+    const cameraChanged = patch.cameraPreset && patch.cameraPreset !== this.stageSettings.cameraPreset;
+    const effectsChanged =
+      typeof patch.effectsEnabled === 'boolean' &&
+      patch.effectsEnabled !== this.stageSettings.effectsEnabled;
+
+    Object.assign(this.stageSettings, patch);
+    if (cameraChanged) {
+      this.applyCameraPreset(patch.cameraPreset);
+    }
+    if (effectsChanged) {
+      this.vfx.setEnabled(patch.effectsEnabled);
+    }
+  }
+
+  triggerBurst(kind = 'fireworks') {
+    this.vfx.triggerBurst(kind);
+  }
+
+  applyCameraPreset(presetName) {
+    const preset = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.bust;
+    const focusY = this.headWorldY + preset.yOffset;
+    this.camera.fov = preset.fov;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(0, focusY + 0.03, preset.distance);
+    this.controls.target.set(0, focusY, 0);
+    this.controls.update();
+  }
+
+  snapshotLiveBones(targetMap) {
+    const humanoid = this.vrm?.humanoid;
+    if (!humanoid) return;
+    for (const boneName of CONTROLLED_BONES) {
+      const node = humanoid.getNormalizedBoneNode(boneName);
+      if (node && targetMap[boneName]) {
+        targetMap[boneName].copy(node.quaternion);
+      }
+    }
+  }
+
+  async setPose(poseId, immediate = false) {
+    if (!this.poses[poseId]) return;
+
+    this.activePoseId = poseId;
+    this.poseEnteredAt = this.elapsed;
+    const poseDef = this.poses[poseId];
+    this.vfx.setPose(poseId, poseDef.effects || {}, !immediate && poseDef.lifecycle === 'impulse');
+
+    // Update procedural bone targets
+    const posture = poseDef.posture || {};
+    for (const boneName of CONTROLLED_BONES) {
+      const deg = posture[boneName] || [0, 0, 0];
+      this._euler.set(deg[0] * DEG2RAD, deg[1] * DEG2RAD, deg[2] * DEG2RAD, 'XYZ');
+      this.targetBoneQuats[boneName].setFromEuler(this._euler);
+      if (immediate) {
+        this.currentBoneQuats[boneName].copy(this.targetBoneQuats[boneName]);
+      }
+    }
+
+    // Optional VRMA clip playback if a .vrma asset exists for this pose
+    if (poseDef.vrmaAvailable && poseDef.vrma && this.vrm && this.mixer) {
+      await this.playVrmaForPose(poseId, poseDef.vrma, (poseDef.transitionMs || 280) / 1000);
+    } else if (this.activeVrmaAction) {
+      // Seed procedural slerp from current live VRMA bone pose so handoff never snaps
+      this.snapshotLiveBones(this.currentBoneQuats);
+      this.mixer.stopAllAction();
+      this.activeVrmaAction = null;
+      this.usingVrmaClip = false;
+      this.vrmaBlendDuration = 0;
+    }
+  }
+
+  async playVrmaForPose(poseId, vrmaUrl, fadeSeconds) {
+    try {
+      let clip = this.clipCache.get(vrmaUrl);
+      if (clip === undefined) {
+        let vrmAnim = this.vrmaCache.get(vrmaUrl);
+        if (vrmAnim === undefined) {
+          const gltf = await this.loader.loadAsync(vrmaUrl);
+          vrmAnim = gltf.userData.vrmAnimations?.[0] || null;
+          this.vrmaCache.set(vrmaUrl, vrmAnim);
+        }
+        clip = vrmAnim ? createVRMAnimationClip(vrmAnim, this.vrm) : null;
+        this.clipCache.set(vrmaUrl, clip);
+      }
+
+      // Guard against race condition if pose changed while loading
+      if (this.activePoseId !== poseId) return;
+
+      if (!clip) {
+        this.usingVrmaClip = false;
+        return;
+      }
+
+      const nextAction = this.mixer.clipAction(clip);
+      nextAction.enabled = true;
+      nextAction.reset();
+      nextAction.setEffectiveWeight(1);
+      nextAction.setLoop(
+        this.poses[poseId]?.lifecycle === 'impulse' ? THREE.LoopOnce : THREE.LoopRepeat,
+        Infinity,
+      );
+      nextAction.clampWhenFinished = true;
+
+      if (this.usingVrmaClip && this.activeVrmaAction && this.activeVrmaAction !== nextAction) {
+        this.activeVrmaAction.crossFadeTo(nextAction, fadeSeconds, true);
+        this.vrmaBlendDuration = 0;
+      } else {
+        // Blend smoothly from live procedural pose into the VRMA mixer
+        this.snapshotLiveBones(this.vrmaBlendFromQuats);
+        this.vrmaBlendElapsed = 0;
+        this.vrmaBlendDuration = fadeSeconds;
+      }
+
+      nextAction.play();
+      this.activeVrmaAction = nextAction;
+      this.usingVrmaClip = true;
+    } catch {
+      this.clipCache.set(vrmaUrl, null);
+      this.vrmaCache.set(vrmaUrl, null);
+      if (this.activeVrmaAction) {
+        this.snapshotLiveBones(this.currentBoneQuats);
+        this.mixer?.stopAllAction();
+        this.activeVrmaAction = null;
+      }
+      this.usingVrmaClip = false;
+    }
+  }
+
+  updateExpressions(dt, poseDef) {
+    const mgr = this.vrm?.expressionManager;
+    if (!mgr) return;
+
+    const targetExp = poseDef.expressions || {};
+    const alpha = dampFactor(dt, poseDef.transitionMs || 260);
+    const motion = poseDef.motion || {};
+
+    for (const key of EXPRESSION_KEYS) {
+      let goal = targetExp[key] ?? 0;
+
+      // Dynamic laugh mouth pulse while laughing is active
+      if (key === 'aa' && motion.laughBounce) {
+        const poseAge = this.elapsed - this.poseEnteredAt;
+        goal = 0.22 + 0.36 * (0.5 + 0.5 * Math.sin(poseAge * 16));
+      }
+
+      this.expressionWeights[key] = THREE.MathUtils.lerp(this.expressionWeights[key], goal, alpha);
+      mgr.setValue(key, this.expressionWeights[key]);
+    }
+
+    // Autonomic blink layer (suppressed softly when eyes are squinting happily)
+    let blinkWeight = 0;
+    if (this.stageSettings.autoBlink) {
+      if (this.blinkPhase >= 0) {
+        this.blinkPhase += dt / 0.16;
+        if (this.blinkPhase >= 1) {
+          this.blinkPhase = -1;
+          if (this.doubleBlinkPending) {
+            this.doubleBlinkPending = false;
+            this.blinkTimer = 0.14;
+          } else {
+            this.blinkTimer = 2.3 + Math.random() * 3.4;
+          }
+        } else {
+          blinkWeight = Math.sin(this.blinkPhase * Math.PI);
+        }
+      } else {
+        this.blinkTimer -= dt;
+        if (this.blinkTimer <= 0) {
+          this.blinkPhase = 0;
+          this.doubleBlinkPending = Math.random() < 0.18;
+        }
+      }
+
+      const happySquint = this.expressionWeights.happy || 0;
+      const maxBlink = Math.max(0.15, 1.0 - happySquint * 0.72);
+      blinkWeight = Math.min(blinkWeight, maxBlink);
+    }
+
+    mgr.setValue('blink', blinkWeight);
+  }
+
+  updateGaze(dt, poseDef) {
+    const gaze = poseDef.gaze || { x: 0, y: 0, z: 1.5 };
+    const alpha = dampFactor(dt, poseDef.transitionMs || 260);
+
+    let microX = 0;
+    let microY = 0;
+    if (this.stageSettings.idleMotion) {
+      microX = Math.sin(this.elapsed * 0.65) * 0.03 + Math.sin(this.elapsed * 1.9) * 0.01;
+      microY = Math.cos(this.elapsed * 0.52) * 0.02;
+    }
+
+    this._gazeGoal.set(gaze.x + microX, gaze.y + microY, gaze.z);
+    this.currentGazeOffset.lerp(this._gazeGoal, alpha);
+
+    this.lookTarget.position.set(
+      this.currentGazeOffset.x,
+      this.headWorldY + this.currentGazeOffset.y,
+      this.currentGazeOffset.z,
+    );
+  }
+
+  updateBones(dt, poseDef) {
+    const humanoid = this.vrm?.humanoid;
+    if (!humanoid || this.usingVrmaClip) return;
+
+    const alpha = dampFactor(dt, poseDef.transitionMs || 300);
+    const motion = poseDef.motion || {};
+    const idleOn = this.stageSettings.idleMotion;
+    const t = this.elapsed;
+
+    const bob = idleOn ? Math.sin(t * (motion.bobSpeed || 1.4)) * (motion.bobAmp || 0.008) : 0;
+    const swayDeg = idleOn ? Math.sin(t * (motion.swaySpeed || 0.7)) * (motion.swayAmp || 1.2) : 0;
+    const nodDeg = idleOn ? Math.sin(t * (motion.headNodSpeed || 0.9)) * (motion.headNodAmp || 1.0) : 0;
+    const gestureDeg = idleOn
+      ? Math.sin(t * (motion.gestureSpeed || 1.5)) * (motion.gestureAmp || 0)
+      : 0;
+
+    // Gentle vertical breathing/bounce on scene root
+    this.vrm.scene.position.y = bob;
+
+    for (const boneName of CONTROLLED_BONES) {
+      const node = humanoid.getNormalizedBoneNode(boneName);
+      if (!node) continue;
+
+      this.currentBoneQuats[boneName].slerp(this.targetBoneQuats[boneName], alpha);
+      this._combinedQuat.copy(this.currentBoneQuats[boneName]);
+
+      if (idleOn) {
+        let ox = 0;
+        let oy = 0;
+        let oz = 0;
+
+        if (boneName === 'spine') {
+          ox = bob * 140;
+          oz = swayDeg * 0.55;
+        } else if (boneName === 'chest') {
+          ox = bob * 180;
+          oy = swayDeg * 0.45;
+        } else if (boneName === 'head') {
+          ox = nodDeg;
+          oy = Math.sin(t * 0.43) * 1.1;
+          oz = swayDeg * 0.4;
+        } else if (boneName === 'leftUpperArm') {
+          ox = gestureDeg * 0.75;
+          oz = Math.sin(t * 1.3) * 1.1;
+        } else if (boneName === 'rightUpperArm') {
+          ox = -gestureDeg * 0.75;
+          oz = -Math.sin(t * 1.3) * 1.1;
+        } else if (boneName === 'leftLowerArm') {
+          oy = -gestureDeg * 0.9;
+        } else if (boneName === 'rightLowerArm') {
+          oy = gestureDeg * 0.9;
+        }
+
+        if (ox !== 0 || oy !== 0 || oz !== 0) {
+          this._euler.set(ox * DEG2RAD, oy * DEG2RAD, oz * DEG2RAD, 'XYZ');
+          this._motionQuat.setFromEuler(this._euler);
+          this._combinedQuat.multiply(this._motionQuat);
+        }
+      }
+
+      node.quaternion.copy(this._combinedQuat);
+    }
+  }
+
+  updateMorphs(dt, poseDef) {
+    if (!this.morphMeshes.length) return;
+
+    const targetMorphs = poseDef.morphs || {};
+    const alpha = dampFactor(dt, poseDef.transitionMs || 240);
+
+    for (const key of Object.keys(targetMorphs)) {
+      if (!(key in this.morphWeights)) {
+        this.morphWeights[key] = 0;
+      }
+    }
+
+    for (const key of Object.keys(this.morphWeights)) {
+      const goal = targetMorphs[key] ?? 0;
+      this.morphWeights[key] = THREE.MathUtils.lerp(this.morphWeights[key], goal, alpha);
+      const val = this.morphWeights[key];
+      if (val < 0.001 && goal === 0) {
+        this.morphWeights[key] = 0;
+      }
+
+      for (const mesh of this.morphMeshes) {
+        const idx = mesh.morphTargetDictionary[key];
+        if (idx !== undefined) {
+          if (key === 'Fcl_EYE_Close') {
+            mesh.morphTargetInfluences[idx] = Math.max(mesh.morphTargetInfluences[idx] || 0, this.morphWeights[key]);
+          } else {
+            mesh.morphTargetInfluences[idx] = this.morphWeights[key];
+          }
+        }
+      }
+    }
+  }
+
+  start() {
+    let lastTime = performance.now();
+
+    const tick = (now) => {
+      requestAnimationFrame(tick);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      this.elapsed += dt;
+
+      const poseDef = this.poses[this.activePoseId] || this.poses.neutral || {};
+
+      if (this.vrm) {
+        if (this.mixer && this.usingVrmaClip) {
+          this.mixer.update(dt);
+          this.vrm.scene.position.y = THREE.MathUtils.lerp(this.vrm.scene.position.y, 0, dampFactor(dt, 220));
+          if (this.vrmaBlendDuration > 0 && this.vrmaBlendElapsed < this.vrmaBlendDuration) {
+            this.vrmaBlendElapsed += dt;
+            const raw = Math.min(1, this.vrmaBlendElapsed / this.vrmaBlendDuration);
+            const alpha = raw * raw * (3 - 2 * raw);
+            const humanoid = this.vrm.humanoid;
+            if (humanoid) {
+              for (const boneName of CONTROLLED_BONES) {
+                const node = humanoid.getNormalizedBoneNode(boneName);
+                if (node) {
+                  this._combinedQuat.copy(this.vrmaBlendFromQuats[boneName]).slerp(node.quaternion, alpha);
+                  node.quaternion.copy(this._combinedQuat);
+                }
+              }
+            }
+          }
+        }
+        this.updateBones(dt, poseDef);
+        this.updateExpressions(dt, poseDef);
+        this.updateGaze(dt, poseDef);
+        this.vrm.update(dt);
+        this.updateMorphs(dt, poseDef);
+      }
+
+      this.vfx.update(dt);
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+    };
+
+    requestAnimationFrame(tick);
+  }
+
+  onResize() {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+}

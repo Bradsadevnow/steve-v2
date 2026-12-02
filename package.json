@@ -1,0 +1,17 @@
+{
+  "name": "steve-v2",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server/index.mjs",
+  "scripts": {
+    "start": "node server/index.mjs"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "@pixiv/three-vrm-animation": "^3.6.1",
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
+  }
+}
