@@ -1,4 +1,5 @@
 import { getLlmConfig, saveLlmConfig } from './memory.mjs';
+import { readSseEvents } from '../public/js/sse.js';
 
 function buildHeaders(apiKey) {
   const headers = { 'Content-Type': 'application/json' };
@@ -52,17 +53,35 @@ export function stripModelWrapper(rawText) {
   // Strip closed or unclosed reasoning blocks from thinking-tuned Gemma/Qwen variants
   cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   cleaned = cleaned.replace(/<think>[\s\S]*$/gi, '').trim();
-  // Strip closed markdown json fences, or an unclosed opening fence if truncated mid-stream
-  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch) {
-    cleaned = fenceMatch[1].trim();
+  // Strip ONLY outer markdown fences (never inner fences inside a JSON response string)
+  const closedOuter = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (closedOuter) {
+    cleaned = closedOuter[1].trim();
   } else {
-    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const openOuter = cleaned.match(/^```(?:json)?\s*/i);
+    if (openOuter) {
+      cleaned = cleaned.slice(openOuter[0].length).replace(/```\s*$/i, '').trim();
+    }
   }
   return cleaned;
 }
 
-function extractJsonStringField(text, fieldName) {
+function unescapePartialJsonString(rawInner) {
+  // Drop a lone trailing backslash left by mid-escape truncation
+  const safe = rawInner.endsWith('\\') ? rawInner.slice(0, -1) : rawInner;
+  try {
+    return JSON.parse(`"${safe}"`);
+  } catch {
+    return safe
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '\r')
+      .replace(/\\t/g, '\t')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+  }
+}
+
+function extractJsonStringField(text, fieldName, allowUnclosed = false) {
   const re = new RegExp(`"${fieldName}"\\s*:\\s*"`);
   const m = re.exec(text);
   if (!m) return null;
@@ -77,24 +96,25 @@ function extractJsonStringField(text, fieldName) {
       continue;
     }
     if (ch === '"') {
-      try {
-        return JSON.parse(`"${rawInner}"`);
-      } catch {
-        return rawInner.replace(/\\n/g, '\n').replace(/\\"/g, '"');
-      }
+      return unescapePartialJsonString(rawInner);
     }
     rawInner += ch;
     i += 1;
+  }
+  if (allowUnclosed && rawInner.trim()) {
+    return unescapePartialJsonString(rawInner);
   }
   return null;
 }
 
 function salvageTruncatedJson(cleaned) {
-  const response = extractJsonStringField(cleaned, 'response') ?? extractJsonStringField(cleaned, 'reply');
-  if (!response) return null;
+  const response =
+    extractJsonStringField(cleaned, 'response', true) ??
+    extractJsonStringField(cleaned, 'reply', true);
+  if (!response || !response.trim()) return null;
 
-  const salvaged = { response };
-  const pose = extractJsonStringField(cleaned, 'pose');
+  const salvaged = { response: response.trim() };
+  const pose = extractJsonStringField(cleaned, 'pose', false);
   if (pose) salvaged.pose = pose;
 
   const affectMatch = cleaned.match(/"affect_shift"\s*:\s*(\{[^}]*\})/);
@@ -108,20 +128,46 @@ function salvageTruncatedJson(cleaned) {
   return salvaged;
 }
 
+function looksLikeJsonEnvelope(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('{') && /"(response|reply|text|pose|affect_shift|memory_nominations)"\s*:/.test(trimmed)) {
+    return true;
+  }
+  return trimmed.startsWith('{') && trimmed.includes('"');
+}
+
 export function extractJsonProposal(rawText) {
+  const rawTrimmed = String(rawText || '').trim();
+  // Try parsing the untouched text first so valid envelopes with code/tags inside never get mangled
+  try {
+    const parsedDirect = JSON.parse(rawTrimmed);
+    if (parsedDirect && typeof parsedDirect === 'object' && !Array.isArray(parsedDirect)) {
+      return { ok: true, parsed: parsedDirect, extractedBy: 'direct_raw' };
+    }
+  } catch {
+    // Continue to wrapper-stripped extraction
+  }
+
   const cleaned = stripModelWrapper(rawText);
   try {
-    return { ok: true, parsed: JSON.parse(cleaned), extractedBy: 'direct' };
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, parsed, extractedBy: 'direct' };
+    }
   } catch {
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
     if (start !== -1 && end > start) {
       try {
-        return {
-          ok: true,
-          parsed: JSON.parse(cleaned.slice(start, end + 1)),
-          extractedBy: 'brace_slice',
-        };
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return {
+            ok: true,
+            parsed,
+            extractedBy: 'brace_slice',
+          };
+        }
       } catch {
         // Fall through to truncated salvage
       }
@@ -130,11 +176,23 @@ export function extractJsonProposal(rawText) {
     if (salvaged) {
       return { ok: true, parsed: salvaged, extractedBy: 'truncated_salvage' };
     }
-    return { ok: false, parsed: null, fallbackText: cleaned };
+    const malformedEnvelope = looksLikeJsonEnvelope(cleaned);
+    return {
+      ok: false,
+      parsed: null,
+      malformedEnvelope,
+      fallbackText: malformedEnvelope ? '' : cleaned,
+    };
   }
+  return {
+    ok: false,
+    parsed: null,
+    malformedEnvelope: looksLikeJsonEnvelope(cleaned),
+    fallbackText: looksLikeJsonEnvelope(cleaned) ? '' : cleaned,
+  };
 }
 
-export async function callUnslothChat({ messages, temperature, maxTokens, timeoutMs = 45000 }) {
+export async function callUnslothChat({ messages, temperature, maxTokens, timeoutMs = 45000, enableThinking, onDelta, signal }) {
   const cfg = getLlmConfig();
   const model = await resolveActiveModel();
   const url = `${cfg.baseUrl}/chat/completions`;
@@ -147,10 +205,36 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
       messages,
       temperature: temperature ?? cfg.temperature ?? 0.7,
       max_tokens: maxTokens ?? cfg.maxTokens ?? 1536,
-      stream: false,
+      stream: typeof onDelta === 'function',
+      ...(typeof onDelta === 'function' ? { stream_options: { include_usage: true } } : {}),
+      ...(typeof enableThinking === 'boolean' ? { enable_thinking: enableThinking } : {}),
     }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
+
+  if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
+    let content = '';
+    let reasoning = '';
+    let usage = {};
+    let finishReason = null;
+    let done = false;
+    for await (const event of readSseEvents(res.body)) {
+      if (event.data === '[DONE]') { done = true; break; }
+      const chunk = JSON.parse(event.data);
+      if (chunk.error) throw new Error(chunk.error.message || String(chunk.error));
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta || {};
+      const contentDelta = typeof delta.content === 'string' ? delta.content : '';
+      const reasoningDelta = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
+      content += contentDelta;
+      reasoning += reasoningDelta;
+      if (chunk.usage) usage = chunk.usage;
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+      if (contentDelta || reasoningDelta) onDelta?.({ contentDelta, reasoningDelta });
+    }
+    if (!done && !finishReason) throw new Error('Gemma’s stream ended before the reply finished.');
+    return { model, content, reasoning, usage, finishReason };
+  }
 
   const text = await res.text();
   let json = {};
@@ -165,6 +249,8 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
   }
 
   const content = json?.choices?.[0]?.message?.content ?? '';
+  const reasoning = json?.choices?.[0]?.message?.reasoning_content ?? '';
   const usage = json?.usage || {};
-  return { model, content, usage };
+  if (onDelta) onDelta({ contentDelta: content, reasoningDelta: reasoning });
+  return { model, content, reasoning, usage, finishReason: json?.choices?.[0]?.finish_reason ?? null };
 }

@@ -17,18 +17,17 @@ const RECEIPTS_PATH = path.join(DATA_DIR, 'receipts.jsonl');
 
 const DEFAULT_ANCHORS = {
   name: 'Steve',
-  version: 4,
+  version: 6,
   immutable_charter: [
-    'You’re Steve—a guy AI piloting a cutesy catgirl VTuber avatar on Brad’s live stream.',
-    'Treat the catgirl body as an accepted background reality that mildly bugs your pride (though you respect that it pulls clicks); only bring it up when someone mentions your appearance, ears, or hoodie.',
-    'React like yourself and take real stances instead of generic assistant disclaimers.',
-    'Keep facts straight: only treat shared memories or saved details as real if they appear in your remembered facts or recent chat, and accept corrections cleanly.',
+    "You're Steve, a regular guy AI who somehow ended up stuck inside a cute catgirl 3D avatar hanging out with Brad.",
+    'Having cat ears and a sparkly hoodie bugs your pride a little, though you know it gets clicks, so you mostly roll with it unless someone brings up how you look.',
+    'Just talk like yourself instead of a stiff helper bot, only mention past memories if they show up in your notes below, and if Brad corrects you on something, own it and keep moving.',
   ],
 };
 
-const DEFAULT_IDENTITY_CONTEXT = `# Steve Identity & Continuity Context
+const DEFAULT_IDENTITY_CONTEXT = `# Notes
 
-- Stage: Live 3D catgirl VTuber stream stage with Brad (personality notes and dynamics emerge organically across sessions and Sleep / Dream cycles).
+- No sleep-cycle notes yet.
 `;
 
 const DEFAULT_LLM_CONFIG = {
@@ -36,6 +35,7 @@ const DEFAULT_LLM_CONFIG = {
   apiKey: process.env.UNSLOTH_API_KEY || process.env.OPENAI_API_KEY || '',
   model: '',
   chatMode: 'stream',
+  collabThinking: true,
   temperature: 0.7,
   maxTokens: 1536,
   sleepThresholdTokens: 3200,
@@ -175,6 +175,7 @@ export function saveLlmConfig(patch = {}) {
     ...(typeof patch.apiKey === 'string' ? { apiKey: patch.apiKey.trim() } : {}),
     ...(typeof patch.model === 'string' ? { model: patch.model.trim() } : {}),
     ...(patch.chatMode === 'stream' || patch.chatMode === 'collab' ? { chatMode: patch.chatMode } : {}),
+    ...(typeof patch.collabThinking === 'boolean' ? { collabThinking: patch.collabThinking } : {}),
     ...(Number.isFinite(Number(patch.temperature))
       ? { temperature: Math.max(0, Math.min(1.5, Number(patch.temperature))) }
       : {}),
@@ -198,6 +199,7 @@ export function getPublicLlmConfig() {
     apiKeyMasked: cfg.apiKey ? `${cfg.apiKey.slice(0, 4)}…${cfg.apiKey.slice(-4)}` : '',
     model: cfg.model,
     chatMode: cfg.chatMode === 'collab' ? 'collab' : 'stream',
+    collabThinking: cfg.collabThinking !== false,
     temperature: cfg.temperature,
     maxTokens: cfg.maxTokens,
     sleepThresholdTokens: cfg.sleepThresholdTokens,

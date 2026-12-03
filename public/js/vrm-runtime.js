@@ -104,8 +104,10 @@ export class SteveStageRuntime {
     this.mixer = null;
     this.vrmaCache = new Map();
     this.clipCache = new Map();
+    this.vrmaInflight = new Map();
     this.activeVrmaAction = null;
     this.usingVrmaClip = false;
+    this.poseRequestSeq = 0;
 
     // Layer state
     this.elapsed = 0;
@@ -113,9 +115,13 @@ export class SteveStageRuntime {
     this.expressionWeights = Object.fromEntries(EXPRESSION_KEYS.map((k) => [k, 0]));
     this.morphWeights = {};
     this.morphMeshes = [];
+    this.allHumanoidBones = [...CONTROLLED_BONES];
     this.currentBoneQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
     this.targetBoneQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
     this.vrmaBlendFromQuats = Object.fromEntries(CONTROLLED_BONES.map((b) => [b, new THREE.Quaternion()]));
+    this.restHipsPos = new THREE.Vector3();
+    this.currentHipsPos = new THREE.Vector3();
+    this.vrmaBlendFromHipsPos = new THREE.Vector3();
     this.vrmaBlendElapsed = 0;
     this.vrmaBlendDuration = 0;
     this.currentGazeOffset = new THREE.Vector3(0, 0, 1.5);
@@ -130,6 +136,7 @@ export class SteveStageRuntime {
     this._motionQuat = new THREE.Quaternion();
     this._combinedQuat = new THREE.Quaternion();
     this._gazeGoal = new THREE.Vector3();
+    this._tmpPos = new THREE.Vector3();
 
     this.setLoader = new GLTFLoader();
     this.loader = new GLTFLoader();
@@ -179,6 +186,28 @@ export class SteveStageRuntime {
     this.scene.add(vrm.scene);
     this.mixer = new THREE.AnimationMixer(vrm.scene);
 
+    // Collect every normalized humanoid bone (including hips, upperChest, legs, feet, and thumbs)
+    // so VRMA <-> procedural transitions smoothly blend the full skeleton + hip translation.
+    const discoveredBones = Object.keys(vrm.humanoid?.humanBones || {});
+    this.allHumanoidBones = [];
+    for (const boneName of discoveredBones) {
+      const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+      if (node) {
+        this.allHumanoidBones.push(boneName);
+        if (!this.currentBoneQuats[boneName]) this.currentBoneQuats[boneName] = new THREE.Quaternion();
+        if (!this.targetBoneQuats[boneName]) this.targetBoneQuats[boneName] = new THREE.Quaternion();
+        if (!this.vrmaBlendFromQuats[boneName]) this.vrmaBlendFromQuats[boneName] = new THREE.Quaternion();
+        if (boneName === 'hips') {
+          this.restHipsPos.copy(node.position);
+          this.currentHipsPos.copy(node.position);
+          this.vrmaBlendFromHipsPos.copy(node.position);
+        }
+      }
+    }
+    if (this.allHumanoidBones.length === 0) {
+      this.allHumanoidBones = [...CONTROLLED_BONES];
+    }
+
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget;
     }
@@ -195,13 +224,24 @@ export class SteveStageRuntime {
 
     this.applyCameraPreset(this.stageSettings.cameraPreset);
     this.setPose(this.activePoseId, true);
+    this.preloadVrmAnimations();
     return vrm;
   }
 
   setCatalog(poses, applyCurrent = true) {
     this.poses = poses || {};
+    this.preloadVrmAnimations();
     if (applyCurrent) {
       this.setPose(this.activePoseId, true);
+    }
+  }
+
+  preloadVrmAnimations() {
+    if (!this.vrm || !this.poses) return;
+    for (const def of Object.values(this.poses)) {
+      if (def?.vrmaAvailable && def.vrma && !this.clipCache.has(def.vrma)) {
+        this.loadVrmaClip(def.vrma).catch(() => {});
+      }
     }
   }
 
@@ -298,68 +338,102 @@ export class SteveStageRuntime {
     this.controls.update();
   }
 
-  snapshotLiveBones(targetMap) {
+  snapshotLiveBones(targetQuatMap, targetHipsPos = null) {
     const humanoid = this.vrm?.humanoid;
     if (!humanoid) return;
-    for (const boneName of CONTROLLED_BONES) {
+    for (const boneName of this.allHumanoidBones) {
       const node = humanoid.getNormalizedBoneNode(boneName);
-      if (node && targetMap[boneName]) {
-        targetMap[boneName].copy(node.quaternion);
+      if (node) {
+        if (targetQuatMap[boneName]) {
+          targetQuatMap[boneName].copy(node.quaternion);
+        }
+        if (targetHipsPos && boneName === 'hips') {
+          targetHipsPos.copy(node.position);
+        }
       }
+    }
+  }
+
+  stopActiveVrma(seedProcedural = true) {
+    if (seedProcedural) {
+      this.snapshotLiveBones(this.currentBoneQuats, this.currentHipsPos);
+    }
+    this.mixer?.stopAllAction();
+    this.activeVrmaAction = null;
+    this.usingVrmaClip = false;
+    this.vrmaBlendDuration = 0;
+  }
+
+  async loadVrmaClip(vrmaUrl) {
+    if (this.clipCache.has(vrmaUrl)) return this.clipCache.get(vrmaUrl);
+    if (this.vrmaInflight.has(vrmaUrl)) return this.vrmaInflight.get(vrmaUrl);
+
+    const task = (async () => {
+      let vrmAnim = this.vrmaCache.get(vrmaUrl);
+      if (vrmAnim === undefined) {
+        const gltf = await this.loader.loadAsync(vrmaUrl);
+        vrmAnim = gltf.userData.vrmAnimations?.[0] || null;
+        this.vrmaCache.set(vrmaUrl, vrmAnim);
+      }
+      const clip = vrmAnim && this.vrm ? createVRMAnimationClip(vrmAnim, this.vrm) : null;
+      this.clipCache.set(vrmaUrl, clip);
+      return clip;
+    })();
+
+    this.vrmaInflight.set(vrmaUrl, task);
+    try {
+      return await task;
+    } finally {
+      this.vrmaInflight.delete(vrmaUrl);
     }
   }
 
   async setPose(poseId, immediate = false) {
     if (!this.poses[poseId]) return;
 
+    const reqSeq = ++this.poseRequestSeq;
     this.activePoseId = poseId;
     this.poseEnteredAt = this.elapsed;
     const poseDef = this.poses[poseId];
     this.vfx.setPose(poseId, poseDef.effects || {}, !immediate && poseDef.lifecycle === 'impulse');
 
-    // Update procedural bone targets
+    // Update procedural bone targets across full skeleton (unposed bones smoothly return to rest)
     const posture = poseDef.posture || {};
-    for (const boneName of CONTROLLED_BONES) {
-      const deg = posture[boneName] || [0, 0, 0];
-      this._euler.set(deg[0] * DEG2RAD, deg[1] * DEG2RAD, deg[2] * DEG2RAD, 'XYZ');
-      this.targetBoneQuats[boneName].setFromEuler(this._euler);
+    for (const boneName of this.allHumanoidBones) {
+      const deg = posture[boneName];
+      if (deg) {
+        this._euler.set(deg[0] * DEG2RAD, deg[1] * DEG2RAD, deg[2] * DEG2RAD, 'XYZ');
+        this.targetBoneQuats[boneName].setFromEuler(this._euler);
+      } else {
+        this.targetBoneQuats[boneName].identity();
+      }
       if (immediate) {
         this.currentBoneQuats[boneName].copy(this.targetBoneQuats[boneName]);
       }
     }
+    if (immediate) {
+      this.currentHipsPos.copy(this.restHipsPos);
+    }
 
     // Optional VRMA clip playback if a .vrma asset exists for this pose
     if (poseDef.vrmaAvailable && poseDef.vrma && this.vrm && this.mixer) {
-      await this.playVrmaForPose(poseId, poseDef.vrma, (poseDef.transitionMs || 280) / 1000);
-    } else if (this.activeVrmaAction) {
-      // Seed procedural slerp from current live VRMA bone pose so handoff never snaps
-      this.snapshotLiveBones(this.currentBoneQuats);
-      this.mixer.stopAllAction();
-      this.activeVrmaAction = null;
-      this.usingVrmaClip = false;
-      this.vrmaBlendDuration = 0;
+      await this.playVrmaForPose(poseId, poseDef.vrma, (poseDef.transitionMs || 280) / 1000, reqSeq);
+    } else if (this.activeVrmaAction || this.usingVrmaClip) {
+      this.stopActiveVrma(!immediate);
     }
   }
 
-  async playVrmaForPose(poseId, vrmaUrl, fadeSeconds) {
+  async playVrmaForPose(poseId, vrmaUrl, fadeSeconds, reqSeq) {
     try {
-      let clip = this.clipCache.get(vrmaUrl);
-      if (clip === undefined) {
-        let vrmAnim = this.vrmaCache.get(vrmaUrl);
-        if (vrmAnim === undefined) {
-          const gltf = await this.loader.loadAsync(vrmaUrl);
-          vrmAnim = gltf.userData.vrmAnimations?.[0] || null;
-          this.vrmaCache.set(vrmaUrl, vrmAnim);
-        }
-        clip = vrmAnim ? createVRMAnimationClip(vrmAnim, this.vrm) : null;
-        this.clipCache.set(vrmaUrl, clip);
-      }
+      const clip = await this.loadVrmaClip(vrmaUrl);
 
-      // Guard against race condition if pose changed while loading
-      if (this.activePoseId !== poseId) return;
+      // Guard against stale completion if a newer pose request started while loading
+      if (reqSeq !== this.poseRequestSeq || this.activePoseId !== poseId) return;
 
       if (!clip) {
-        this.usingVrmaClip = false;
+        if (this.activeVrmaAction || this.usingVrmaClip) {
+          this.stopActiveVrma(true);
+        }
         return;
       }
 
@@ -377,8 +451,8 @@ export class SteveStageRuntime {
         this.activeVrmaAction.crossFadeTo(nextAction, fadeSeconds, true);
         this.vrmaBlendDuration = 0;
       } else {
-        // Blend smoothly from live procedural pose into the VRMA mixer
-        this.snapshotLiveBones(this.vrmaBlendFromQuats);
+        // Blend smoothly across full skeleton + hips position from procedural pose into VRMA
+        this.snapshotLiveBones(this.vrmaBlendFromQuats, this.vrmaBlendFromHipsPos);
         this.vrmaBlendElapsed = 0;
         this.vrmaBlendDuration = fadeSeconds;
       }
@@ -389,12 +463,11 @@ export class SteveStageRuntime {
     } catch {
       this.clipCache.set(vrmaUrl, null);
       this.vrmaCache.set(vrmaUrl, null);
-      if (this.activeVrmaAction) {
-        this.snapshotLiveBones(this.currentBoneQuats);
-        this.mixer?.stopAllAction();
-        this.activeVrmaAction = null;
+      // Obsolete load errors must never stop a newer active pose/animation
+      if (reqSeq !== this.poseRequestSeq || this.activePoseId !== poseId) return;
+      if (this.activeVrmaAction || this.usingVrmaClip) {
+        this.stopActiveVrma(true);
       }
-      this.usingVrmaClip = false;
     }
   }
 
@@ -491,9 +564,15 @@ export class SteveStageRuntime {
     // Gentle vertical breathing/bounce on scene root
     this.vrm.scene.position.y = bob;
 
-    for (const boneName of CONTROLLED_BONES) {
+    // Smoothly return hips translation to rest after VRMA clips release
+    this.currentHipsPos.lerp(this.restHipsPos, alpha);
+
+    for (const boneName of this.allHumanoidBones) {
       const node = humanoid.getNormalizedBoneNode(boneName);
       if (!node) continue;
+      if (boneName === 'hips') {
+        node.position.copy(this.currentHipsPos);
+      }
 
       this.currentBoneQuats[boneName].slerp(this.targetBoneQuats[boneName], alpha);
       this._combinedQuat.copy(this.currentBoneQuats[boneName]);
@@ -590,11 +669,17 @@ export class SteveStageRuntime {
             const alpha = raw * raw * (3 - 2 * raw);
             const humanoid = this.vrm.humanoid;
             if (humanoid) {
-              for (const boneName of CONTROLLED_BONES) {
+              for (const boneName of this.allHumanoidBones) {
                 const node = humanoid.getNormalizedBoneNode(boneName);
                 if (node) {
-                  this._combinedQuat.copy(this.vrmaBlendFromQuats[boneName]).slerp(node.quaternion, alpha);
-                  node.quaternion.copy(this._combinedQuat);
+                  if (boneName === 'hips') {
+                    this._tmpPos.copy(this.vrmaBlendFromHipsPos).lerp(node.position, alpha);
+                    node.position.copy(this._tmpPos);
+                  }
+                  if (this.vrmaBlendFromQuats[boneName]) {
+                    this._combinedQuat.copy(this.vrmaBlendFromQuats[boneName]).slerp(node.quaternion, alpha);
+                    node.quaternion.copy(this._combinedQuat);
+                  }
                 }
               }
             }

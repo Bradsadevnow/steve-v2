@@ -1,3 +1,5 @@
+import { readSseEvents } from './sse.js';
+
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
 const stageCount = document.getElementById('stage-count');
@@ -17,6 +19,15 @@ const speakerInput = document.getElementById('speaker-input');
 const chatInput = document.getElementById('chat-input');
 const sendChatBtn = document.getElementById('send-chat-btn');
 const modeButtons = Array.from(document.querySelectorAll('[data-chat-mode]'));
+const thinkingOptions = document.getElementById('thinking-options');
+const thinkingToggle = document.getElementById('toggle-thinking');
+const thinkingPanel = document.getElementById('thinking-panel');
+const thinkingSummary = document.getElementById('thinking-summary');
+const thinkingText = document.getElementById('thinking-text');
+const chatLive = document.getElementById('chat-live');
+const liveUser = document.getElementById('live-user');
+const liveLabel = document.getElementById('live-label');
+const liveDialogue = document.getElementById('live-dialogue');
 
 // Stage & LLM
 const llmStatus = document.getElementById('llm-status');
@@ -67,6 +78,30 @@ let poseOrder = [];
 let currentState = null;
 let currentBrain = null;
 let llmFormInitialized = false;
+let chatInFlight = false;
+let preferencesBusy = false;
+let thinkingDraft = '';
+let dialogueDraft = '';
+let previewFrame = null;
+
+function syncChatAvailability() {
+  sendChatBtn.disabled = chatInFlight || preferencesBusy;
+  chatInput.disabled = chatInFlight;
+  thinkingToggle.disabled = chatInFlight || preferencesBusy;
+  for (const btn of modeButtons) btn.disabled = chatInFlight || preferencesBusy;
+}
+
+function flushPreview() {
+  if (previewFrame !== null) cancelAnimationFrame(previewFrame);
+  previewFrame = null;
+  liveDialogue.textContent = dialogueDraft;
+  thinkingText.textContent = thinkingDraft;
+  thinkingText.scrollTop = thinkingText.scrollHeight;
+}
+
+function schedulePreview() {
+  if (previewFrame === null) previewFrame = requestAnimationFrame(flushPreview);
+}
 
 function sendWs(payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -229,6 +264,7 @@ function renderChat(turns = []) {
     head.append(who, ts);
 
     const body = document.createElement('div');
+    body.className = 'chat-body';
     body.textContent = String(t.content || '');
 
     bubble.append(head, body);
@@ -396,6 +432,8 @@ let activeChatMode = 'stream';
 
 function renderChatMode(mode) {
   activeChatMode = mode === 'collab' ? 'collab' : 'stream';
+  thinkingOptions.hidden = activeChatMode !== 'collab';
+  thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
   for (const btn of modeButtons) {
     btn.classList.toggle('active', btn.dataset.chatMode === activeChatMode);
   }
@@ -406,7 +444,11 @@ function renderChatMode(mode) {
 }
 
 async function setChatMode(mode) {
+  if (chatInFlight || preferencesBusy) return;
   const target = mode === 'collab' ? 'collab' : 'stream';
+  const previous = activeChatMode;
+  preferencesBusy = true;
+  syncChatAvailability();
   renderChatMode(target);
   chatStatus.textContent = target === 'collab' ? 'Mode: Collab' : 'Mode: Stream';
   try {
@@ -416,9 +458,36 @@ async function setChatMode(mode) {
       body: JSON.stringify({ chatMode: target }),
     });
     const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save conversation mode.');
     if (data.brain) renderBrain(data.brain);
   } catch (err) {
+    renderChatMode(previous);
     chatError.textContent = String(err);
+  } finally {
+    preferencesBusy = false;
+    syncChatAvailability();
+  }
+}
+
+async function setThinking() {
+  const requested = thinkingToggle.checked;
+  preferencesBusy = true;
+  syncChatAvailability();
+  chatError.textContent = '';
+  try {
+    const res = await fetch('/api/llm/config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collabThinking: requested }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save thinking preference.');
+    if (data.brain) renderBrain(data.brain);
+  } catch (err) {
+    thinkingToggle.checked = !requested;
+    chatError.textContent = String(err);
+  } finally {
+    preferencesBusy = false;
+    syncChatAvailability();
   }
 }
 
@@ -428,6 +497,7 @@ function renderBrain(brain) {
 
   if (brain.llm) {
     renderChatMode(brain.llm.chatMode);
+    thinkingToggle.checked = brain.llm.collabThinking !== false;
   }
 
   if (brain.llm && !llmFormInitialized) {
@@ -463,7 +533,14 @@ function renderBrain(brain) {
       ? 'Consolidation recommended!'
       : 'Ready';
 
-  renderChat(brain.stmTurns || []);
+  if (!chatInFlight) {
+    renderChat(brain.stmTurns || []);
+    const lastChat = brain.receipts?.find(r => r.kind === 'chat_turn');
+    thinkingDraft = lastChat?.reasoningText || '';
+    thinkingText.textContent = thinkingDraft;
+    thinkingSummary.textContent = 'Steve’s thinking';
+    thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
+  }
   renderProposals(brain.proposals || []);
   renderFacts(brain.facts || []);
   renderDreams(brain.dreams || []);
@@ -472,13 +549,25 @@ function renderBrain(brain) {
 }
 
 async function sendChat() {
+  if (chatInFlight || preferencesBusy) return;
   const message = chatInput.value.trim();
   if (!message) return;
+  const thinking = activeChatMode === 'collab' && thinkingToggle.checked;
 
   chatError.textContent = '';
-  chatStatus.textContent = 'Asking Gemma…';
-  sendChatBtn.disabled = true;
-  chatInput.disabled = true;
+  chatStatus.textContent = thinking ? 'Thinking…' : 'Replying…';
+  chatInFlight = true;
+  syncChatAvailability();
+  thinkingDraft = '';
+  dialogueDraft = '';
+  flushPreview();
+  thinkingPanel.hidden = !thinking;
+  thinkingPanel.open = false;
+  thinkingSummary.textContent = 'Steve is thinking…';
+  liveUser.textContent = message;
+  liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
+  chatLive.hidden = false;
+  chatLive.setAttribute('aria-busy', 'true');
 
   try {
     const res = await fetch('/api/chat', {
@@ -488,23 +577,58 @@ async function sendChat() {
         message,
         speaker: speakerInput.value.trim() || 'Brad',
         mode: activeChatMode,
+        thinking,
+        stream: true,
       }),
     });
-    const data = await res.json();
+    let data = null;
+    if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
+      for await (const event of readSseEvents(res.body)) {
+        const update = JSON.parse(event.data);
+        if (event.event === 'thinking') {
+          thinkingDraft += update.delta || '';
+          thinkingPanel.hidden = false;
+          schedulePreview();
+        } else if (event.event === 'dialogue') {
+          dialogueDraft = update.text || '';
+          liveLabel.textContent = 'Steve · replying…';
+          chatStatus.textContent = 'Replying…';
+          thinkingSummary.textContent = 'Steve’s thinking';
+          schedulePreview();
+        } else if (event.event === 'error') {
+          throw new Error(update.error || 'Chat stream failed.');
+        } else if (event.event === 'done') {
+          data = update;
+          break;
+        }
+      }
+      if (!data) throw new Error('Reply interrupted before it finished. Please try again.');
+    } else {
+      data = await res.json();
+    }
+    chatInFlight = false;
     if (data.brain) renderBrain(data.brain);
     if (!res.ok || !data.ok) {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';
     } else {
       chatInput.value = '';
-      chatStatus.textContent = `Replied (${data.pose} · ${data.gateDecision})`;
+      chatStatus.textContent = data.receipt?.finishReason === 'length'
+        ? `Reply reached its length limit (${data.pose} · ${data.gateDecision})`
+        : `Replied (${data.pose} · ${data.gateDecision})`;
     }
   } catch (err) {
     chatError.textContent = String(err);
     chatStatus.textContent = 'Error';
   } finally {
-    sendChatBtn.disabled = false;
-    chatInput.disabled = false;
+    chatInFlight = false;
+    flushPreview();
+    chatLive.hidden = true;
+    chatLive.setAttribute('aria-busy', 'false');
+    thinkingSummary.textContent = chatStatus.textContent === 'Error' ? 'Steve’s thinking · interrupted' : 'Steve’s thinking';
+    thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
+    if (currentBrain) renderChat(currentBrain.stmTurns || []);
+    syncChatAvailability();
     chatInput.focus();
   }
 }
@@ -685,6 +809,7 @@ function connectWebSocket() {
 }
 
 sendChatBtn.addEventListener('click', sendChat);
+thinkingToggle.addEventListener('change', setThinking);
 for (const btn of modeButtons) {
   btn.addEventListener('click', () => {
     setChatMode(btn.dataset.chatMode);

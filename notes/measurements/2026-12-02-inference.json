@@ -1,0 +1,626 @@
+{
+  "model": "gemma-4-E4B-it-GGUF",
+  "localDate": "2026-12-02",
+  "temperature": 0.7,
+  "runs": [
+    {
+      "name": "stream-baseline",
+      "mode": "stream",
+      "stream": false,
+      "status": 200,
+      "headersMs": 6354.8125,
+      "elapsedMs": 6355.7915,
+      "parseMs": 0.3213999999998123,
+      "usage": {
+        "prompt_tokens": 1274,
+        "completion_tokens": 461,
+        "total_tokens": 1735,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "messageKeys": [
+        "role",
+        "content",
+        "refusal",
+        "reasoning_content",
+        "tool_calls",
+        "audio"
+      ],
+      "contentChars": 297,
+      "parsed": true,
+      "pose": "speaking",
+      "response": "It's the cereal equivalent of a good cologne, right? Overly sweet, a little too much spice, and you just can't stop smelling it."
+    },
+    {
+      "name": "collab-baseline",
+      "mode": "collab",
+      "stream": false,
+      "status": 200,
+      "headersMs": 4976.230500000001,
+      "elapsedMs": 4976.6171,
+      "parseMs": 0.3338999999996304,
+      "usage": {
+        "prompt_tokens": 1295,
+        "completion_tokens": 426,
+        "total_tokens": 1721,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "messageKeys": [
+        "role",
+        "content",
+        "refusal",
+        "reasoning_content",
+        "tool_calls",
+        "audio"
+      ],
+      "contentChars": 320,
+      "parsed": true,
+      "pose": "speaking",
+      "response": "Ugh. Fine. Here. 'I swear, cinnamon cereal is just a sugar-fueled lie designed to make you forget you're an adult who has to file taxes.' There. Happy?"
+    },
+    {
+      "name": "stream-joke-default",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": "omitted",
+      "status": 200,
+      "elapsedMs": 5300.1632,
+      "usage": {
+        "prompt_tokens": 1274,
+        "completion_tokens": 459,
+        "total_tokens": 1733,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 1380,
+      "contentChars": 288,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "speaking",
+      "response": "You know, this cereal tastes like a sugar rush and a deep, abiding regret, but we're all going to eat it anyway, right?"
+    },
+    {
+      "name": "stream-joke-thinking-off",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": false,
+      "status": 200,
+      "elapsedMs": 1308.2420999999995,
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 98,
+        "total_tokens": 1370,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 0,
+      "contentChars": 305,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "happy",
+      "response": "If cinnamon crunch was any more addictive, it would start whispering embarrassing secrets to your dentist every time you brush your teeth."
+    },
+    {
+      "name": "stream-reaction-thinking-off",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": false,
+      "status": 200,
+      "elapsedMs": 1360.0983999999999,
+      "usage": {
+        "prompt_tokens": 1270,
+        "completion_tokens": 103,
+        "total_tokens": 1373,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 0,
+      "contentChars": 291,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "annoyed",
+      "response": "Oh, are we talking about my comfy hoodie now? It's just helping me look cute for clicks, don't blame the fabric for my actual thoughts."
+    },
+    {
+      "name": "stream-reaction-default",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": "omitted",
+      "status": 200,
+      "elapsedMs": 5999.298600000001,
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 591,
+        "total_tokens": 1863,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 1428,
+      "contentChars": 321,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "annoyed",
+      "response": "Seriously? You guys are obsessed with the wardrobe, aren't you? It's just a hoodie, it doesn't actually do anything, but I guess I'll take the clicks while I'm here."
+    },
+    {
+      "name": "collab-design-default",
+      "mode": "collab",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": "omitted",
+      "status": 200,
+      "elapsedMs": 6760.4256000000005,
+      "usage": {
+        "prompt_tokens": 1310,
+        "completion_tokens": 585,
+        "total_tokens": 1895,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 1720,
+      "contentChars": 684,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "thinking",
+      "response": "Honestly, forcing an immediate switch between a 'laughing' animation and an 'annoyed' pose feels super jarring. It makes me look like a broken automaton. The tradeoff is between *showing* the emotion (the laugh) and *efficiency* (the immediate switch). If we're building a personality, I want the transition to feel earned. My recommendation would be a slightly delayed, controlled 'annoyed' state—maybe a quick, exasperated head shake after the laughter fades out. It sells the character better than a snap switch."
+    },
+    {
+      "name": "collab-design-thinking-off",
+      "mode": "collab",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": false,
+      "status": 200,
+      "elapsedMs": 2388.5241000000024,
+      "usage": {
+        "prompt_tokens": 1308,
+        "completion_tokens": 191,
+        "total_tokens": 1499,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "reasoningChars": 0,
+      "contentChars": 660,
+      "finishReason": "stop",
+      "parsed": true,
+      "pose": "thinking",
+      "response": "Look, this is just… arbitrary micromanagement. If we're doing a laugh, let the animation finish its natural arc—it sells the moment. If I just snap into an 'annoyed' pose instantly, it reads as *forced* or *buggy*, like I'm glitching out because you hit a button. I’d rather have a slight, natural recoil *after* the laugh subsides, maybe a little head shake, which implies annoyance without breaking the flow. Let the laugh complete, then transition to a slightly 'annoyed' but natural 'neutral' state."
+    },
+    {
+      "name": "streaming-default",
+      "mode": "stream",
+      "stream": true,
+      "enableThinking": "omitted",
+      "seed": 42,
+      "headersMs": 37.92569999999978,
+      "status": 200,
+      "firstReasoningMs": 286.21870000000126,
+      "firstContentMs": 3096.249600000003,
+      "responseFieldCompleteMs": 3644.6497000000018,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1274,
+        "completion_tokens": 384,
+        "total_tokens": 1658,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "elapsedMs": 4366.773300000001,
+      "reasoningChars": 1079,
+      "contentChars": 355,
+      "parsed": true,
+      "response": "My therapist says I need to embrace the sweetness of life, so I guess I'll just pretend I love the cinnamon crunch thing. Seriously, it's basically just sugar dust and artificial nostalgia.",
+      "pose": "happy"
+    },
+    {
+      "name": "streaming-thinking-off",
+      "mode": "stream",
+      "stream": true,
+      "enableThinking": false,
+      "seed": 42,
+      "headersMs": 19.056000000000495,
+      "status": 200,
+      "firstContentMs": 206.14329999999973,
+      "responseFieldCompleteMs": 308.21570000000065,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 95,
+        "total_tokens": 1367,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "elapsedMs": 1012.6488000000027,
+      "reasoningChars": 0,
+      "contentChars": 285,
+      "parsed": true,
+      "response": "If cinnamon crunch was any more addictive, it would start whispering embarrassing secrets to your cereal bowl at night.",
+      "pose": "happy"
+    },
+    {
+      "name": "stream-joke-repeat-1-thinking-off",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": false,
+      "elapsedMs": 1585.4368,
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 99,
+        "total_tokens": 1371,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "reasoningChars": 0,
+      "contentChars": 300,
+      "parsed": true,
+      "pose": "happy",
+      "response": "If cinnamon crunch was a person, it would be the one friend who always smells faintly delicious but secretly judges your life choices."
+    },
+    {
+      "name": "stream-joke-repeat-1-default",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": "omitted",
+      "elapsedMs": 5398.8746,
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 1274,
+        "completion_tokens": 473,
+        "total_tokens": 1747,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "reasoningChars": 1433,
+      "contentChars": 312,
+      "parsed": true,
+      "pose": "excited",
+      "response": "Seriously, if you eat this much cinnamon, are you going to smell like a holiday bakery for the next three weeks? You might need a warning label."
+    },
+    {
+      "name": "stream-joke-repeat-2-default",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": "omitted",
+      "elapsedMs": 5478.4198,
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 1274,
+        "completion_tokens": 471,
+        "total_tokens": 1745,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "reasoningChars": 1386,
+      "contentChars": 342,
+      "parsed": true,
+      "pose": "excited",
+      "response": "Seriously, cinnamon cereal is just high-fructose corn syrup that got dressed up in a cute little costume. It's basically a sugar trap disguised as a wholesome breakfast, lol."
+    },
+    {
+      "name": "stream-joke-repeat-2-thinking-off",
+      "mode": "stream",
+      "stream": false,
+      "seed": 42,
+      "enableThinking": false,
+      "elapsedMs": 1255.9660000000003,
+      "status": 200,
+      "usage": {
+        "prompt_tokens": 1272,
+        "completion_tokens": 98,
+        "total_tokens": 1370,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "reasoningChars": 0,
+      "contentChars": 285,
+      "parsed": true,
+      "pose": "happy",
+      "response": "If cinnamon crunch was a person, it would be the friend who always smells vaguely sweet but is also slightly too loud."
+    }
+  ],
+  "preparation": [
+    {
+      "mode": "stream",
+      "nonInferenceTotalMs": 38.782399999999996,
+      "stageMs": 33.03349999999999,
+      "snapshotMs": 2.6359999999999957,
+      "messageCount": 18,
+      "systemChars": 2285,
+      "historyChars": 2487
+    },
+    {
+      "mode": "collab",
+      "nonInferenceTotalMs": 11.828899999999521,
+      "stageMs": 6.680899999999383,
+      "snapshotMs": 2.2323000000005777,
+      "messageCount": 18,
+      "systemChars": 2398,
+      "historyChars": 2487
+    }
+  ],
+  "notes": [
+    "Temporary copy of server modules and SQLite backup; autoSleep disabled only in copies.",
+    "No requests sent to Steve /api/chat. Direct requests use saved model configuration."
+  ],
+  "originalHashes": {
+    "server/turn.mjs": "6b32d4954c31370d40b8872130c301ab0f5b449f11950f019f893c8802f8c922",
+    "server/llm.mjs": "4f93876d744913a2906bbaf31a13b5cb05aa372fe4e218ad39e73de05f69666c",
+    "data/llm_config.json": "08482dcb50724187cc57d71c4943cd22b160b0643501e39bf4649348aa2ea7c9",
+    "data/identity_anchors.json": "495a539e65c1b2321bd317e5d56ad9582334306df4a6571bb7d83e2966345b30",
+    "data/identity_context.md": "f56e1592927b0c1a24d4a91c74989bdbe724129f1d51f1304a61d9990fd063fa",
+    "data/receipts.jsonl": "a54190ed8d04cbd977d8b6645fd0586f7d7791b2d81083e700cc55511261cb46"
+  },
+  "finalHashes": {
+    "server/turn.mjs": "6b32d4954c31370d40b8872130c301ab0f5b449f11950f019f893c8802f8c922",
+    "server/llm.mjs": "4f93876d744913a2906bbaf31a13b5cb05aa372fe4e218ad39e73de05f69666c",
+    "data/llm_config.json": "08482dcb50724187cc57d71c4943cd22b160b0643501e39bf4649348aa2ea7c9",
+    "data/identity_anchors.json": "495a539e65c1b2321bd317e5d56ad9582334306df4a6571bb7d83e2966345b30",
+    "data/identity_context.md": "f56e1592927b0c1a24d4a91c74989bdbe724129f1d51f1304a61d9990fd063fa",
+    "data/receipts.jsonl": "a54190ed8d04cbd977d8b6645fd0586f7d7791b2d81083e700cc55511261cb46"
+  },
+  "requestControls": {
+    "enable_thinking": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Enable Thinking",
+      "description": "[x-unsloth] Enable/disable thinking/reasoning mode for supported models"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "maximum": 18446744073709552000,
+          "minimum": -9223372036854776000
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Seed",
+      "description": "Best-effort deterministic sampling seed."
+    }
+  },
+  "localOverhead": {
+    "method": "21 serial real governed turns with in-memory fixed completion; first excluded from summaries. Temporary DB and receipt writes. Includes two brain snapshot serializations, no browser/network delivery.",
+    "samples": [
+      {
+        "preInferenceMs": 3.7590000000000146,
+        "stageMs": 5.743099999999686,
+        "totalMs": 12.79240000000027
+      },
+      {
+        "preInferenceMs": 3.0182999999997264,
+        "stageMs": 4.924699999999575,
+        "totalMs": 10.758200000000215
+      },
+      {
+        "preInferenceMs": 3.646499999998923,
+        "stageMs": 5.352100000000064,
+        "totalMs": 12.057199999999284
+      },
+      {
+        "preInferenceMs": 3.1545999999998457,
+        "stageMs": 4.695599999999104,
+        "totalMs": 12.216899999999441
+      },
+      {
+        "preInferenceMs": 2.8343999999997322,
+        "stageMs": 4.486299999998664,
+        "totalMs": 9.948999999998705
+      },
+      {
+        "preInferenceMs": 4.234700000000885,
+        "stageMs": 5.8237000000008265,
+        "totalMs": 11.184800000000905
+      },
+      {
+        "preInferenceMs": 3.1080000000001746,
+        "stageMs": 4.503000000000611,
+        "totalMs": 11.83640000000014
+      },
+      {
+        "preInferenceMs": 2.9051999999992404,
+        "stageMs": 4.242099999999482,
+        "totalMs": 9.530499999998938
+      },
+      {
+        "preInferenceMs": 4.327499999999418,
+        "stageMs": 5.961699999999837,
+        "totalMs": 11.693100000000413
+      },
+      {
+        "preInferenceMs": 3.121900000000096,
+        "stageMs": 4.648199999999633,
+        "totalMs": 12.00669999999991
+      },
+      {
+        "preInferenceMs": 2.7229999999999563,
+        "stageMs": 4.242799999999988,
+        "totalMs": 10.041500000001179
+      },
+      {
+        "preInferenceMs": 3.616700000000492,
+        "stageMs": 5.209600000000137,
+        "totalMs": 10.683199999999488
+      },
+      {
+        "preInferenceMs": 2.8935999999994237,
+        "stageMs": 4.147699999999531,
+        "totalMs": 9.953499999999622
+      },
+      {
+        "preInferenceMs": 3.2677999999996246,
+        "stageMs": 4.721799999999348,
+        "totalMs": 9.851399999999558
+      },
+      {
+        "preInferenceMs": 2.6831999999994878,
+        "stageMs": 4.027299999999741,
+        "totalMs": 10.300499999999374
+      },
+      {
+        "preInferenceMs": 2.845600000000559,
+        "stageMs": 4.319000000001324,
+        "totalMs": 9.345000000001164
+      },
+      {
+        "preInferenceMs": 4.10740000000078,
+        "stageMs": 5.604499999999462,
+        "totalMs": 11.052499999999782
+      },
+      {
+        "preInferenceMs": 3.0072000000000116,
+        "stageMs": 4.3541000000004715,
+        "totalMs": 11.060499999999593
+      },
+      {
+        "preInferenceMs": 2.782499999999345,
+        "stageMs": 4.2453999999997905,
+        "totalMs": 9.222599999999147
+      },
+      {
+        "preInferenceMs": 3.1846999999997934,
+        "stageMs": 5.0108000000000175,
+        "totalMs": 10.845500000001266
+      }
+    ],
+    "medianPreInferenceMs": 3.1149500000001353,
+    "medianTotalMs": 10.80185000000074,
+    "maxTotalMs": 12.79240000000027
+  },
+  "originalFilesUnchanged": true,
+  "allPosesValid": true
+}

@@ -8,6 +8,12 @@ const BASELINE = {
 
 let affectState = { ...BASELINE };
 
+function finiteNum(v, fallback = 0) {
+  if (v === null || v === undefined || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
@@ -20,9 +26,9 @@ export function initAffect() {
   const saved = getLatestAffectState();
   if (saved && typeof saved === 'object') {
     affectState = {
-      valence: clamp(Number(saved.valence ?? BASELINE.valence), -1, 1),
-      arousal: clamp(Number(saved.arousal ?? BASELINE.arousal), 0, 1),
-      irritation: clamp(Number(saved.irritation ?? BASELINE.irritation), 0, 1),
+      valence: clamp(finiteNum(saved.valence, BASELINE.valence), -1, 1),
+      arousal: clamp(finiteNum(saved.arousal, BASELINE.arousal), 0, 1),
+      irritation: clamp(finiteNum(saved.irritation, BASELINE.irritation), 0, 1),
     };
   } else {
     affectState = { ...BASELINE };
@@ -36,16 +42,21 @@ export function getAffectState() {
 
 export function applyAffectShift(rawDelta = {}, cause = 'interaction_modulation') {
   const decayRate = 0.18;
+  // Recover defensively if in-memory state was ever corrupted externally
+  const curValence = finiteNum(affectState.valence, BASELINE.valence);
+  const curArousal = finiteNum(affectState.arousal, BASELINE.arousal);
+  const curIrritation = finiteNum(affectState.irritation, BASELINE.irritation);
+
   // Inertial decay back toward baseline before applying new shift
   const decayed = {
-    valence: affectState.valence + (BASELINE.valence - affectState.valence) * decayRate,
-    arousal: affectState.arousal + (BASELINE.arousal - affectState.arousal) * decayRate,
-    irritation: affectState.irritation + (BASELINE.irritation - affectState.irritation) * decayRate,
+    valence: curValence + (BASELINE.valence - curValence) * decayRate,
+    arousal: curArousal + (BASELINE.arousal - curArousal) * decayRate,
+    irritation: curIrritation + (BASELINE.irritation - curIrritation) * decayRate,
   };
 
-  const dv = clamp(Number(rawDelta?.valence || 0), -0.35, 0.35);
-  const da = clamp(Number(rawDelta?.arousal || 0), -0.35, 0.35);
-  const di = clamp(Number(rawDelta?.irritation || 0), -0.35, 0.35);
+  const dv = clamp(finiteNum(rawDelta?.valence, 0), -0.35, 0.35);
+  const da = clamp(finiteNum(rawDelta?.arousal, 0), -0.35, 0.35);
+  const di = clamp(finiteNum(rawDelta?.irritation, 0), -0.35, 0.35);
 
   affectState = {
     valence: round2(clamp(decayed.valence + dv, -1, 1)),

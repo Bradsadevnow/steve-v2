@@ -1,5 +1,6 @@
 import { getModelFacingCatalog, isValidPoseId } from './poses.mjs';
 import { callUnslothChat, extractJsonProposal } from './llm.mjs';
+import { extractDialoguePreview } from './dialogue-preview.mjs';
 import {
   appendReceipt,
   appendStmTurn,
@@ -15,58 +16,46 @@ import { applyAffectShift, getAffectMoodLabel, getAffectState } from './affect.m
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 
 function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, mode }) {
-  const catalogLines = catalog.map((p) => `- "${p.id}": ${p.description}`).join('\n');
+  const identityParagraph = anchors.immutable_charter.join(' ');
+  const isCollab = mode === 'collab';
+
+  const modeParagraph = isCollab
+    ? "We're off-stream right now, just you and Brad hanging out and workshopping how your brain, studio, animations, and voice work. Take all the room you want to think out loud, pitch fun stream ideas, or tell him honestly if something feels off—same Steve, just out of on-air mode."
+    : "We're live on stream right now! Keep replies short and punchy—about one to three spoken sentences—without asterisks or stage directions so they sound natural out loud and on camera. Pick a pose that fits your vibe instead of standing around stiff, and make it fun to watch.";
+
+  const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
   const factLines =
     recalled.facts.length > 0
       ? recalled.facts.map((f) => `- [${f.key}] ${f.fact}`).join('\n')
-      : '- Nothing logged yet.';
+      : '- None yet.';
   const dreamLines =
     recalled.dreams.length > 0
       ? recalled.dreams.map((d) => `- [${d.created_at.slice(0, 10)}] ${d.summary}`).join('\n')
       : null;
 
-  const isCollab = mode === 'collab';
-  const modeSection = isCollab
-    ? [
-        'Current mode: Co-Dev & Show Prep (OFF-AIR)',
-        "You and Brad are off-stream right now working on your runtime, prompts, animations, voice, and future stream bits. Drop the short broadcast constraint—take whatever room helps to think out loud, suggest concrete ideas, or call out what isn't working, while still sounding like yourself.",
-      ]
-    : [
-        'Current mode: Live Stream (ON-AIR)',
-        'You are live on camera right now. Keep replies to 1–3 punchy, entertaining spoken sentences with zero markdown, asterisks, or stage directions so lines read cleanly on stream and out loud.',
-      ];
+  const trimmedNotes = identityContext.trim();
+  const hasRealNotes = trimmedNotes && !trimmedNotes.endsWith('- No sleep-cycle notes yet.');
 
-  const responseDesc = isCollab
-    ? 'your candid co-dev reply to Brad (take as much room as helpful; plain text is fine)'
-    : 'raw spoken line (1-3 punchy sentences, no markdown, asterisks, or *actions*)';
-
-  return [
-    'Who you are:',
-    ...anchors.immutable_charter.map((line) => `- ${line}`),
-    '',
-    'Continuity notes:',
-    identityContext.trim(),
-    '',
-    ...modeSection,
-    '',
-    'What you remember:',
-    factLines,
-    ...(dreamLines ? ['', 'Recent dreams:', dreamLines] : []),
-    '',
+  const sections = [
+    identityParagraph,
+    modeParagraph,
+    ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
+    `Remembered facts:\n${factLines}`,
+    ...(dreamLines ? [`Recent dreams:\n${dreamLines}`] : []),
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
-    '',
-    'Available poses:',
-    catalogLines,
-    '',
-    'Reply format (one raw JSON object, no markdown wrapper):',
-    '{',
-    `  "response": "${responseDesc}",`,
-    '  "pose": "specific emotion pose (annoyed, confused, thinking, scared, excited, happy, laughing) whenever the line has emotional color; use speaking for flat matter-of-fact statements; neutral only for still pauses",',
-    '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
-    '  "memory_nominations": []',
-    '}',
-    'Only add {"key","fact","category","confidence"} to memory_nominations if the user shares a concrete lasting fact worth remembering; leave [] for normal chat.',
-  ].join('\n');
+    `Poses:\n${catalogLines}`,
+    [
+      'Reply as one JSON object ("response" first so it streams live; use "memory_nominations" only for real lasting facts):',
+      '{',
+      '  "response": "",',
+      '  "pose": "<pose_id>",',
+      '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
+      '  "memory_nominations": []',
+      '}',
+    ].join('\n'),
+  ];
+
+  return sections.join('\n\n---\n\n');
 }
 
 export async function runGovernedTurn({
@@ -76,6 +65,9 @@ export async function runGovernedTurn({
   sessionId = 'main',
   applyPoseFn,
   onBrainUpdate,
+  onProgress,
+  thinking,
+  signal,
 }) {
   const userText = String(message || '').trim();
   if (!userText) {
@@ -84,6 +76,8 @@ export async function runGovernedTurn({
 
   const cfg = getLlmConfig();
   const activeMode = mode === 'collab' || mode === 'stream' ? mode : cfg.chatMode === 'collab' ? 'collab' : 'stream';
+  const enableThinking = activeMode === 'collab' && (typeof thinking === 'boolean' ? thinking : cfg.collabThinking !== false);
+  signal?.throwIfAborted();
 
   // 1. Record user turn in STM
   const userTurn = appendStmTurn({
@@ -124,16 +118,41 @@ export async function runGovernedTurn({
   let modelUsed = '';
   let usage = {};
   let llmError = null;
+  let reasoningText = '';
+  let finishReason = null;
 
   try {
     const turnMaxTokens = activeMode === 'collab' ? Math.max(cfg.maxTokens || 1536, 2400) : Math.max(cfg.maxTokens || 1536, 1536);
-    const completion = await callUnslothChat({ messages, maxTokens: turnMaxTokens });
+    let streamedContent = '';
+    let lastPreview = '';
+    const completion = await callUnslothChat({
+      messages,
+      maxTokens: turnMaxTokens,
+      enableThinking,
+      timeoutMs: enableThinking ? 120000 : 45000,
+      signal,
+      onDelta: typeof onProgress === 'function' ? ({ contentDelta, reasoningDelta }) => {
+        if (enableThinking && reasoningDelta) onProgress({ type: 'thinking', delta: reasoningDelta });
+        if (contentDelta) {
+          streamedContent += contentDelta;
+          const text = extractDialoguePreview(streamedContent);
+          if (text && text !== lastPreview) {
+            lastPreview = text;
+            onProgress({ type: 'dialogue', text });
+          }
+        }
+      } : undefined,
+    });
     rawModelOutput = completion.content;
+    reasoningText = completion.reasoning || '';
+    finishReason = completion.finishReason;
     modelUsed = completion.model;
     usage = completion.usage;
   } catch (err) {
+    if (signal?.aborted) throw err;
     llmError = err.message || String(err);
   }
+  signal?.throwIfAborted();
 
   // 4. Single deterministic governance gate
   let gateDecision = 'ACCEPT';
@@ -151,9 +170,11 @@ export async function runGovernedTurn({
     committedPose = 'confused';
   } else {
     const extracted = extractJsonProposal(rawModelOutput);
-    if (extracted.ok && extracted.parsed && typeof extracted.parsed === 'object') {
+    if (extracted.ok && extracted.parsed && typeof extracted.parsed === 'object' && !Array.isArray(extracted.parsed)) {
       const p = extracted.parsed;
-      finalResponse = String(p.response || p.reply || p.text || '').trim();
+      const rawTextChoice = [p.response, p.reply, p.text].find((v) => typeof v === 'string' && v.trim());
+      finalResponse = rawTextChoice ? rawTextChoice.trim() : '';
+
       proposedPose = p.pose;
       if (isValidPoseId(proposedPose)) {
         committedPose = proposedPose;
@@ -165,22 +186,47 @@ export async function runGovernedTurn({
         gateReason = `Invalid pose "${String(proposedPose)}"; fell back to neutral.`;
         committedPose = 'neutral';
       }
-      if (p.affect_shift && typeof p.affect_shift === 'object') {
-        affectShift = p.affect_shift;
+
+      if (p.affect_shift && typeof p.affect_shift === 'object' && !Array.isArray(p.affect_shift)) {
+        const s = p.affect_shift;
+        const cleanDelta = {};
+        let badField = null;
+        for (const k of ['valence', 'arousal', 'irritation']) {
+          if (s[k] === undefined) continue;
+          const n = Number(s[k]);
+          if (typeof s[k] === 'boolean' || s[k] === null || !Number.isFinite(n)) {
+            badField = k;
+          } else {
+            cleanDelta[k] = n;
+          }
+        }
+        affectShift = cleanDelta;
+        if (badField && gateDecision === 'ACCEPT') {
+          gateDecision = 'FALLBACK';
+          gateReason = `Ignored non-numeric affect_shift.${badField}.`;
+        }
       }
+
       if (Array.isArray(p.memory_nominations)) {
-        rawNominations = p.memory_nominations;
+        rawNominations = p.memory_nominations.filter(
+          (n) => n && typeof n === 'object' && typeof n.key === 'string' && typeof n.fact === 'string'
+        );
       }
+    } else if (extracted.malformedEnvelope) {
+      gateDecision = 'FALLBACK';
+      gateReason = 'Malformed JSON envelope rejected before dialogue output.';
+      finalResponse = 'Wait—my output got scrambled mid-sentence. Say that again?';
+      committedPose = 'confused';
     } else {
       gateDecision = 'FALLBACK';
       gateReason = 'Model output was unstructured prose; defaulted pose to neutral.';
-      finalResponse = extracted.fallbackText || rawModelOutput.trim();
+      finalResponse = extracted.fallbackText || '';
       committedPose = 'neutral';
     }
 
     if (!finalResponse) {
       gateDecision = 'FALLBACK';
-      gateReason = 'Empty response field in model proposal.';
+      gateReason = 'Missing or non-string response field in model proposal.';
       finalResponse = 'Wait—my brain blanked for a second. Say that again?';
       committedPose = 'confused';
     }
@@ -224,6 +270,9 @@ export async function runGovernedTurn({
   const receipt = {
     kind: 'chat_turn',
     mode: activeMode,
+    enableThinking,
+    reasoningText,
+    finishReason,
     turnIds: [userTurn.id, assistantTurn.id],
     speaker,
     userMessage: userText,

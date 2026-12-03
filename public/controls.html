@@ -248,6 +248,14 @@
         gap: 8px;
       }
 
+      [hidden] { display: none !important; }
+      .chat-live { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+      .chat-body, #live-dialogue, #thinking-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .thinking-options { margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+      .thinking-panel { margin-bottom: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+      .thinking-panel summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+      #thinking-text { max-height: 220px; overflow-y: auto; font-size: 12px; margin-top: 8px; }
+
       input[type='text'],
       input[type='password'],
       input[type='number'],
@@ -576,11 +584,23 @@
                   Collab
                 </button>
               </span>
-              <span id="chat-status" class="subtext">Ready</span>
+              <span id="chat-status" class="subtext" role="status" aria-live="polite">Ready</span>
             </span>
           </h2>
+          <div id="thinking-options" class="thinking-options" hidden>
+            <label><input id="toggle-thinking" type="checkbox" checked /> Thinking</label>
+            <span>Give Steve more time to work through ideas.</span>
+          </div>
           <div id="chat-log" class="chat-log">
             <div class="chat-empty">No active STM turns yet. Say hey to Steve below!</div>
+          </div>
+          <details id="thinking-panel" class="thinking-panel" hidden>
+            <summary id="thinking-summary">Steve’s thinking</summary>
+            <div id="thinking-text"></div>
+          </details>
+          <div id="chat-live" class="chat-live" hidden aria-busy="false">
+            <div class="chat-bubble user"><div class="chat-head">You</div><div id="live-user" class="chat-body"></div></div>
+            <div class="chat-bubble assistant"><div class="chat-head" id="live-label">Steve · replying…</div><div id="live-dialogue"></div></div>
           </div>
           <div class="chat-input-row">
             <input id="speaker-input" type="text" value="Brad" placeholder="Speaker" />

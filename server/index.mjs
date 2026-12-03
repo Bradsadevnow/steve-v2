@@ -331,18 +331,50 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, brain: getBrainSnapshot() });
   }
   if (req.method === 'POST' && pathname === '/api/chat') {
+    let streaming = false;
+    const controller = new AbortController();
+    const disconnected = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    const sendEvent = (event, data) => {
+      if (!res.destroyed && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    res.on('close', disconnected);
     try {
       const body = await readJsonBody(req);
+      streaming = body.stream === true;
+      if (streaming) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'X-Accel-Buffering': 'no',
+        });
+        res.flushHeaders();
+      }
       const result = await runGovernedTurn({
         message: body.message,
         speaker: body.speaker || 'Brad',
         mode: body.mode,
+        thinking: body.thinking,
+        signal: controller.signal,
+        onProgress: streaming ? (event) => sendEvent(event.type, event) : undefined,
         applyPoseFn: applyPose,
         onBrainUpdate: broadcastBrain,
       });
+      if (streaming) {
+        sendEvent('done', { ...result, brain: getBrainSnapshot() });
+        return res.end();
+      }
       return sendJson(res, result.ok ? 200 : 502, { ...result, brain: getBrainSnapshot() });
     } catch (err) {
+      if (controller.signal.aborted) return;
+      if (streaming && res.headersSent) {
+        sendEvent('error', { error: err.message || 'Chat request failed.' });
+        return res.end();
+      }
       return sendJson(res, 400, { ok: false, error: err.message || 'Invalid chat request.' });
+    } finally {
+      res.off('close', disconnected);
     }
   }
   if (req.method === 'POST' && pathname === '/api/sleep') {
