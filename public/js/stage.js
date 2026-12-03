@@ -4,6 +4,7 @@ const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
 const statusDot = document.getElementById('status-dot');
 const statusText = document.getElementById('status-text');
+const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
 
 const runtime = new SteveStageRuntime(canvas);
@@ -28,10 +29,35 @@ function setStatus(label, kind = 'pending', autoHide = false) {
 }
 
 function applyBackground(bg) {
-  const valid = ['studio', 'green', 'blue', 'slate', 'transparent'];
+  const valid = ['studio', 'room', 'green', 'blue', 'slate', 'transparent'];
   const next = valid.includes(bg) ? bg : 'studio';
   for (const name of valid) {
     document.body.classList.toggle(`bg-${name}`, name === next);
+  }
+}
+
+let latestStmTurns = [];
+let showChatOverlay = false;
+
+function renderChatOverlay() {
+  const visible = Boolean(showChatOverlay && latestStmTurns.length > 0);
+  chatOverlay.classList.toggle('visible', visible);
+  chatOverlay.innerHTML = '';
+  if (!visible) return;
+
+  for (const turn of latestStmTurns.slice(-5)) {
+    const bubble = document.createElement('div');
+    bubble.className = `stage-msg ${turn.role === 'assistant' ? 'assistant' : 'user'}`;
+
+    const who = document.createElement('div');
+    who.className = 'stage-msg-who';
+    who.textContent = turn.role === 'assistant' ? `Steve · ${turn.pose || 'neutral'}` : 'Chat';
+
+    const body = document.createElement('div');
+    body.textContent = String(turn.content || '');
+
+    bubble.append(who, body);
+    chatOverlay.appendChild(bubble);
   }
 }
 
@@ -40,6 +66,8 @@ function applyState(state, reason = 'init') {
   if (state.stage) {
     applyBackground(state.stage.background);
     runtime.applyStageSettings(state.stage);
+    showChatOverlay = Boolean(state.stage.showChatOverlay);
+    renderChatOverlay();
   }
   if (state.activePose && reason !== 'stage_settings') {
     runtime.setPose(state.activePose, reason === 'init');
@@ -85,10 +113,19 @@ function connectWebSocket() {
 
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
+      latestStmTurns = msg.brain?.stmTurns || [];
+      runtime.setStudioLiveMode(msg.brain?.llm?.chatMode);
       applyState(msg.state, 'init');
       if (avatarLoaded) {
         setStatus(`Live · ${msg.state?.activePose || 'neutral'}`, 'live', true);
       }
+      return;
+    }
+
+    if (msg.type === 'brain_update') {
+      latestStmTurns = msg.brain?.stmTurns || [];
+      runtime.setStudioLiveMode(msg.brain?.llm?.chatMode);
+      renderChatOverlay();
       return;
     }
 

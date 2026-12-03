@@ -39,8 +39,8 @@ const CONTROLLED_BONES = [
 
 const CAMERA_PRESETS = {
   bust: { yOffset: -0.01, distance: 1.24, fov: 30 },
-  waist: { yOffset: -0.24, distance: 1.75, fov: 32 },
-  full: { yOffset: -0.68, distance: 2.95, fov: 34 },
+  waist: { yOffset: -0.24, distance: 1.82, fov: 32 },
+  full: { yOffset: -0.60, distance: 3.18, fov: 35 },
 };
 
 const DEG2RAD = Math.PI / 180;
@@ -97,6 +97,10 @@ export class SteveStageRuntime {
 
     this.vrm = null;
     this.headWorldY = 1.45;
+    this.stageSetGroup = null;
+    this.stageSetPromise = null;
+    this.onAirGlowMaterial = null;
+    this.studioLiveMode = 'stream';
     this.mixer = null;
     this.vrmaCache = new Map();
     this.clipCache = new Map();
@@ -127,6 +131,7 @@ export class SteveStageRuntime {
     this._combinedQuat = new THREE.Quaternion();
     this._gazeGoal = new THREE.Vector3();
 
+    this.setLoader = new GLTFLoader();
     this.loader = new GLTFLoader();
     this.loader.register((parser) => new VRMLoaderPlugin(parser));
     this.loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
@@ -205,6 +210,7 @@ export class SteveStageRuntime {
     const effectsChanged =
       typeof patch.effectsEnabled === 'boolean' &&
       patch.effectsEnabled !== this.stageSettings.effectsEnabled;
+    const bgChanged = typeof patch.background === 'string' && patch.background !== this.stageSettings.background;
 
     Object.assign(this.stageSettings, patch);
     if (cameraChanged) {
@@ -213,6 +219,69 @@ export class SteveStageRuntime {
     if (effectsChanged) {
       this.vfx.setEnabled(patch.effectsEnabled);
     }
+    if (bgChanged || patch.background === 'room') {
+      this.setBackgroundRoomVisible(this.stageSettings.background === 'room');
+    }
+  }
+
+  async ensureStageSetLoaded() {
+    if (this.stageSetGroup) return this.stageSetGroup;
+    if (this.stageSetPromise) return this.stageSetPromise;
+
+    this.stageSetPromise = this.setLoader
+      .loadAsync('/models/hostage_studio.glb')
+      .then((gltf) => {
+        const root = gltf.scene;
+        root.name = 'HostageStudioSet';
+        root.visible = this.stageSettings.background === 'room';
+        root.traverse((obj) => {
+          if (obj.isMesh && obj.name === 'Hostage_OnAirSign_Glow' && obj.material) {
+            obj.material = obj.material.clone();
+            this.onAirGlowMaterial = obj.material;
+          }
+        });
+        const neonBounce = new THREE.PointLight(0xff4fd8, 1.15, 4.5);
+        neonBounce.position.set(0.35, 1.55, -0.82);
+        root.add(neonBounce);
+
+        this.stageSetGroup = root;
+        this.scene.add(root);
+        this.setStudioLiveMode(this.studioLiveMode);
+        return root;
+      })
+      .catch((err) => {
+        console.warn('Failed to load hostage_studio.glb:', err);
+        this.stageSetPromise = null;
+        return null;
+      });
+
+    return this.stageSetPromise;
+  }
+
+  async setBackgroundRoomVisible(visible) {
+    if (!visible) {
+      if (this.stageSetGroup) this.stageSetGroup.visible = false;
+      return;
+    }
+    const group = await this.ensureStageSetLoaded();
+    if (group) {
+      group.visible = this.stageSettings.background === 'room';
+    }
+  }
+
+  setStudioLiveMode(mode) {
+    this.studioLiveMode = mode === 'collab' ? 'collab' : 'stream';
+    if (!this.onAirGlowMaterial) return;
+    if (this.studioLiveMode === 'collab') {
+      this.onAirGlowMaterial.color.setHex(0x4a3b30);
+      this.onAirGlowMaterial.emissive.setHex(0x7c4a18);
+      this.onAirGlowMaterial.emissiveIntensity = 0.35;
+    } else {
+      this.onAirGlowMaterial.color.setHex(0xff3b8d);
+      this.onAirGlowMaterial.emissive.setHex(0xff2474);
+      this.onAirGlowMaterial.emissiveIntensity = 2.0;
+    }
+    this.onAirGlowMaterial.needsUpdate = true;
   }
 
   triggerBurst(kind = 'fireworks') {

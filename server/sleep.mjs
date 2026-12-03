@@ -1,0 +1,148 @@
+import { callUnslothChat, extractJsonProposal } from './llm.mjs';
+import {
+  appendReceipt,
+  getActiveStmTurns,
+  getIdentityAnchors,
+  getIdentityContext,
+  markStmConsolidated,
+  recordDream,
+  stageMemoryProposal,
+  writeIdentityContext,
+} from './memory.mjs';
+import { resetAffectOnSleep } from './affect.mjs';
+
+let sleepRunning = false;
+
+export function isSleepRunning() {
+  return sleepRunning;
+}
+
+/**
+ * Out-of-band Sleep / Dream Consolidation Cycle:
+ * 1. Collect unconsolidated STM turns
+ * 2. Extract candidate facts into MemoryProposalQueue (never writing LTM directly)
+ * 3. Evolve identity_context.md while keeping immutable anchors intact
+ * 4. Write a compressed DreamArtifact (dreams/*.md + SQLite index)
+ * 5. Mark STM turns consolidated and reset affect trajectory
+ */
+export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } = {}) {
+  if (sleepRunning) {
+    return { ok: false, error: 'Sleep cycle already in progress.' };
+  }
+  sleepRunning = true;
+
+  try {
+    const turns = getActiveStmTurns(sessionId, 120);
+    if (turns.length === 0) {
+      return { ok: false, error: 'No active short-term turns to consolidate.' };
+    }
+
+    const anchors = getIdentityAnchors();
+    const currentIdentity = getIdentityContext();
+    const transcript = turns.map((t) => `[#${t.id} ${t.role}${t.pose ? ` (${t.pose})` : ''}]: ${t.content}`).join('\n');
+    const turnIds = turns.map((t) => t.id);
+
+    let consolidated = null;
+    let mode = 'llm';
+
+    try {
+      const prompt = [
+        {
+          role: 'system',
+          content: [
+            'You are Steve’s offline Sleep/Dream Memory Consolidator.',
+            'Analyze the session transcript and output ONLY valid JSON matching this schema:',
+            '{',
+            '  "dream_summary": "2-3 sentence thematic summary of what happened this session",',
+            '  "motifs": ["short motif 1", "short motif 2"],',
+            '  "tags": ["keyword1", "keyword2", "keyword3"],',
+            '  "identity_update": "concise updated markdown bullets for Steve’s relationship & continuity notes (must preserve anchors)",',
+            '  "memory_proposals": [',
+            '    { "key": "snake_case_key", "fact": "concise user-grounded fact", "category": "preference|project|person|goal", "confidence": 0.85, "rationale": "why worth keeping" }',
+            '  ]',
+            '}',
+            'Rules:',
+            '- Only propose facts directly grounded in what the USER said or confirmed. Never promote Steve’s own jokes or guesses as facts.',
+            '- Core identity to preserve:',
+            ...anchors.immutable_charter.map((line) => `  - ${line}`),
+          ].join('\n'),
+        },
+        {
+          role: 'user',
+          content: `Current identity context:\n${currentIdentity}\n\nUnconsolidated session turns:\n${transcript}`,
+        },
+      ];
+
+      const { content } = await callUnslothChat({ messages: prompt, temperature: 0.35, maxTokens: 700 });
+      const parsed = extractJsonProposal(content);
+      if (parsed.ok && parsed.parsed && typeof parsed.parsed === 'object') {
+        consolidated = parsed.parsed;
+      }
+    } catch {
+      mode = 'deterministic_fallback';
+    }
+
+    if (!consolidated) {
+      mode = 'deterministic_fallback';
+      const userLines = turns.filter((t) => t.role === 'user').map((t) => t.content);
+      const snippet = userLines.slice(-4).join(' / ').slice(0, 260);
+      consolidated = {
+        dream_summary: `Consolidated ${turns.length} turns offline (deterministic fallback). Recent topics: ${snippet || 'casual stream chat'}.`,
+        motifs: ['stream continuity', 'offline consolidation'],
+        tags: ['session', 'fallback'],
+        identity_update: currentIdentity,
+        memory_proposals: [],
+      };
+    }
+
+    const stagedProposals = [];
+    const rawProposals = Array.isArray(consolidated.memory_proposals) ? consolidated.memory_proposals : [];
+    for (const p of rawProposals.slice(0, 8)) {
+      const staged = stageMemoryProposal({
+        key: p?.key,
+        fact: p?.fact,
+        category: p?.category || 'general',
+        provenance: 'sleep_extracted',
+        confidence: p?.confidence ?? 0.75,
+        rationale: p?.rationale || 'Extracted during sleep consolidation',
+        sourceTurnIds: turnIds,
+      });
+      if (staged) stagedProposals.push(staged);
+    }
+
+    if (typeof consolidated.identity_update === 'string' && consolidated.identity_update.trim().length > 20) {
+      writeIdentityContext(consolidated.identity_update);
+    }
+
+    const dream = recordDream({
+      summary: consolidated.dream_summary || `Session of ${turns.length} turns consolidated.`,
+      motifs: Array.isArray(consolidated.motifs) ? consolidated.motifs.slice(0, 6) : [],
+      tags: Array.isArray(consolidated.tags) ? consolidated.tags.slice(0, 8) : [],
+      turnCount: turns.length,
+    });
+
+    const clearedCount = markStmConsolidated(turnIds);
+    const affectAfter = resetAffectOnSleep();
+
+    await appendReceipt({
+      kind: 'sleep_cycle',
+      trigger,
+      mode,
+      consolidatedTurns: clearedCount,
+      proposalsStaged: stagedProposals.length,
+      dreamFile: dream.dreamFile,
+      affectAfter,
+    });
+
+    return {
+      ok: true,
+      mode,
+      consolidatedTurns: clearedCount,
+      stagedProposals,
+      dream,
+      affectAfter,
+    };
+  } finally {
+    sleepRunning = false;
+  }
+}

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Steve — Operator Controls</title>
+    <title>Steve — Operator Cockpit</title>
     <style>
       :root {
         --bg: #0b0f17;
@@ -14,6 +14,7 @@
         --muted: #93a1bc;
         --accent: #38bdf8;
         --accent-soft: rgba(56, 189, 248, 0.15);
+        --pink: #f472b6;
         --green: #22c55e;
         --amber: #f59e0b;
         --red: #ef4444;
@@ -37,9 +38,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 16px 24px;
+        padding: 14px 22px;
         border-bottom: 1px solid var(--border);
-        background: rgba(15, 21, 32, 0.9);
+        background: rgba(15, 21, 32, 0.92);
         position: sticky;
         top: 0;
         z-index: 10;
@@ -48,6 +49,7 @@
 
       .brand {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 12px;
       }
@@ -68,7 +70,7 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 5px 10px;
+        padding: 4px 10px;
         border-radius: 999px;
         font-size: 12px;
         background: var(--panel-2);
@@ -100,17 +102,22 @@
         border: 1px solid var(--border);
         background: var(--panel-2);
         color: var(--text);
-        padding: 8px 13px;
+        padding: 7px 12px;
         border-radius: 10px;
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 500;
         cursor: pointer;
         text-decoration: none;
         transition: border-color 120ms ease, background 120ms ease;
       }
 
-      .btn:hover {
+      .btn:hover:not(:disabled) {
         border-color: var(--accent);
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
 
       .btn.primary {
@@ -118,20 +125,31 @@
         border-color: #38bdf8;
       }
 
-      .btn.primary:hover {
+      .btn.primary:hover:not(:disabled) {
         background: #0369a1;
       }
 
-      main {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 24px;
-        display: grid;
-        grid-template-columns: 1.55fr 1fr;
-        gap: 20px;
+      .btn.pink {
+        background: rgba(244, 114, 182, 0.16);
+        border-color: rgba(244, 114, 182, 0.5);
       }
 
-      @media (max-width: 920px) {
+      .btn.sm {
+        padding: 4px 9px;
+        font-size: 11.5px;
+        border-radius: 8px;
+      }
+
+      main {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 20px;
+        display: grid;
+        grid-template-columns: 1.35fr 1fr;
+        gap: 18px;
+      }
+
+      @media (max-width: 980px) {
         main {
           grid-template-columns: 1fr;
         }
@@ -141,28 +159,122 @@
         background: var(--panel);
         border: 1px solid var(--border);
         border-radius: 16px;
-        padding: 18px;
+        padding: 16px;
       }
 
       .card h2 {
         margin: 0 0 12px;
-        font-size: 15px;
-        letter-spacing: 0.01em;
+        font-size: 14.5px;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
       }
 
       .subtext {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--muted);
         font-weight: 400;
       }
 
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* Chat Panel */
+      .chat-log {
+        height: 270px;
+        overflow-y: auto;
+        background: #0c111b;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .chat-empty {
+        color: var(--muted);
+        font-size: 13px;
+        margin: auto;
+        text-align: center;
+      }
+
+      .chat-bubble {
+        padding: 9px 12px;
+        border-radius: 12px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        font-size: 13.5px;
+        max-width: 92%;
+      }
+
+      .chat-bubble.user {
+        align-self: flex-end;
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.35);
+      }
+
+      .chat-bubble.assistant {
+        align-self: flex-start;
+        background: rgba(244, 114, 182, 0.1);
+        border-color: rgba(244, 114, 182, 0.35);
+      }
+
+      .chat-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 3px;
+      }
+
+      .chat-input-row {
+        display: grid;
+        grid-template-columns: 95px 1fr auto;
+        gap: 8px;
+      }
+
+      input[type='text'],
+      input[type='password'],
+      input[type='number'],
+      select,
+      textarea {
+        width: 100%;
+        background: #0c111b;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 13px;
+        font-family: inherit;
+      }
+
+      textarea.mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        min-height: 82px;
+        resize: vertical;
+      }
+
+      /* Pose Grid */
       .pose-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+        gap: 10px;
       }
 
       .pose-btn {
@@ -170,12 +282,12 @@
         background: var(--panel-2);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 14px;
+        padding: 12px;
         color: var(--text);
         cursor: pointer;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 5px;
         transition: transform 100ms ease, border-color 120ms ease, background 120ms ease;
       }
 
@@ -199,7 +311,7 @@
 
       .pose-name {
         font-weight: 600;
-        font-size: 15px;
+        font-size: 14px;
       }
 
       .pose-key {
@@ -211,12 +323,11 @@
       }
 
       .pose-desc {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--muted);
       }
 
       .pose-meta {
-        margin-top: 2px;
         display: flex;
         gap: 6px;
         flex-wrap: wrap;
@@ -242,16 +353,72 @@
         background: rgba(34, 197, 94, 0.14);
       }
 
-      .stack {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
+      /* Tabs */
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 5px;
       }
 
-      .row {
+      .tab-btn {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .tab-btn.active {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .tab-pane {
+        display: none;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .tab-pane.active {
         display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
+      }
+
+      .mode-switch {
+        display: inline-flex;
+        gap: 3px;
+        background: #0c111b;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 2px;
+      }
+
+      .mode-btn {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .mode-btn.active {
+        background: #0284c7;
+        color: #fff;
+      }
+
+      .mode-btn[data-chat-mode='collab'].active {
+        background: rgba(192, 132, 252, 0.25);
+        color: #f3e8ff;
+        box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.55) inset;
       }
 
       .seg-btn {
@@ -259,7 +426,7 @@
         border: 1px solid var(--border);
         color: var(--muted);
         border-radius: 8px;
-        padding: 6px 11px;
+        padding: 6px 10px;
         font-size: 12px;
         cursor: pointer;
       }
@@ -271,16 +438,16 @@
       }
 
       .field-label {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--muted);
-        margin-bottom: 6px;
+        margin-bottom: 5px;
         display: block;
       }
 
       .toggles {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 7px;
         margin-top: 10px;
       }
 
@@ -288,61 +455,94 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 13px;
+        font-size: 12.5px;
         background: var(--panel-2);
-        padding: 8px 12px;
+        padding: 7px 11px;
         border-radius: 10px;
         border: 1px solid var(--border);
         cursor: pointer;
       }
 
-      textarea {
+      .meter-bar {
         width: 100%;
-        min-height: 92px;
+        height: 8px;
         background: #0c111b;
-        color: #dbeafe;
+        border-radius: 999px;
+        overflow: hidden;
         border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 10px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .meter-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #38bdf8, #f472b6);
+        width: 0%;
+        transition: width 220ms ease;
+      }
+
+      .meter-fill.warn {
+        background: linear-gradient(90deg, #f59e0b, #ef4444);
+      }
+
+      .list-box {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        max-height: 200px;
+        overflow-y: auto;
         font-size: 12px;
-        resize: vertical;
+      }
+
+      .item-row {
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .item-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .muted {
+        color: var(--muted);
       }
 
       .error-msg {
         color: #fca5a5;
         font-size: 12px;
-        min-height: 18px;
+        min-height: 16px;
       }
 
-      .history-list {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        max-height: 220px;
-        overflow-y: auto;
+      .ok-msg {
+        color: #86efac;
         font-size: 12px;
       }
 
-      .history-item {
-        display: flex;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 10px;
-        border-radius: 8px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
+      .affect-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
       }
 
-      .history-item .muted {
-        color: var(--muted);
+      .affect-box {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 12px;
       }
     </style>
   </head>
   <body>
     <header>
       <div class="brand">
-        <h1>Steve Operator Controls</h1>
+        <h1>Steve Cockpit · Phase 2</h1>
         <div class="pills">
           <span class="pill">
             <span id="conn-dot" class="dot"></span>
@@ -350,13 +550,14 @@
           </span>
           <span class="pill">Stage tabs: <strong id="stage-count">0</strong></span>
           <span class="pill">Active: <strong id="active-pose-label">neutral</strong></span>
-          <span class="pill">Sticky base: <strong id="sticky-pose-label">neutral</strong></span>
+          <span class="pill">Mood: <strong id="mood-pill">steady</strong></span>
+          <span class="pill">STM: <strong id="pressure-pill">0%</strong></span>
         </div>
       </div>
 
       <div class="pills">
-        <button id="burst-btn" class="btn">Fireworks Burst!</button>
-        <button id="reset-btn" class="btn">Reset to Neutral (Esc)</button>
+        <button id="burst-btn" class="btn pink">Fireworks Burst!</button>
+        <button id="reset-btn" class="btn">Reset Neutral (Esc)</button>
         <a class="btn primary" href="/stage" target="_blank" rel="noopener">Open Stage Tab</a>
       </div>
     </header>
@@ -365,81 +566,230 @@
       <section class="stack">
         <div class="card">
           <h2>
-            <span>Bundled Poses (Phase 1)</span>
-            <span class="subtext">Keys 1–9 · Click any pose mid-motion to test interruption</span>
+            <span>Talk to Steve (Unsloth Gemma)</span>
+            <span style="display: inline-flex; align-items: center; gap: 10px;">
+              <span class="mode-switch" role="group" aria-label="Conversation Mode">
+                <button type="button" class="mode-btn active" data-chat-mode="stream" title="On-air: punchy 1–3 sentence broadcast replies">
+                  Stream
+                </button>
+                <button type="button" class="mode-btn" data-chat-mode="collab" title="Off-air: open co-dev &amp; stream brainstorming">
+                  Collab
+                </button>
+              </span>
+              <span id="chat-status" class="subtext">Ready</span>
+            </span>
           </h2>
-          <div id="pose-grid" class="pose-grid"></div>
+          <div id="chat-log" class="chat-log">
+            <div class="chat-empty">No active STM turns yet. Say hey to Steve below!</div>
+          </div>
+          <div class="chat-input-row">
+            <input id="speaker-input" type="text" value="Brad" placeholder="Speaker" />
+            <input id="chat-input" type="text" placeholder="Say something to Steve and press Enter…" />
+            <button id="send-chat-btn" class="btn primary">Send</button>
+          </div>
+          <div id="chat-error" class="error-msg" style="margin-top: 6px;"></div>
         </div>
 
         <div class="card">
           <h2>
-            <span>Phase 2 AI Payload Simulator</span>
-            <span class="subtext">Tests server validation via POST /api/pose</span>
+            <span>Bundled Poses (Manual Override)</span>
+            <span class="subtext">Keys 1–9 · Sticky vs. Impulse interruption</span>
           </h2>
-          <label class="field-label" for="ai-json">Model JSON output</label>
-          <textarea id="ai-json">{
-  "response": "Oh, absolutely not.",
-  "pose": "annoyed"
-}</textarea>
-          <div class="row" style="margin-top: 10px; justify-content: space-between; align-items: center;">
-            <span id="ai-error" class="error-msg"></span>
-            <button id="send-ai-btn" class="btn primary">Send AI Payload</button>
-          </div>
+          <div id="pose-grid" class="pose-grid"></div>
         </div>
       </section>
 
       <aside class="stack">
-        <div class="card">
-          <h2>
-            <span>Stage &amp; StreamYard Framing</span>
-          </h2>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="stage-llm">Stage &amp; LLM</button>
+          <button class="tab-btn" data-tab="memory-dream">Memory &amp; Dream</button>
+          <button class="tab-btn" data-tab="affect-logs">Affect &amp; Receipts</button>
+        </div>
 
-          <div style="margin-bottom: 12px;">
-            <span class="field-label">Background</span>
-            <div id="bg-buttons" class="row">
-              <button class="seg-btn" data-bg="studio">Studio</button>
-              <button class="seg-btn" data-bg="green">Green</button>
-              <button class="seg-btn" data-bg="blue">Blue</button>
-              <button class="seg-btn" data-bg="slate">Slate</button>
-              <button class="seg-btn" data-bg="transparent">Transparent</button>
+        <!-- TAB 1: STAGE & LLM -->
+        <div id="tab-stage-llm" class="tab-pane active">
+          <div class="card">
+            <h2>
+              <span>Unsloth Model Endpoint</span>
+              <span id="llm-status" class="subtext">Not tested</span>
+            </h2>
+            <div class="stack" style="gap: 10px;">
+              <div>
+                <label class="field-label" for="llm-base-url">OpenAI-Compatible Base URL</label>
+                <input id="llm-base-url" type="text" value="http://127.0.0.1:8888/v1" />
+              </div>
+              <div>
+                <label class="field-label" for="llm-api-key">Bearer API Key (leave blank to keep saved)</label>
+                <input id="llm-api-key" type="password" placeholder="Paste Unsloth API key if enabled" />
+              </div>
+              <div class="row">
+                <div style="flex: 1;">
+                  <label class="field-label" for="llm-model">Model ID</label>
+                  <input id="llm-model" type="text" placeholder="Auto-detect on Test" />
+                </div>
+                <div style="width: 110px;">
+                  <label class="field-label" for="llm-threshold">Sleep Tokens</label>
+                  <input id="llm-threshold" type="number" min="400" max="32000" value="3200" />
+                </div>
+              </div>
+              <div id="detected-models-row" class="row" style="display: none;"></div>
+              <label class="toggle">
+                <span>Auto-run Sleep Cycle at 92% pressure</span>
+                <input id="toggle-autosleep" type="checkbox" />
+              </label>
+              <div class="row" style="justify-content: space-between;">
+                <button id="test-llm-btn" class="btn">Test &amp; Detect Models</button>
+                <button id="save-llm-btn" class="btn primary">Save LLM Settings</button>
+              </div>
             </div>
           </div>
 
-          <div>
-            <span class="field-label">Camera Preset</span>
-            <div id="cam-buttons" class="row">
-              <button class="seg-btn" data-cam="bust">Bust</button>
-              <button class="seg-btn" data-cam="waist">Waist</button>
-              <button class="seg-btn" data-cam="full">Full Body</button>
+          <div class="card">
+            <h2><span>Stage &amp; StreamYard Controls</span></h2>
+            <div style="margin-bottom: 10px;">
+              <span class="field-label">Background</span>
+              <div id="bg-buttons" class="row">
+                <button class="seg-btn" data-bg="room">Blender Set</button>
+                <button class="seg-btn" data-bg="studio">Studio</button>
+                <button class="seg-btn" data-bg="green">Green</button>
+                <button class="seg-btn" data-bg="blue">Blue</button>
+                <button class="seg-btn" data-bg="slate">Slate</button>
+                <button class="seg-btn" data-bg="transparent">Transparent</button>
+              </div>
             </div>
-          </div>
 
-          <div class="toggles">
-            <label class="toggle">
-              <span>Natural Blinking</span>
-              <input id="toggle-blink" type="checkbox" checked />
-            </label>
-            <label class="toggle">
-              <span>Idle Breathing &amp; Micro-Motion</span>
-              <input id="toggle-idle" type="checkbox" checked />
-            </label>
-            <label class="toggle">
-              <span>Pose VFX (Glitter, Hearts &amp; Fireworks)</span>
-              <input id="toggle-vfx" type="checkbox" checked />
-            </label>
-            <label class="toggle">
-              <span>Show Response Caption on Stage</span>
-              <input id="toggle-caption" type="checkbox" />
-            </label>
+            <div>
+              <span class="field-label">Camera Preset</span>
+              <div id="cam-buttons" class="row">
+                <button class="seg-btn" data-cam="bust">Bust</button>
+                <button class="seg-btn" data-cam="waist">Waist</button>
+                <button class="seg-btn" data-cam="full">Full Body</button>
+              </div>
+            </div>
+
+            <div class="toggles">
+              <label class="toggle">
+                <span>On-Stage Chat Feed Overlay</span>
+                <input id="toggle-chat-overlay" type="checkbox" />
+              </label>
+              <label class="toggle">
+                <span>Show Latest Response Caption</span>
+                <input id="toggle-caption" type="checkbox" />
+              </label>
+              <label class="toggle">
+                <span>Pose VFX (Glitter, Hearts &amp; Fireworks)</span>
+                <input id="toggle-vfx" type="checkbox" checked />
+              </label>
+              <label class="toggle">
+                <span>Natural Blinking</span>
+                <input id="toggle-blink" type="checkbox" checked />
+              </label>
+              <label class="toggle">
+                <span>Idle Breathing &amp; Micro-Motion</span>
+                <input id="toggle-idle" type="checkbox" checked />
+              </label>
+            </div>
           </div>
         </div>
 
-        <div class="card">
-          <h2>
-            <span>Transition Log</span>
-            <span class="subtext">Latest 25</span>
-          </h2>
-          <div id="history-list" class="history-list"></div>
+        <!-- TAB 2: MEMORY & DREAM -->
+        <div id="tab-memory-dream" class="tab-pane">
+          <div class="card">
+            <h2>
+              <span>STM Context Pressure &amp; Sleep Cycle</span>
+              <span id="pressure-detail" class="subtext">0 / 3200 tok</span>
+            </h2>
+            <div class="meter-bar" style="margin-bottom: 10px;">
+              <div id="pressure-fill" class="meter-fill"></div>
+            </div>
+            <div class="row" style="justify-content: space-between;">
+              <span id="sleep-status" class="subtext">Idle</span>
+              <button id="sleep-btn" class="btn primary">Run Sleep / Dream Cycle</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>
+              <span>Pending Memory Proposals</span>
+              <span id="proposal-count" class="subtext">0 pending</span>
+            </h2>
+            <div id="proposals-list" class="list-box"></div>
+          </div>
+
+          <div class="card">
+            <h2>
+              <span>Admitted LTM Facts</span>
+              <span id="facts-count" class="subtext">0 active</span>
+            </h2>
+            <div class="row" style="margin-bottom: 8px;">
+              <input id="fact-key-input" type="text" placeholder="key (e.g. host_name)" style="flex: 0.8;" />
+              <input id="fact-val-input" type="text" placeholder="fact (e.g. Brad runs StreamYard)" style="flex: 1.4;" />
+              <button id="add-fact-btn" class="btn sm primary">Admit</button>
+            </div>
+            <div id="facts-list" class="list-box"></div>
+          </div>
+
+          <div class="card">
+            <h2><span>Recent Dreams &amp; Identity</span></h2>
+            <div id="dreams-list" class="list-box" style="margin-bottom: 10px;"></div>
+            <span class="field-label">Current Identity Context (data/identity_context.md)</span>
+            <textarea id="identity-preview" class="mono" readonly></textarea>
+          </div>
+        </div>
+
+        <!-- TAB 3: AFFECT & RECEIPTS -->
+        <div id="tab-affect-logs" class="tab-pane">
+          <div class="card">
+            <h2>
+              <span>Organism Affect Trajectory</span>
+              <span id="affect-mood-label" class="subtext">steady</span>
+            </h2>
+            <div class="affect-grid">
+              <div class="affect-box">
+                <div class="muted">Valence</div>
+                <strong id="aff-valence">0.25</strong>
+              </div>
+              <div class="affect-box">
+                <div class="muted">Arousal</div>
+                <strong id="aff-arousal">0.35</strong>
+              </div>
+              <div class="affect-box">
+                <div class="muted">Irritation</div>
+                <strong id="aff-irritation">0.05</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>
+              <span>Governance Receipts</span>
+              <span class="subtext">Latest 15</span>
+            </h2>
+            <div id="receipts-list" class="list-box"></div>
+          </div>
+
+          <div class="card">
+            <h2>
+              <span>Stage Transition Log</span>
+              <span class="subtext">Latest 25</span>
+            </h2>
+            <div id="history-list" class="list-box"></div>
+          </div>
+
+          <div class="card">
+            <h2>
+              <span>Raw JSON Pose Simulator</span>
+              <span class="subtext">POST /api/pose</span>
+            </h2>
+            <textarea id="ai-json" class="mono">{
+  "response": "Oh, absolutely not.",
+  "pose": "annoyed"
+}</textarea>
+            <div class="row" style="margin-top: 8px; justify-content: space-between;">
+              <span id="ai-error" class="error-msg"></span>
+              <button id="send-ai-btn" class="btn">Send Raw Pose</button>
+            </div>
+          </div>
         </div>
       </aside>
     </main>

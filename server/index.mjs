@@ -5,6 +5,28 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { POSES, getModelFacingCatalog, isValidPoseId } from './poses.mjs';
+import {
+  admitFact,
+  getActiveStmTurns,
+  getContextPressure,
+  getIdentityContext,
+  getPublicLlmConfig,
+  getRecentDreams,
+  getRecentReceipts,
+  initMemoryStore,
+  listActiveFacts,
+  listProposals,
+  reviewProposal,
+  saveLlmConfig,
+  supersedeFactById,
+} from './memory.mjs';
+import { getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
+import { fetchUnslothModels } from './llm.mjs';
+import { isSleepRunning, runSleepCycle } from './sleep.mjs';
+import { runGovernedTurn } from './turn.mjs';
+
+initMemoryStore();
+initAffect();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -46,9 +68,10 @@ const state = {
   updatedAt: new Date().toISOString(),
   revertAt: null,
   stage: {
-    background: 'studio',
+    background: 'room',
     cameraPreset: 'bust',
     showCaption: false,
+    showChatOverlay: false,
     autoBlink: true,
     idleMotion: true,
     effectsEnabled: true,
@@ -148,7 +171,7 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
 }
 
 function updateStageSettings(patch = {}) {
-  const allowedBackgrounds = new Set(['studio', 'green', 'blue', 'slate', 'transparent']);
+  const allowedBackgrounds = new Set(['studio', 'room', 'green', 'blue', 'slate', 'transparent']);
   const allowedCameras = new Set(['bust', 'waist', 'full']);
 
   if (typeof patch.background === 'string' && allowedBackgrounds.has(patch.background)) {
@@ -159,6 +182,9 @@ function updateStageSettings(patch = {}) {
   }
   if (typeof patch.showCaption === 'boolean') {
     state.stage.showCaption = patch.showCaption;
+  }
+  if (typeof patch.showChatOverlay === 'boolean') {
+    state.stage.showChatOverlay = patch.showChatOverlay;
   }
   if (typeof patch.autoBlink === 'boolean') {
     state.stage.autoBlink = patch.autoBlink;
@@ -214,6 +240,31 @@ function sendJson(res, statusCode, data) {
     'Cache-Control': 'no-cache',
   });
   res.end(JSON.stringify(data));
+}
+
+function getBrainSnapshot() {
+  return {
+    llm: getPublicLlmConfig(),
+    affect: {
+      ...getAffectState(),
+      mood: getAffectMoodLabel(),
+    },
+    pressure: getContextPressure('main'),
+    stmTurns: getActiveStmTurns('main', 24),
+    proposals: listProposals('pending', 25),
+    facts: listActiveFacts(40),
+    dreams: getRecentDreams(8),
+    identityContext: getIdentityContext(),
+    receipts: getRecentReceipts(15),
+    sleepRunning: isSleepRunning(),
+  };
+}
+
+function broadcastBrain() {
+  broadcast({
+    type: 'brain_update',
+    brain: getBrainSnapshot(),
+  });
 }
 
 async function readJsonBody(req, maxBytes = 1024 * 1024) {
@@ -276,6 +327,85 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
     }
   }
+  if (req.method === 'GET' && pathname === '/api/brain') {
+    return sendJson(res, 200, { ok: true, brain: getBrainSnapshot() });
+  }
+  if (req.method === 'POST' && pathname === '/api/chat') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await runGovernedTurn({
+        message: body.message,
+        speaker: body.speaker || 'Brad',
+        mode: body.mode,
+        applyPoseFn: applyPose,
+        onBrainUpdate: broadcastBrain,
+      });
+      return sendJson(res, result.ok ? 200 : 502, { ...result, brain: getBrainSnapshot() });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message || 'Invalid chat request.' });
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/sleep') {
+    const result = await runSleepCycle({ trigger: 'manual' });
+    broadcastBrain();
+    return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
+  }
+  if (req.method === 'POST' && pathname === '/api/proposals/review') {
+    try {
+      const body = await readJsonBody(req);
+      const result = reviewProposal(body.id, body.decision);
+      broadcastBrain();
+      return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/facts') {
+    try {
+      const body = await readJsonBody(req);
+      const fact = admitFact({
+        key: body.key,
+        fact: body.fact,
+        category: body.category || 'general',
+        provenance: 'operator_confirmed',
+        confidence: 1.0,
+      });
+      if (!fact) return sendJson(res, 400, { ok: false, error: 'Both key and fact are required.' });
+      broadcastBrain();
+      return sendJson(res, 200, { ok: true, fact, brain: getBrainSnapshot() });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/facts/supersede') {
+    try {
+      const body = await readJsonBody(req);
+      const ok = supersedeFactById(body.id);
+      broadcastBrain();
+      return sendJson(res, ok ? 200 : 404, { ok, brain: getBrainSnapshot() });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/llm/config') {
+    try {
+      const body = await readJsonBody(req);
+      saveLlmConfig(body);
+      broadcastBrain();
+      return sendJson(res, 200, { ok: true, brain: getBrainSnapshot() });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/llm/test') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await fetchUnslothModels(body);
+      return sendJson(res, 200, result);
+    } catch (err) {
+      return sendJson(res, 200, { ok: false, error: err.message || String(err), models: [] });
+    }
+  }
 
   if (req.method === 'GET') {
     const cleanRel = pathname.replace(/^\/+/, '');
@@ -298,6 +428,7 @@ wss.on('connection', (ws) => {
       poses: getRuntimePoses(),
       modelCatalog: getModelFacingCatalog(),
       state,
+      brain: getBrainSnapshot(),
       clients: getClientCounts(),
     }),
   );

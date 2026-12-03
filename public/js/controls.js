@@ -2,24 +2,71 @@ const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
 const stageCount = document.getElementById('stage-count');
 const activePoseLabel = document.getElementById('active-pose-label');
-const stickyPoseLabel = document.getElementById('sticky-pose-label');
+const moodPill = document.getElementById('mood-pill');
+const pressurePill = document.getElementById('pressure-pill');
+
 const poseGrid = document.getElementById('pose-grid');
 const burstBtn = document.getElementById('burst-btn');
 const resetBtn = document.getElementById('reset-btn');
-const aiJsonInput = document.getElementById('ai-json');
-const aiError = document.getElementById('ai-error');
-const sendAiBtn = document.getElementById('send-ai-btn');
-const historyList = document.getElementById('history-list');
+
+// Chat
+const chatLog = document.getElementById('chat-log');
+const chatStatus = document.getElementById('chat-status');
+const chatError = document.getElementById('chat-error');
+const speakerInput = document.getElementById('speaker-input');
+const chatInput = document.getElementById('chat-input');
+const sendChatBtn = document.getElementById('send-chat-btn');
+const modeButtons = Array.from(document.querySelectorAll('[data-chat-mode]'));
+
+// Stage & LLM
+const llmStatus = document.getElementById('llm-status');
+const llmBaseUrl = document.getElementById('llm-base-url');
+const llmApiKey = document.getElementById('llm-api-key');
+const llmModel = document.getElementById('llm-model');
+const llmThreshold = document.getElementById('llm-threshold');
+const toggleAutoSleep = document.getElementById('toggle-autosleep');
+const detectedModelsRow = document.getElementById('detected-models-row');
+const testLlmBtn = document.getElementById('test-llm-btn');
+const saveLlmBtn = document.getElementById('save-llm-btn');
 
 const toggleBlink = document.getElementById('toggle-blink');
 const toggleIdle = document.getElementById('toggle-idle');
 const toggleVfx = document.getElementById('toggle-vfx');
 const toggleCaption = document.getElementById('toggle-caption');
+const toggleChatOverlay = document.getElementById('toggle-chat-overlay');
+
+// Memory & Dream
+const pressureDetail = document.getElementById('pressure-detail');
+const pressureFill = document.getElementById('pressure-fill');
+const sleepStatus = document.getElementById('sleep-status');
+const sleepBtn = document.getElementById('sleep-btn');
+const proposalCount = document.getElementById('proposal-count');
+const proposalsList = document.getElementById('proposals-list');
+const factsCount = document.getElementById('facts-count');
+const factsList = document.getElementById('facts-list');
+const factKeyInput = document.getElementById('fact-key-input');
+const factValInput = document.getElementById('fact-val-input');
+const addFactBtn = document.getElementById('add-fact-btn');
+const dreamsList = document.getElementById('dreams-list');
+const identityPreview = document.getElementById('identity-preview');
+
+// Affect & Receipts
+const affectMoodLabel = document.getElementById('affect-mood-label');
+const affValence = document.getElementById('aff-valence');
+const affArousal = document.getElementById('aff-arousal');
+const affIrritation = document.getElementById('aff-irritation');
+const receiptsList = document.getElementById('receipts-list');
+const historyList = document.getElementById('history-list');
+const aiJsonInput = document.getElementById('ai-json');
+const aiError = document.getElementById('ai-error');
+const sendAiBtn = document.getElementById('send-ai-btn');
 
 let ws = null;
 let poses = {};
 let poseOrder = [];
 let currentState = null;
+let currentBrain = null;
+let llmFormInitialized = false;
 
 function sendWs(payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -29,6 +76,19 @@ function sendWs(payload) {
 
 function triggerPose(poseId) {
   sendWs({ type: 'set_pose', pose: poseId, source: 'human' });
+}
+
+// Tabs
+for (const btn of document.querySelectorAll('.tab-btn')) {
+  btn.addEventListener('click', () => {
+    const target = btn.dataset.tab;
+    for (const b of document.querySelectorAll('.tab-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    for (const pane of document.querySelectorAll('.tab-pane')) {
+      pane.classList.toggle('active', pane.id === `tab-${target}`);
+    }
+  });
 }
 
 function renderPoses() {
@@ -41,25 +101,40 @@ function renderPoses() {
     btn.className = 'pose-btn';
     btn.dataset.poseId = id;
 
-    const shortcut = index < 9 ? String(index + 1) : '';
-    const lifecycleTag =
-      def.lifecycle === 'impulse'
-        ? `<span class="tag impulse">impulse · ${((def.durationMs || 2400) / 1000).toFixed(1)}s</span>`
-        : `<span class="tag">sticky</span>`;
-    const vrmaTag = def.vrmaAvailable ? `<span class="tag vrma">vrma</span>` : '';
+    const top = document.createElement('div');
+    top.className = 'pose-top';
+    const name = document.createElement('span');
+    name.className = 'pose-name';
+    name.textContent = def.label || id;
+    top.appendChild(name);
 
-    btn.innerHTML = `
-      <div class="pose-top">
-        <span class="pose-name">${def.label || id}</span>
-        ${shortcut ? `<span class="pose-key">${shortcut}</span>` : ''}
-      </div>
-      <div class="pose-desc">${def.description || ''}</div>
-      <div class="pose-meta">
-        ${lifecycleTag}
-        ${vrmaTag}
-      </div>
-    `;
+    if (index < 9) {
+      const key = document.createElement('span');
+      key.className = 'pose-key';
+      key.textContent = String(index + 1);
+      top.appendChild(key);
+    }
 
+    const desc = document.createElement('div');
+    desc.className = 'pose-desc';
+    desc.textContent = def.description || '';
+
+    const meta = document.createElement('div');
+    meta.className = 'pose-meta';
+    const lc = document.createElement('span');
+    lc.className = def.lifecycle === 'impulse' ? 'tag impulse' : 'tag';
+    lc.textContent =
+      def.lifecycle === 'impulse' ? `impulse · ${((def.durationMs || 2400) / 1000).toFixed(1)}s` : 'sticky';
+    meta.appendChild(lc);
+
+    if (def.vrmaAvailable) {
+      const vt = document.createElement('span');
+      vt.className = 'tag vrma';
+      vt.textContent = 'vrma';
+      meta.appendChild(vt);
+    }
+
+    btn.append(top, desc, meta);
     btn.addEventListener('click', () => triggerPose(id));
     poseGrid.appendChild(btn);
   });
@@ -74,6 +149,36 @@ function syncActivePoseHighlight() {
   }
 }
 
+function renderHistory(items) {
+  historyList.innerHTML = '';
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+
+    const top = document.createElement('div');
+    top.className = 'item-top';
+
+    const left = document.createElement('span');
+    const fromEl = document.createElement('strong');
+    fromEl.textContent = String(item.from ?? '');
+    const toEl = document.createElement('strong');
+    toEl.textContent = String(item.to ?? '');
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    const interrupted = item.interrupted ? ' · interrupted' : '';
+    meta.textContent = ` (${String(item.source ?? '')}${interrupted})`;
+    left.append(fromEl, document.createTextNode(' → '), toEl, meta);
+
+    const right = document.createElement('span');
+    right.className = 'muted';
+    right.textContent = item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '';
+
+    top.append(left, right);
+    row.appendChild(top);
+    historyList.appendChild(row);
+  }
+}
+
 function renderState(state, clients) {
   currentState = state;
   if (clients) {
@@ -82,7 +187,6 @@ function renderState(state, clients) {
   if (!state) return;
 
   activePoseLabel.textContent = state.activePose;
-  stickyPoseLabel.textContent = state.stickyPose;
   syncActivePoseHighlight();
 
   if (state.stage) {
@@ -96,35 +200,439 @@ function renderState(state, clients) {
     toggleIdle.checked = Boolean(state.stage.idleMotion);
     toggleVfx.checked = state.stage.effectsEnabled !== false;
     toggleCaption.checked = Boolean(state.stage.showCaption);
+    toggleChatOverlay.checked = Boolean(state.stage.showChatOverlay);
   }
 
   renderHistory(state.history || []);
 }
 
-function renderHistory(items) {
-  historyList.innerHTML = '';
-  for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'history-item';
+function renderChat(turns = []) {
+  chatLog.innerHTML = '';
+  if (!turns.length) {
+    const empty = document.createElement('div');
+    empty.className = 'chat-empty';
+    empty.textContent = 'No active STM turns yet. Say hey to Steve below!';
+    chatLog.appendChild(empty);
+    return;
+  }
 
+  for (const t of turns) {
+    const bubble = document.createElement('div');
+    bubble.className = `chat-bubble ${t.role === 'assistant' ? 'assistant' : 'user'}`;
+
+    const head = document.createElement('div');
+    head.className = 'chat-head';
+    const who = document.createElement('strong');
+    who.textContent = t.role === 'assistant' ? `Steve (${t.pose || 'neutral'})` : 'You';
+    const ts = document.createElement('span');
+    ts.textContent = t.created_at ? new Date(t.created_at).toLocaleTimeString() : '';
+    head.append(who, ts);
+
+    const body = document.createElement('div');
+    body.textContent = String(t.content || '');
+
+    bubble.append(head, body);
+    chatLog.appendChild(bubble);
+  }
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+function renderProposals(items = []) {
+  proposalCount.textContent = `${items.length} pending`;
+  proposalsList.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = 'No pending memory proposals.';
+    proposalsList.appendChild(empty);
+    return;
+  }
+
+  for (const p of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+
+    const top = document.createElement('div');
+    top.className = 'item-top';
+    const key = document.createElement('strong');
+    key.textContent = p.proposed_key;
+    const prov = document.createElement('span');
+    prov.className = 'muted';
+    prov.textContent = `${p.category} · ${p.provenance}`;
+    top.append(key, prov);
+
+    const fact = document.createElement('div');
+    fact.textContent = p.fact;
+
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    const approveBtn = document.createElement('button');
+    approveBtn.className = 'btn sm primary';
+    approveBtn.textContent = 'Approve';
+    approveBtn.addEventListener('click', () => reviewProposal(p.id, 'approved'));
+
+    const rejectBtn = document.createElement('button');
+    rejectBtn.className = 'btn sm';
+    rejectBtn.textContent = 'Reject';
+    rejectBtn.addEventListener('click', () => reviewProposal(p.id, 'rejected'));
+
+    actions.append(approveBtn, rejectBtn);
+    row.append(top, fact, actions);
+    proposalsList.appendChild(row);
+  }
+}
+
+function renderFacts(items = []) {
+  factsCount.textContent = `${items.length} active`;
+  factsList.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = 'No admitted LTM facts yet.';
+    factsList.appendChild(empty);
+    return;
+  }
+
+  for (const f of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+
+    const top = document.createElement('div');
+    top.className = 'item-top';
     const left = document.createElement('span');
-    const fromEl = document.createElement('strong');
-    fromEl.textContent = String(item.from ?? '');
-    const toEl = document.createElement('strong');
-    toEl.textContent = String(item.to ?? '');
+    const keyEl = document.createElement('strong');
+    keyEl.textContent = `#${f.id} ${f.key}`;
     const meta = document.createElement('span');
     meta.className = 'muted';
-    const interrupted = item.interrupted ? ' · interrupted' : '';
-    meta.textContent = ` (${String(item.source ?? '')}${interrupted})`;
+    meta.textContent = ` · ${f.provenance}`;
+    left.append(keyEl, meta);
 
-    left.append(fromEl, document.createTextNode(' → '), toEl, meta);
+    const supBtn = document.createElement('button');
+    supBtn.className = 'btn sm';
+    supBtn.textContent = 'Supersede';
+    supBtn.addEventListener('click', () => supersedeFact(f.id));
 
-    const right = document.createElement('span');
-    right.className = 'muted';
-    right.textContent = item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '';
+    top.append(left, supBtn);
 
-    row.append(left, right);
-    historyList.appendChild(row);
+    const body = document.createElement('div');
+    body.textContent = f.fact;
+
+    row.append(top, body);
+    factsList.appendChild(row);
+  }
+}
+
+function renderDreams(items = []) {
+  dreamsList.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = 'No sleep/dream consolidations recorded yet.';
+    dreamsList.appendChild(empty);
+    return;
+  }
+
+  for (const d of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    const top = document.createElement('div');
+    top.className = 'item-top';
+    const title = document.createElement('strong');
+    title.textContent = d.dream_file;
+    const count = document.createElement('span');
+    count.className = 'muted';
+    count.textContent = `${d.turn_count} turns`;
+    top.append(title, count);
+
+    const sum = document.createElement('div');
+    sum.textContent = d.summary;
+    row.append(top, sum);
+    dreamsList.appendChild(row);
+  }
+}
+
+function renderReceipts(items = []) {
+  receiptsList.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.textContent = 'No governance receipts yet.';
+    receiptsList.appendChild(empty);
+    return;
+  }
+
+  for (const r of items) {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    const top = document.createElement('div');
+    top.className = 'item-top';
+
+    const title = document.createElement('strong');
+    if (r.kind === 'sleep_cycle') {
+      title.textContent = `SLEEP (${r.mode}) · ${r.consolidatedTurns} turns`;
+    } else {
+      const modeTag = r.mode ? `${String(r.mode).toUpperCase()} · ` : '';
+      title.textContent = `${modeTag}${r.gateDecision || 'ACCEPT'} · ${r.proposedPose ?? 'none'} → ${r.committedPose}`;
+    }
+
+    const ts = document.createElement('span');
+    ts.className = 'muted';
+    ts.textContent = r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '';
+    top.append(title, ts);
+
+    const detail = document.createElement('div');
+    detail.className = 'muted';
+    detail.textContent =
+      r.kind === 'sleep_cycle'
+        ? `Dream: ${r.dreamFile} · Staged: ${r.proposalsStaged}`
+        : `${r.gateReason || ''} · recalled=${(r.recalledFactIds || []).length}`;
+
+    row.append(top, detail);
+    receiptsList.appendChild(row);
+  }
+}
+
+let activeChatMode = 'stream';
+
+function renderChatMode(mode) {
+  activeChatMode = mode === 'collab' ? 'collab' : 'stream';
+  for (const btn of modeButtons) {
+    btn.classList.toggle('active', btn.dataset.chatMode === activeChatMode);
+  }
+  chatInput.placeholder =
+    activeChatMode === 'collab'
+      ? 'Brainstorm stream ideas, prompts, or architecture with Steve…'
+      : 'Say something on stream and press Enter…';
+}
+
+async function setChatMode(mode) {
+  const target = mode === 'collab' ? 'collab' : 'stream';
+  renderChatMode(target);
+  chatStatus.textContent = target === 'collab' ? 'Mode: Collab' : 'Mode: Stream';
+  try {
+    const res = await fetch('/api/llm/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatMode: target }),
+    });
+    const data = await res.json();
+    if (data.brain) renderBrain(data.brain);
+  } catch (err) {
+    chatError.textContent = String(err);
+  }
+}
+
+function renderBrain(brain) {
+  if (!brain) return;
+  currentBrain = brain;
+
+  if (brain.llm) {
+    renderChatMode(brain.llm.chatMode);
+  }
+
+  if (brain.llm && !llmFormInitialized) {
+    llmFormInitialized = true;
+    llmBaseUrl.value = brain.llm.baseUrl || 'http://127.0.0.1:8888/v1';
+    llmModel.value = brain.llm.model || '';
+    llmThreshold.value = String(brain.llm.sleepThresholdTokens || 3200);
+    toggleAutoSleep.checked = Boolean(brain.llm.autoSleep);
+    if (brain.llm.hasApiKey) {
+      llmApiKey.placeholder = `Saved (${brain.llm.apiKeyMasked})`;
+    }
+  }
+
+  if (brain.affect) {
+    moodPill.textContent = brain.affect.mood || 'steady';
+    affectMoodLabel.textContent = brain.affect.mood || 'steady';
+    affValence.textContent = String(brain.affect.valence ?? 0);
+    affArousal.textContent = String(brain.affect.arousal ?? 0);
+    affIrritation.textContent = String(brain.affect.irritation ?? 0);
+  }
+
+  if (brain.pressure) {
+    pressurePill.textContent = `${brain.pressure.percent}%`;
+    pressureDetail.textContent = `${brain.pressure.totalTokens} / ${brain.pressure.thresholdTokens} tok (${brain.pressure.turnCount} turns)`;
+    pressureFill.style.width = `${brain.pressure.percent}%`;
+    pressureFill.classList.toggle('warn', Boolean(brain.pressure.sleepRecommended));
+  }
+
+  sleepBtn.disabled = Boolean(brain.sleepRunning);
+  sleepStatus.textContent = brain.sleepRunning
+    ? 'Consolidating…'
+    : brain.pressure?.sleepRecommended
+      ? 'Consolidation recommended!'
+      : 'Ready';
+
+  renderChat(brain.stmTurns || []);
+  renderProposals(brain.proposals || []);
+  renderFacts(brain.facts || []);
+  renderDreams(brain.dreams || []);
+  renderReceipts(brain.receipts || []);
+  identityPreview.value = brain.identityContext || '';
+}
+
+async function sendChat() {
+  const message = chatInput.value.trim();
+  if (!message) return;
+
+  chatError.textContent = '';
+  chatStatus.textContent = 'Asking Gemma…';
+  sendChatBtn.disabled = true;
+  chatInput.disabled = true;
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        speaker: speakerInput.value.trim() || 'Brad',
+        mode: activeChatMode,
+      }),
+    });
+    const data = await res.json();
+    if (data.brain) renderBrain(data.brain);
+    if (!res.ok || !data.ok) {
+      chatError.textContent = data.error || 'Chat turn returned an error.';
+      chatStatus.textContent = 'Error';
+    } else {
+      chatInput.value = '';
+      chatStatus.textContent = `Replied (${data.pose} · ${data.gateDecision})`;
+    }
+  } catch (err) {
+    chatError.textContent = String(err);
+    chatStatus.textContent = 'Error';
+  } finally {
+    sendChatBtn.disabled = false;
+    chatInput.disabled = false;
+    chatInput.focus();
+  }
+}
+
+async function reviewProposal(id, decision) {
+  const res = await fetch('/api/proposals/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, decision }),
+  });
+  const data = await res.json();
+  if (data.brain) renderBrain(data.brain);
+}
+
+async function supersedeFact(id) {
+  const res = await fetch('/api/facts/supersede', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const data = await res.json();
+  if (data.brain) renderBrain(data.brain);
+}
+
+async function addManualFact() {
+  const key = factKeyInput.value.trim();
+  const fact = factValInput.value.trim();
+  if (!key || !fact) return;
+  const res = await fetch('/api/facts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, fact, category: 'operator' }),
+  });
+  const data = await res.json();
+  if (data.ok) {
+    factKeyInput.value = '';
+    factValInput.value = '';
+  }
+  if (data.brain) renderBrain(data.brain);
+}
+
+async function runSleepNow() {
+  sleepBtn.disabled = true;
+  sleepStatus.textContent = 'Running Sleep / Dream Cycle…';
+  try {
+    const res = await fetch('/api/sleep', { method: 'POST' });
+    const data = await res.json();
+    if (data.brain) renderBrain(data.brain);
+    sleepStatus.textContent = data.ok
+      ? `Consolidated ${data.consolidatedTurns} turns (${data.mode})`
+      : data.error || 'Nothing to consolidate';
+  } catch (err) {
+    sleepStatus.textContent = String(err);
+  } finally {
+    sleepBtn.disabled = false;
+  }
+}
+
+async function saveLlmSettings(statusText = 'Saved') {
+  const patch = {
+    baseUrl: llmBaseUrl.value.trim(),
+    model: llmModel.value.trim(),
+    sleepThresholdTokens: Number(llmThreshold.value) || 3200,
+    autoSleep: toggleAutoSleep.checked,
+  };
+  if (llmApiKey.value.trim()) {
+    patch.apiKey = llmApiKey.value.trim();
+  }
+  const res = await fetch('/api/llm/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const data = await res.json();
+  if (data.ok) {
+    llmApiKey.value = '';
+    llmFormInitialized = false;
+    renderBrain(data.brain);
+    llmStatus.textContent = typeof statusText === 'string' ? statusText : 'Saved';
+  }
+}
+
+async function testLlmConnection() {
+  llmStatus.textContent = 'Testing…';
+  detectedModelsRow.style.display = 'none';
+  detectedModelsRow.innerHTML = '';
+
+  const payload = {
+    baseUrl: llmBaseUrl.value.trim(),
+  };
+  if (llmApiKey.value.trim()) {
+    payload.apiKey = llmApiKey.value.trim();
+  }
+
+  try {
+    const res = await fetch('/api/llm/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      llmStatus.textContent = `Auth/Conn error: ${data.error}`;
+      return;
+    }
+
+    if (data.models.length > 0) {
+      if (!llmModel.value.trim()) {
+        llmModel.value = data.models[0];
+      }
+      detectedModelsRow.style.display = 'flex';
+      for (const m of data.models) {
+        const chip = document.createElement('button');
+        chip.className = 'btn sm';
+        chip.textContent = m;
+        chip.addEventListener('click', () => {
+          llmModel.value = m;
+          saveLlmSettings('Saved model');
+        });
+        detectedModelsRow.appendChild(chip);
+      }
+    }
+
+    await saveLlmSettings(
+      `Connected & saved (${data.models.length} model${data.models.length === 1 ? '' : 's'})`
+    );
+  } catch (err) {
+    llmStatus.textContent = String(err);
   }
 }
 
@@ -150,11 +658,17 @@ function connectWebSocket() {
       poses = msg.poses || {};
       renderPoses();
       renderState(msg.state, msg.clients);
+      renderBrain(msg.brain);
       return;
     }
 
     if (msg.type === 'state_update' || msg.type === 'presence') {
       renderState(msg.state, msg.clients);
+      return;
+    }
+
+    if (msg.type === 'brain_update') {
+      renderBrain(msg.brain);
       return;
     }
 
@@ -169,6 +683,24 @@ function connectWebSocket() {
     setTimeout(connectWebSocket, 1500);
   });
 }
+
+sendChatBtn.addEventListener('click', sendChat);
+for (const btn of modeButtons) {
+  btn.addEventListener('click', () => {
+    setChatMode(btn.dataset.chatMode);
+  });
+}
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChat();
+  }
+});
+
+addFactBtn.addEventListener('click', addManualFact);
+sleepBtn.addEventListener('click', runSleepNow);
+saveLlmBtn.addEventListener('click', saveLlmSettings);
+testLlmBtn.addEventListener('click', testLlmConnection);
 
 burstBtn.addEventListener('click', () => {
   sendWs({ type: 'trigger_burst', kind: 'fireworks_joy' });
@@ -206,6 +738,10 @@ toggleCaption.addEventListener('change', () => {
   sendWs({ type: 'set_stage', patch: { showCaption: toggleCaption.checked } });
 });
 
+toggleChatOverlay.addEventListener('change', () => {
+  sendWs({ type: 'set_stage', patch: { showChatOverlay: toggleChatOverlay.checked } });
+});
+
 sendAiBtn.addEventListener('click', async () => {
   aiError.textContent = '';
   let parsed;
@@ -236,7 +772,7 @@ sendAiBtn.addEventListener('click', async () => {
 });
 
 window.addEventListener('keydown', (event) => {
-  if (event.target && ['TEXTAREA', 'INPUT'].includes(event.target.tagName)) {
+  if (event.target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName)) {
     return;
   }
   if (event.key === 'Escape' || event.key === '0') {

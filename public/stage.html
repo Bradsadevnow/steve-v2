@@ -25,6 +25,10 @@
         background: radial-gradient(circle at 50% 35%, #242b3d 0%, #111520 60%, #090b10 100%);
       }
 
+      body.bg-room {
+        background: #0d1018;
+      }
+
       body.bg-green {
         background: #00b140;
       }
@@ -112,6 +116,56 @@
       #caption-bar.visible {
         opacity: 1;
       }
+
+      #chat-overlay {
+        position: fixed;
+        left: 24px;
+        bottom: 24px;
+        width: min(370px, 34vw);
+        max-height: 46vh;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(8px);
+        transition: opacity 220ms ease, transform 220ms ease;
+      }
+
+      #chat-overlay.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .stage-msg {
+        padding: 10px 14px;
+        border-radius: 14px;
+        background: rgba(12, 16, 26, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(10px);
+        font-size: 14px;
+        line-height: 1.4;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      }
+
+      .stage-msg.assistant {
+        border-color: rgba(255, 79, 216, 0.45);
+        background: rgba(24, 15, 36, 0.82);
+      }
+
+      .stage-msg-who {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 3px;
+        color: #93c5fd;
+      }
+
+      .stage-msg.assistant .stage-msg-who {
+        color: #f472b6;
+      }
     </style>
 
     <script type="importmap">
@@ -133,6 +187,7 @@
       <span id="status-text">Loading Steve…</span>
     </div>
 
+    <div id="chat-overlay"></div>
     <div id="caption-bar"></div>
 
     <script type="module" src="/js/stage.js"></script>
