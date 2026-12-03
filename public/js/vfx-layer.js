@@ -237,6 +237,97 @@ function makeSweatTexture() {
   });
 }
 
+function makeShockTexture() {
+  return createTexture((ctx, s) => {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(8, -46);
+    ctx.lineTo(-10, -4);
+    ctx.lineTo(12, -4);
+    ctx.lineTo(-8, 46);
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = '#1e1b4b';
+    ctx.stroke();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function makeSteamTexture() {
+  return createTexture((ctx, s) => {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 44);
+    g.addColorStop(0, 'rgba(251, 113, 133, 0.92)');
+    g.addColorStop(0.55, 'rgba(190, 24, 93, 0.55)');
+    g.addColorStop(1, 'rgba(136, 19, 55, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(-14, 4, 24, 0, Math.PI * 2);
+    ctx.arc(14, 4, 22, 0, Math.PI * 2);
+    ctx.arc(0, -12, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+function makeXdTexture() {
+  return createTexture((ctx, s) => {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    ctx.font = '900 54px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#4a044e';
+    ctx.strokeText('XD', 0, 2);
+    const g = ctx.createLinearGradient(0, -24, 0, 24);
+    g.addColorStop(0, '#fde047');
+    g.addColorStop(1, '#f472b6');
+    ctx.fillStyle = g;
+    ctx.fillText('XD', 0, 2);
+    ctx.restore();
+  });
+}
+
+function makeStormCloudTexture() {
+  return createTexture((ctx, s) => {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    ctx.beginPath();
+    ctx.arc(-22, -4, 20, 0, Math.PI * 2);
+    ctx.arc(0, -14, 24, 0, Math.PI * 2);
+    ctx.arc(22, -4, 19, 0, Math.PI * 2);
+    ctx.arc(0, 2, 22, 0, Math.PI * 2);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#1e1b2e';
+    ctx.stroke();
+    const g = ctx.createLinearGradient(0, -34, 0, 20);
+    g.addColorStop(0, '#4c1d3d');
+    g.addColorStop(1, '#1f162d');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Little yellow lightning zap under the cloud
+    ctx.beginPath();
+    ctx.moveTo(4, 12);
+    ctx.lineTo(-8, 28);
+    ctx.lineTo(2, 28);
+    ctx.lineTo(-6, 46);
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#facc15';
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
 export class SteveVfxLayer {
   constructor(scene) {
     this.group = new THREE.Group();
@@ -256,6 +347,10 @@ export class SteveVfxLayer {
       question: makeQuestionTexture(),
       anger: makeAngerTexture(),
       sweat: makeSweatTexture(),
+      shock: makeShockTexture(),
+      steam: makeSteamTexture(),
+      xd: makeXdTexture(),
+      storm: makeStormCloudTexture(),
     };
 
     this.particles = [];
@@ -309,6 +404,77 @@ export class SteveVfxLayer {
       this.pendingBursts.length = 0;
       if (this.effectsConfig.burstOnEnter) {
         this.triggerBurst(this.effectsConfig.burstOnEnter);
+      }
+      if (poseId === 'scared') {
+        for (let i = 0; i < 5; i++) {
+          const angle = (-Math.PI * 0.85) + (i / 4) * (Math.PI * 0.7);
+          const dir = Math.cos(angle);
+          this.spawnParticle({
+            texKey: 'shock',
+            additive: false,
+            x: dir * 0.24,
+            y: this.anchorY + 0.18 + Math.sin(angle) * 0.12,
+            z: 0.16,
+            vx: dir * 0.45,
+            vy: 0.22 + Math.random() * 0.14,
+            drag: 2.2,
+            size: 0.095,
+            endSize: 0.04,
+            life: 0.65,
+            baseRot: -dir * 0.55,
+            opacity: 0.98,
+          });
+        }
+      } else if (poseId === 'annoyed') {
+        this.spawnParticle({
+          texKey: 'storm',
+          additive: false,
+          x: 0.04,
+          y: this.anchorY + 0.36,
+          z: 0.14,
+          vy: 0.015,
+          wobble: 1.8,
+          size: 0.16,
+          endSize: 0.18,
+          life: 1.45,
+          opacity: 0.96,
+        });
+        for (const side of [-1, 1]) {
+          this.spawnParticle({
+            texKey: 'steam',
+            additive: false,
+            x: side * 0.24,
+            y: this.anchorY + 0.16,
+            z: 0.14,
+            vx: side * 0.16,
+            vy: 0.28,
+            drag: 1.4,
+            size: 0.085,
+            endSize: 0.16,
+            life: 0.9,
+            opacity: 0.85,
+          });
+        }
+      } else if (poseId === 'laughing') {
+        for (let i = 0; i < 4; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: 'xd',
+            additive: false,
+            x: side * (0.22 + i * 0.04),
+            y: this.anchorY + 0.14 + Math.random() * 0.1,
+            z: 0.16,
+            vx: side * (0.26 + Math.random() * 0.14),
+            vy: 0.34 + Math.random() * 0.15,
+            gravity: -0.22,
+            drag: 1.5,
+            size: 0.09,
+            endSize: 0.115,
+            life: 0.95,
+            baseRot: side * 0.22,
+            opacity: 0.98,
+          });
+        }
       }
     }
   }
@@ -627,9 +793,9 @@ export class SteveVfxLayer {
       }
     }
 
-    // 8. Annoyed comic irritation mark
+    // 8. Annoyed comic irritation mark + rising steam puffs
     if (cfg.annoyedMark) {
-      this.timers.annoyed += dt * 0.95;
+      this.timers.annoyed += dt * 1.15;
       if (this.timers.annoyed >= 1) {
         this.timers.annoyed = 0;
         this.spawnParticle({
@@ -639,33 +805,63 @@ export class SteveVfxLayer {
           y: this.anchorY + 0.24 + (Math.random() - 0.5) * 0.04,
           z: 0.18,
           vy: 0.02,
-          size: 0.082,
-          endSize: 0.095,
-          life: 1.1,
+          size: 0.085,
+          endSize: 0.105,
+          life: 1.05,
           twinkle: true,
           baseRot: 0.15,
           opacity: 0.96,
         });
+        const side = Math.random() < 0.5 ? -1 : 1;
+        this.spawnParticle({
+          texKey: 'storm',
+          additive: false,
+          x: (Math.random() - 0.5) * 0.08,
+          y: this.anchorY + 0.35,
+          z: 0.14,
+          vy: 0.015,
+          wobble: 1.8,
+          size: 0.15,
+          endSize: 0.17,
+          life: 1.35,
+          opacity: 0.94,
+        });
+        this.spawnParticle({
+          texKey: 'steam',
+          additive: false,
+          x: side * (0.22 + Math.random() * 0.05),
+          y: this.anchorY + 0.15,
+          z: 0.14,
+          vx: side * 0.09,
+          vy: 0.22,
+          drag: 1.1,
+          size: 0.075,
+          endSize: 0.145,
+          life: 0.95,
+          opacity: 0.78,
+        });
       }
     }
 
-    // 9. Scared anime sweatdrop + spook sparkles
+    // 9. Scared anime sweatdrop + spook scatter
     if (cfg.scaredDrops) {
-      this.timers.scared += dt * 1.4;
+      this.timers.scared += dt * 2.4;
       while (this.timers.scared >= 1) {
         this.timers.scared -= 1;
+        const side = Math.random() < 0.5 ? -1 : 1;
         this.spawnParticle({
           texKey: 'sweat',
           additive: false,
-          x: (Math.random() < 0.5 ? -1 : 1) * (0.24 + Math.random() * 0.06),
+          x: side * (0.23 + Math.random() * 0.06),
           y: this.anchorY + 0.22,
           z: 0.16,
-          vy: -0.14,
-          gravity: -0.15,
-          size: 0.068,
-          endSize: 0.06,
-          life: 1.0,
-          opacity: 0.95,
+          vx: side * (0.04 + Math.random() * 0.05),
+          vy: -0.16,
+          gravity: -0.18,
+          size: 0.072,
+          endSize: 0.062,
+          life: 0.95,
+          opacity: 0.96,
         });
       }
     }

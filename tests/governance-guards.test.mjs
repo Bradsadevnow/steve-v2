@@ -129,3 +129,22 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   assert.equal(resC.pose, 'speaking');
   assert.equal(Number.isFinite(resC.affect.irritation), true);
 });
+
+test('shared history keeps full legacy conversations together', async (t) => {
+  const root = makeTempWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const { buildConversationHistory } = await import(pathToFileURL(path.join(root, 'server/turn.mjs')).href);
+
+  const turns = [
+    { role: 'user', mode: 'collab', content: 'Long architecture note about lighting' },
+    { role: 'assistant', mode: 'collab', pose: 'thinking', content: 'Multi-paragraph brainstorm response' },
+    { role: 'user', mode: 'stream', content: 'Chat asks why you have cat ears' },
+  ];
+
+  const messages = buildConversationHistory(turns);
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].content, 'Chat asks why you have cat ears');
+  assert.equal(messages[1].content, 'Multi-paragraph brainstorm response');
+  assert.equal(messages[1].role, 'assistant');
+});

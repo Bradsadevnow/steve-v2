@@ -1,4 +1,5 @@
 import { readSseEvents } from './sse.js';
+import { StageVoice } from './stage-voice.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -13,19 +14,43 @@ const resetBtn = document.getElementById('reset-btn');
 
 // Chat
 const chatLog = document.getElementById('chat-log');
+const chatScroll = document.getElementById('chat-scroll');
 const chatStatus = document.getElementById('chat-status');
 const chatError = document.getElementById('chat-error');
 const speakerInput = document.getElementById('speaker-input');
 const chatInput = document.getElementById('chat-input');
+const pttBtn = document.getElementById('ptt-btn');
 const sendChatBtn = document.getElementById('send-chat-btn');
-const modeButtons = Array.from(document.querySelectorAll('[data-chat-mode]'));
-const thinkingOptions = document.getElementById('thinking-options');
+const saveExchange = document.getElementById('save-exchange');
+const binExchange = document.getElementById('bin-exchange');
+const activityDraw = document.getElementById('activity-draw');
+const activityResend = document.getElementById('activity-resend');
+const steveOpensOption = document.getElementById('steve-opens-option');
+const steveOpens = document.getElementById('steve-opens');
+const drawFirstLabel = document.getElementById('draw-first-label');
+const drawNextLabel = document.getElementById('draw-next-label');
+const drawOrder = document.getElementById('draw-order');
+const drawOrderOptions = document.getElementById('draw-order-options');
+const drawOrderStatus = document.getElementById('draw-order-status');
+const activityEnd = document.getElementById('activity-end');
+const activityReset = document.getElementById('activity-reset');
+const activityLabel = document.getElementById('activity-label');
+const activityContext = document.getElementById('activity-context');
+const activityChallenge = document.getElementById('activity-challenge');
+const activityError = document.getElementById('activity-error');
+const managePremises = document.getElementById('manage-premises');
+const challengePanel = document.getElementById('challenge-panel');
+const challengeForm = document.getElementById('challenge-form');
+const challengeInput = document.getElementById('challenge-input');
+let activityBusy = false;
+let clearBusy = false;
 const thinkingToggle = document.getElementById('toggle-thinking');
 const thinkingPanel = document.getElementById('thinking-panel');
 const thinkingSummary = document.getElementById('thinking-summary');
 const thinkingText = document.getElementById('thinking-text');
 const chatLive = document.getElementById('chat-live');
 const liveUser = document.getElementById('live-user');
+const liveUserLabel = document.getElementById('live-user-label');
 const liveLabel = document.getElementById('live-label');
 const liveDialogue = document.getElementById('live-dialogue');
 
@@ -52,6 +77,7 @@ const pressureFill = document.getElementById('pressure-fill');
 const sleepStatus = document.getElementById('sleep-status');
 const sleepBtn = document.getElementById('sleep-btn');
 const proposalCount = document.getElementById('proposal-count');
+const navProposalBadge = document.getElementById('nav-proposal-badge');
 const proposalsList = document.getElementById('proposals-list');
 const factsCount = document.getElementById('facts-count');
 const factsList = document.getElementById('facts-list');
@@ -85,18 +111,37 @@ let dialogueDraft = '';
 let previewFrame = null;
 
 function syncChatAvailability() {
-  sendChatBtn.disabled = chatInFlight || preferencesBusy;
+  sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy;
+  activityResend.disabled = sendChatBtn.disabled;
+  saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight;
   thinkingToggle.disabled = chatInFlight || preferencesBusy;
-  for (const btn of modeButtons) btn.disabled = chatInFlight || preferencesBusy;
+  const deckAvailable = currentBrain?.activities?.some(def => def.id === 'premise_deck');
+  activityDraw.disabled = !deckAvailable || activityBusy || clearBusy || (opensOnDraw() && (chatInFlight || preferencesBusy));
+  activityEnd.disabled = activityReset.disabled = activityBusy || clearBusy;
+  steveOpens.disabled = activityBusy;
+}
+
+function opensOnDraw() {
+  return !steveOpensOption.hidden && steveOpens.checked;
 }
 
 function flushPreview() {
+  const atBottom = isChatAtBottom();
   if (previewFrame !== null) cancelAnimationFrame(previewFrame);
   previewFrame = null;
   liveDialogue.textContent = dialogueDraft;
   thinkingText.textContent = thinkingDraft;
   thinkingText.scrollTop = thinkingText.scrollHeight;
+  if (atBottom) scrollToLatest();
+}
+
+function isChatAtBottom() {
+  return chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop < 36;
+}
+
+function scrollToLatest() {
+  chatScroll.scrollTop = chatScroll.scrollHeight;
 }
 
 function schedulePreview() {
@@ -113,17 +158,31 @@ function triggerPose(poseId) {
   sendWs({ type: 'set_pose', pose: poseId, source: 'human' });
 }
 
-// Tabs
-for (const btn of document.querySelectorAll('.tab-btn')) {
-  btn.addEventListener('click', () => {
-    const target = btn.dataset.tab;
-    for (const b of document.querySelectorAll('.tab-btn')) {
-      b.classList.toggle('active', b === btn);
-    }
-    for (const pane of document.querySelectorAll('.tab-pane')) {
-      pane.classList.toggle('active', pane.id === `tab-${target}`);
-    }
-  });
+const workspace = document.getElementById('workspace');
+const conversation = document.getElementById('conversation');
+const deckPanel = document.getElementById('deck-panel');
+const memoryPanel = document.getElementById('memory-panel');
+const settingsPanel = document.getElementById('settings-panel');
+const stageSettings = document.getElementById('stage-settings');
+const viewButtons = document.querySelectorAll('.view-btn');
+
+function showView(view) {
+  const atBottom = conversation.hidden || isChatAtBottom();
+  workspace.dataset.view = view;
+  conversation.hidden = view !== 'chat' && view !== 'deck';
+  memoryPanel.hidden = view !== 'memory';
+  settingsPanel.hidden = view !== 'settings';
+  deckPanel.hidden = view !== 'deck';
+  for (const button of viewButtons) {
+    const active = button.dataset.view === view;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  if (atBottom && !conversation.hidden) scrollToLatest();
+}
+
+for (const button of viewButtons) {
+  button.addEventListener('click', () => showView(button.dataset.view));
 }
 
 function renderPoses() {
@@ -242,23 +301,27 @@ function renderState(state, clients) {
 }
 
 function renderChat(turns = []) {
+  const atBottom = isChatAtBottom();
   chatLog.innerHTML = '';
   if (!turns.length) {
     const empty = document.createElement('div');
     empty.className = 'chat-empty';
-    empty.textContent = 'No active STM turns yet. Say hey to Steve below!';
+    empty.textContent = 'Say hey to Steve.';
     chatLog.appendChild(empty);
     return;
   }
 
   for (const t of turns) {
     const bubble = document.createElement('div');
-    bubble.className = `chat-bubble ${t.role === 'assistant' ? 'assistant' : 'user'}`;
+    const isEvent = t.role === 'system';
+    bubble.className = `chat-bubble ${isEvent ? 'event' : t.role === 'assistant' ? 'assistant' : 'user'}`;
 
     const head = document.createElement('div');
     head.className = 'chat-head';
     const who = document.createElement('strong');
-    who.textContent = t.role === 'assistant' ? `Steve (${t.pose || 'neutral'})` : 'You';
+    const activityName = t.activity?.label || 'Activity unknown';
+    who.textContent = isEvent ? activityName : t.role === 'assistant' ? 'Steve' : 'You';
+    who.title = t.role === 'assistant' ? `${activityName} · Reply pose: ${t.pose || 'neutral'}` : activityName;
     const ts = document.createElement('span');
     ts.textContent = t.created_at ? new Date(t.created_at).toLocaleTimeString() : '';
     head.append(who, ts);
@@ -270,11 +333,16 @@ function renderChat(turns = []) {
     bubble.append(head, body);
     chatLog.appendChild(bubble);
   }
-  chatLog.scrollTop = chatLog.scrollHeight;
+  if (atBottom) scrollToLatest();
 }
 
 function renderProposals(items = []) {
   proposalCount.textContent = `${items.length} pending`;
+  if (navProposalBadge) {
+    navProposalBadge.hidden = items.length === 0;
+    navProposalBadge.textContent = String(items.length);
+    navProposalBadge.title = `${items.length} pending memory proposal${items.length === 1 ? '' : 's'}`;
+  }
   proposalsList.innerHTML = '';
   if (!items.length) {
     const empty = document.createElement('div');
@@ -313,7 +381,14 @@ function renderProposals(items = []) {
     rejectBtn.addEventListener('click', () => reviewProposal(p.id, 'rejected'));
 
     actions.append(approveBtn, rejectBtn);
-    row.append(top, fact, actions);
+    row.append(top, fact);
+    if (p.rationale) {
+      const rat = document.createElement('div');
+      rat.className = 'muted';
+      rat.textContent = `Why: ${p.rationale}`;
+      row.append(rat);
+    }
+    row.append(actions);
     proposalsList.appendChild(row);
   }
 }
@@ -407,7 +482,7 @@ function renderReceipts(items = []) {
     if (r.kind === 'sleep_cycle') {
       title.textContent = `SLEEP (${r.mode}) · ${r.consolidatedTurns} turns`;
     } else {
-      const modeTag = r.mode ? `${String(r.mode).toUpperCase()} · ` : '';
+      const modeTag = `${r.activity?.label || 'Activity unknown'} · `;
       title.textContent = `${modeTag}${r.gateDecision || 'ACCEPT'} · ${r.proposedPose ?? 'none'} → ${r.committedPose}`;
     }
 
@@ -428,44 +503,113 @@ function renderReceipts(items = []) {
   }
 }
 
-let activeChatMode = 'stream';
-
-function renderChatMode(mode) {
-  activeChatMode = mode === 'collab' ? 'collab' : 'stream';
-  thinkingOptions.hidden = activeChatMode !== 'collab';
-  thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
-  for (const btn of modeButtons) {
-    btn.classList.toggle('active', btn.dataset.chatMode === activeChatMode);
+function renderActivity(brain) {
+  const activity = brain.activity;
+  if (!activity) return;
+  const inDeck = activity.activity_id === 'premise_deck';
+  const data = inDeck ? activity.context.data : null;
+  const hasCard = Boolean(data?.premise_id);
+  const deck = brain.activities?.find(def => def.id === 'premise_deck');
+  const supportsTestOrder = deck?.version >= 2;
+  managePremises.hidden = !(deck?.version >= 3);
+  steveOpensOption.hidden = !deck?.canOpen;
+  activityResend.hidden = !hasCard || !deck?.canOpen;
+  syncChatAvailability();
+  drawFirstLabel.hidden = hasCard;
+  drawNextLabel.hidden = !hasCard;
+  drawOrder.disabled = activityBusy;
+  drawOrderOptions.hidden = inDeck || !supportsTestOrder;
+  drawOrderStatus.hidden = !inDeck && supportsTestOrder;
+  drawOrderStatus.textContent = supportsTestOrder
+    ? (data?.draw_order === 'test' ? 'Test order' : 'Shuffle')
+    : 'Restart Steve to enable test order.';
+  activityEnd.hidden = !inDeck;
+  activityReset.hidden = !inDeck;
+  activityLabel.hidden = activity.activity_id === 'open_conversation';
+  activityLabel.textContent = activity.label;
+  activityLabel.title = inDeck && hasCard ? data.premise : activity.label;
+  activityContext.textContent = hasCard ? data.premise : 'Draw a card to give Steve something ridiculous to defend.';
+  activityChallenge.hidden = !data?.challenge;
+  activityChallenge.textContent = data?.challenge ? `Challenge: ${data.challenge}` : '';
+  challengePanel.hidden = !hasCard;
+  if (!hasCard) {
+    challengePanel.open = false;
+    challengeInput.value = '';
   }
-  chatInput.placeholder =
-    activeChatMode === 'collab'
-      ? 'Brainstorm stream ideas, prompts, or architecture with Steve…'
-      : 'Say something on stream and press Enter…';
 }
 
-async function setChatMode(mode) {
-  if (chatInFlight || preferencesBusy) return;
-  const target = mode === 'collab' ? 'collab' : 'stream';
-  const previous = activeChatMode;
-  preferencesBusy = true;
+async function changeActivity(...requests) {
+  if (activityBusy || clearBusy || !currentBrain?.activity) return false;
+  activityBusy = true;
   syncChatAvailability();
-  renderChatMode(target);
-  chatStatus.textContent = target === 'collab' ? 'Mode: Collab' : 'Mode: Stream';
+  activityError.textContent = '';
+  activityError.hidden = true;
+  renderActivity(currentBrain);
   try {
-    const res = await fetch('/api/llm/config', {
+    let activity = currentBrain.activity;
+    for (const request of requests) {
+      const res = await fetch('/api/activity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...request, expected_context_id: activity.activity_context_id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not change activity.');
+      activity = data.activity || data.brain?.activity;
+      if (!activity) throw new Error('The activity update is missing.');
+      if (data.brain) renderBrain(data.brain);
+    }
+    return activity;
+  } catch (err) {
+    activityError.textContent = err.message || String(err);
+    activityError.hidden = false;
+    return false;
+  } finally {
+    activityBusy = false;
+    syncChatAvailability();
+    if (currentBrain) renderActivity(currentBrain);
+  }
+}
+
+async function clearChat(disposition) {
+  if (saveExchange.disabled || binExchange.disabled) return;
+  const expectedTurnId = currentBrain.stmTurns.at(-1).id;
+  clearBusy = true;
+  syncChatAvailability();
+  chatError.textContent = '';
+  chatStatus.textContent = 'Clearing chat…';
+  try {
+    const res = await fetch('/api/chat/clear', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatMode: target }),
+      body: JSON.stringify({ disposition, expected_turn_id: expectedTurnId }),
     });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save conversation mode.');
-    if (data.brain) renderBrain(data.brain);
+    const result = await res.json();
+    if (!res.ok || !result.ok) throw new Error(result.error || 'Could not clear the chat.');
+    renderBrain(result.brain);
+    chatStatus.textContent = result.archiveId ? 'Saved for training. Chat cleared.' : 'Exchange binned.';
   } catch (err) {
-    renderChatMode(previous);
-    chatError.textContent = String(err);
+    chatStatus.textContent = '';
+    chatError.textContent = err.message || String(err);
   } finally {
-    preferencesBusy = false;
+    clearBusy = false;
     syncChatAvailability();
+    if (!conversation.hidden) chatInput.focus();
+  }
+}
+
+async function drawPremise() {
+  const autoOpen = opensOnDraw();
+  if (autoOpen && (chatInFlight || preferencesBusy)) return;
+  const start = { activity_id: 'premise_deck', payload: { order: drawOrder.value } };
+  const draw = { action: 'draw' };
+  const inDeck = currentBrain?.activity?.activity_id === 'premise_deck';
+  const activity = await (inDeck ? changeActivity(draw) : changeActivity(start, draw));
+  if (activity) {
+    challengePanel.open = false;
+    challengeInput.value = '';
+    if (autoOpen) await sendChat({ openingContextId: activity.activity_context_id });
+    else if (!chatInFlight && workspace.dataset.view === 'deck') chatInput.focus();
   }
 }
 
@@ -477,7 +621,7 @@ async function setThinking() {
   try {
     const res = await fetch('/api/llm/config', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ collabThinking: requested }),
+      body: JSON.stringify({ thinkingEnabled: requested }),
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save thinking preference.');
@@ -494,10 +638,10 @@ async function setThinking() {
 function renderBrain(brain) {
   if (!brain) return;
   currentBrain = brain;
+  renderActivity(brain);
 
   if (brain.llm) {
-    renderChatMode(brain.llm.chatMode);
-    thinkingToggle.checked = brain.llm.collabThinking !== false;
+    thinkingToggle.checked = brain.llm.thinkingEnabled === true;
   }
 
   if (brain.llm && !llmFormInitialized) {
@@ -535,11 +679,12 @@ function renderBrain(brain) {
 
   if (!chatInFlight) {
     renderChat(brain.stmTurns || []);
-    const lastChat = brain.receipts?.find(r => r.kind === 'chat_turn');
+    const lastReply = brain.stmTurns?.findLast(turn => turn.role === 'assistant');
+    const lastChat = lastReply && brain.receipts?.find(r => r.kind === 'chat_turn' && r.turnIds?.[1] === lastReply.id);
     thinkingDraft = lastChat?.reasoningText || '';
     thinkingText.textContent = thinkingDraft;
     thinkingSummary.textContent = 'Steve’s thinking';
-    thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
+    thinkingPanel.hidden = !thinkingDraft;
   }
   renderProposals(brain.proposals || []);
   renderFacts(brain.facts || []);
@@ -548,11 +693,12 @@ function renderBrain(brain) {
   identityPreview.value = brain.identityContext || '';
 }
 
-async function sendChat() {
-  if (chatInFlight || preferencesBusy) return;
-  const message = chatInput.value.trim();
+async function sendChat({ openingContextId } = {}) {
+  if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
+  const isOpening = openingContextId !== undefined;
+  const message = isOpening ? 'Steve opens the round.' : chatInput.value.trim();
   if (!message) return;
-  const thinking = activeChatMode === 'collab' && thinkingToggle.checked;
+  const thinking = thinkingToggle.checked;
 
   chatError.textContent = '';
   chatStatus.textContent = thinking ? 'Thinking…' : 'Replying…';
@@ -564,19 +710,22 @@ async function sendChat() {
   thinkingPanel.hidden = !thinking;
   thinkingPanel.open = false;
   thinkingSummary.textContent = 'Steve is thinking…';
+  liveUserLabel.textContent = isOpening ? 'Premise Deck' : 'You';
   liveUser.textContent = message;
   liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
   chatLive.hidden = false;
   chatLive.setAttribute('aria-busy', 'true');
+  scrollToLatest();
 
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        message,
-        speaker: speakerInput.value.trim() || 'Brad',
-        mode: activeChatMode,
+        ...(isOpening ? { opening_context_id: openingContextId } : {
+          message,
+          speaker: speakerInput.value.trim() || 'Brad',
+        }),
         thinking,
         stream: true,
       }),
@@ -612,10 +761,10 @@ async function sendChat() {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';
     } else {
-      chatInput.value = '';
+      if (!isOpening) chatInput.value = '';
       chatStatus.textContent = data.receipt?.finishReason === 'length'
-        ? `Reply reached its length limit (${data.pose} · ${data.gateDecision})`
-        : `Replied (${data.pose} · ${data.gateDecision})`;
+        ? 'Reply reached its length limit'
+        : '';
     }
   } catch (err) {
     chatError.textContent = String(err);
@@ -626,10 +775,10 @@ async function sendChat() {
     chatLive.hidden = true;
     chatLive.setAttribute('aria-busy', 'false');
     thinkingSummary.textContent = chatStatus.textContent === 'Error' ? 'Steve’s thinking · interrupted' : 'Steve’s thinking';
-    thinkingPanel.hidden = activeChatMode !== 'collab' || !thinkingDraft;
+    thinkingPanel.hidden = !thinkingDraft;
     if (currentBrain) renderChat(currentBrain.stmTurns || []);
     syncChatAvailability();
-    chatInput.focus();
+    if (!conversation.hidden) chatInput.focus();
   }
 }
 
@@ -760,6 +909,83 @@ async function testLlmConnection() {
   }
 }
 
+const cockpitVoice = new StageVoice(
+  document.getElementById('cockpit-voice-button'),
+  document.getElementById('cockpit-voice-audio'),
+  (message, kind) => {
+    if (kind === 'error') chatError.textContent = message;
+    else chatStatus.textContent = message;
+  },
+  enabled => sendWs({ type: 'stage_voice', enabled }),
+);
+
+const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+let pttRecognition = null;
+let pttListening = false;
+let pttFinalText = '';
+let pttSubmitOnEnd = false;
+
+function setPttUi(listening) {
+  pttListening = listening;
+  pttBtn.textContent = listening ? 'Listening…' : 'Mic';
+  pttBtn.classList.toggle('ptt-listening', listening);
+  pttBtn.setAttribute('aria-pressed', String(listening));
+}
+
+function togglePtt() {
+  if (pttListening && pttRecognition) {
+    pttSubmitOnEnd = true;
+    pttRecognition.stop();
+    return;
+  }
+  if (!SpeechRecognitionApi) {
+    chatError.textContent = 'Speech recognition is not supported in this browser.';
+    return;
+  }
+  if (sendChatBtn.disabled) return;
+  chatError.textContent = '';
+  pttFinalText = '';
+  pttSubmitOnEnd = false;
+  const recognition = new SpeechRecognitionApi();
+  recognition.lang = 'en-US';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.onresult = (event) => {
+    let interim = '';
+    let finals = '';
+    for (let i = 0; i < event.results.length; i++) {
+      const result = event.results[i];
+      if (result.isFinal) finals += result[0].transcript;
+      else interim += result[0].transcript;
+    }
+    pttFinalText = finals;
+    chatInput.value = `${finals}${interim}`.trim();
+  };
+  recognition.onerror = (event) => {
+    pttSubmitOnEnd = false;
+    setPttUi(false);
+    pttRecognition = null;
+    if (event.error && event.error !== 'aborted' && event.error !== 'no-speech') {
+      chatError.textContent = `Mic error: ${event.error}`;
+    }
+  };
+  recognition.onend = () => {
+    const shouldSend = pttSubmitOnEnd;
+    pttSubmitOnEnd = false;
+    setPttUi(false);
+    pttRecognition = null;
+    const text = (chatInput.value || pttFinalText).trim();
+    if (shouldSend && text && !sendChatBtn.disabled) {
+      chatInput.value = text;
+      void sendChat();
+    }
+  };
+  pttRecognition = recognition;
+  setPttUi(true);
+  chatStatus.textContent = 'Listening… press again to send.';
+  recognition.start();
+}
+
 function connectWebSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}/ws`);
@@ -768,6 +994,7 @@ function connectWebSocket() {
     connDot.className = 'dot ok';
     connText.textContent = 'Connected';
     sendWs({ type: 'hello', role: 'controls' });
+    cockpitVoice.setConnected(true);
   });
 
   ws.addEventListener('message', (event) => {
@@ -796,6 +1023,31 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'stage_voice_state') {
+      cockpitVoice.setEnabled(msg.enabled === true);
+      return;
+    }
+
+    if (msg.type === 'stage_voice_audio') {
+      cockpitVoice.enqueue(msg.url);
+      return;
+    }
+
+    if (msg.type === 'stage_voice_clear') {
+      cockpitVoice.clear();
+      return;
+    }
+
+    if (msg.type === 'stage_voice_error') {
+      chatError.textContent = msg.error || 'Could not generate Steve’s voice.';
+      return;
+    }
+
+    if (msg.type === 'ptt_toggle') {
+      togglePtt();
+      return;
+    }
+
     if (msg.type === 'error') {
       aiError.textContent = msg.error || 'Command rejected.';
     }
@@ -804,17 +1056,48 @@ function connectWebSocket() {
   ws.addEventListener('close', () => {
     connDot.className = 'dot err';
     connText.textContent = 'Reconnecting…';
+    cockpitVoice.setConnected(false);
     setTimeout(connectWebSocket, 1500);
   });
 }
 
-sendChatBtn.addEventListener('click', sendChat);
+const openerPreference = 'steve-premise-opener';
+try {
+  const saved = window.localStorage.getItem(openerPreference);
+  if (saved !== null) steveOpens.checked = saved === 'on';
+} catch { /* The toggle still works if this browser blocks storage. */ }
+
+pttBtn.addEventListener('click', () => togglePtt());
+sendChatBtn.addEventListener('click', () => sendChat());
+saveExchange.addEventListener('click', () => clearChat('saved_for_training'));
+binExchange.addEventListener('click', () => clearChat('binned'));
 thinkingToggle.addEventListener('change', setThinking);
-for (const btn of modeButtons) {
-  btn.addEventListener('click', () => {
-    setChatMode(btn.dataset.chatMode);
-  });
-}
+steveOpens.addEventListener('change', () => {
+  try { window.localStorage.setItem(openerPreference, steveOpens.checked ? 'on' : 'off'); } catch { /* Optional preference. */ }
+  syncChatAvailability();
+});
+activityDraw.addEventListener('click', drawPremise);
+activityResend.addEventListener('click', () => {
+  if (activityResend.hidden || activityResend.disabled) return;
+  const openingContextId = currentBrain?.activity?.activity_context_id;
+  if (openingContextId) return sendChat({ openingContextId });
+});
+activityEnd.addEventListener('click', () => changeActivity({ end: true }));
+activityReset.addEventListener('click', () => {
+  const activity = currentBrain?.activity;
+  if (activity?.activity_id !== 'premise_deck') return;
+  const order = activity.context.data?.draw_order;
+  return changeActivity({ activity_id: 'premise_deck', payload: { order } });
+});
+challengeForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = challengeInput.value.trim();
+  if (text && await changeActivity({ action: 'challenge', payload: { text } })) {
+    challengePanel.open = false;
+    challengeInput.value = '';
+    if (!chatInFlight && workspace.dataset.view === 'deck') chatInput.focus();
+  }
+});
 chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -897,7 +1180,8 @@ sendAiBtn.addEventListener('click', async () => {
 });
 
 window.addEventListener('keydown', (event) => {
-  if (event.target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName)) {
+  if (workspace.dataset.view !== 'settings' || !stageSettings.open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+      (event.target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName))) {
     return;
   }
   if (event.key === 'Escape' || event.key === '0') {

@@ -7,15 +7,18 @@ import { WebSocketServer } from 'ws';
 import { POSES, getModelFacingCatalog, isValidPoseId } from './poses.mjs';
 import {
   admitFact,
+  clearActiveExchange,
   getActiveStmTurns,
   getContextPressure,
   getIdentityContext,
+  getLatestIdentityRevision,
   getPublicLlmConfig,
   getRecentDreams,
   getRecentReceipts,
   initMemoryStore,
   listActiveFacts,
   listProposals,
+  listTrainingExchanges,
   reviewProposal,
   saveLlmConfig,
   supersedeFactById,
@@ -24,6 +27,9 @@ import { getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { runGovernedTurn } from './turn.mjs';
+import { getCurrentActivity, changeActivity, listActivities } from './activities.mjs';
+import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
+import { createStageSpeech } from './speech.mjs';
 
 initMemoryStore();
 initAffect();
@@ -81,6 +87,8 @@ const state = {
 
 let impulseTimer = null;
 const clients = new Set();
+const stageSpeech = createStageSpeech();
+let chatsInProgress = 0;
 
 function recordHistory(entry) {
   state.history.unshift({
@@ -244,6 +252,8 @@ function sendJson(res, statusCode, data) {
 
 function getBrainSnapshot() {
   return {
+    activity: getCurrentActivity(),
+    activities: listActivities(),
     llm: getPublicLlmConfig(),
     affect: {
       ...getAffectState(),
@@ -255,6 +265,7 @@ function getBrainSnapshot() {
     facts: listActiveFacts(40),
     dreams: getRecentDreams(8),
     identityContext: getIdentityContext(),
+    identityRevision: getLatestIdentityRevision(),
     receipts: getRecentReceipts(15),
     sleepRunning: isSleepRunning(),
   };
@@ -330,8 +341,34 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/brain') {
     return sendJson(res, 200, { ok: true, brain: getBrainSnapshot() });
   }
+  if (req.method === 'GET' && pathname.startsWith('/api/stage-voice/')) {
+    const id = /^\/api\/stage-voice\/([0-9a-f-]+)\.wav$/.exec(pathname)?.[1];
+    const wav = id && stageSpeech.getClip(id);
+    if (!wav) return sendJson(res, 404, { ok: false });
+    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' });
+    return res.end(wav);
+  }
+  if (req.method === 'GET' && pathname === '/api/training-exchanges') {
+    return sendJson(res, 200, { ok: true, exchanges: listTrainingExchanges() });
+  }
+  if (req.method === 'POST' && pathname === '/api/chat/clear') {
+    try {
+      const { disposition, expected_turn_id } = await readJsonBody(req);
+      if (chatsInProgress || isSleepRunning()) {
+        return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish before clearing the exchange.' });
+      }
+      const result = clearActiveExchange({ disposition, expectedTurnId: expected_turn_id });
+      if (!result.ok) return sendJson(res, result.conflict ? 409 : 400, result);
+      stageSpeech.clear();
+      broadcastBrain();
+      return sendJson(res, 200, { ...result, brain: getBrainSnapshot() });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message || 'Could not clear the exchange.' });
+    }
+  }
   if (req.method === 'POST' && pathname === '/api/chat') {
     let streaming = false;
+    let turnStarted = false;
     const controller = new AbortController();
     const disconnected = () => {
       if (!res.writableEnded) controller.abort();
@@ -351,16 +388,19 @@ const server = http.createServer(async (req, res) => {
         });
         res.flushHeaders();
       }
+      chatsInProgress++;
+      turnStarted = true;
       const result = await runGovernedTurn({
         message: body.message,
+        openingContextId: body.opening_context_id,
         speaker: body.speaker || 'Brad',
-        mode: body.mode,
         thinking: body.thinking,
         signal: controller.signal,
         onProgress: streaming ? (event) => sendEvent(event.type, event) : undefined,
         applyPoseFn: applyPose,
         onBrainUpdate: broadcastBrain,
       });
+      if (result.ok && result.response) stageSpeech.say(result.response);
       if (streaming) {
         sendEvent('done', { ...result, brain: getBrainSnapshot() });
         return res.end();
@@ -374,13 +414,53 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 400, { ok: false, error: err.message || 'Invalid chat request.' });
     } finally {
+      if (turnStarted) chatsInProgress--;
       res.off('close', disconnected);
+    }
+  }
+  if (req.method === 'GET' && pathname === '/api/activities') {
+    return sendJson(res, 200, { ok: true, activities: listActivities(), activity: getCurrentActivity() });
+  }
+  if (pathname === '/api/premise-deck') {
+    if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...getPremiseDeckConfig() });
+    if (req.method === 'POST') {
+      try {
+        const { revision, cards } = await readJsonBody(req);
+        const result = savePremiseDeckConfig(revision, cards);
+        return sendJson(res, result.conflict ? 409 : 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message || 'Could not save the deck.' });
+      }
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/activity') {
+    try {
+      const body = await readJsonBody(req);
+      const activity = changeActivity({ activityId: body.activity_id, action: body.action,
+        payload: body.payload, end: body.end === true, expectedContextId: body.expected_context_id });
+      broadcastBrain();
+      return sendJson(res, 200, { ok: true, activity, brain: getBrainSnapshot() });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message || 'Invalid activity request.' });
     }
   }
   if (req.method === 'POST' && pathname === '/api/sleep') {
     const result = await runSleepCycle({ trigger: 'manual' });
     broadcastBrain();
     return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
+  }
+  if (req.method === 'POST' && pathname === '/api/ptt') {
+    broadcast({ type: 'ptt_toggle', source: 'streamdeck' });
+    return sendJson(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && pathname === '/api/stage') {
+    try {
+      const body = await readJsonBody(req);
+      updateStageSettings(body);
+      return sendJson(res, 200, { ok: true, stage: state.stage });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
   }
   if (req.method === 'POST' && pathname === '/api/proposals/review') {
     try {
@@ -480,6 +560,11 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'stage_voice' && (ws.role === 'stage' || ws.role === 'controls')) {
+      stageSpeech.setEnabled(ws, msg.enabled === true);
+      return;
+    }
+
     if (msg.type === 'set_pose') {
       const result = applyPose(msg.pose, {
         response: msg.response ?? '',
@@ -511,6 +596,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    stageSpeech.disconnect(ws);
     clients.delete(ws);
     broadcast({ type: 'presence', state });
   });

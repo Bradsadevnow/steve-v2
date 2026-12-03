@@ -78,6 +78,22 @@
         opacity: 0.85;
       }
 
+      #stage-voice-button {
+        position: fixed;
+        top: 49px;
+        right: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+        padding: 6px 12px;
+        background: rgba(12, 16, 24, 0.8);
+        color: white;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #stage-voice-button.voice-enabled { opacity: 0; }
+      #stage-voice-button.voice-enabled:hover, #stage-voice-button:focus-visible { opacity: 1; }
+
       .dot {
         width: 8px;
         height: 8px;
@@ -189,6 +205,8 @@
 
     <div id="chat-overlay"></div>
     <div id="caption-bar"></div>
+    <button id="stage-voice-button" type="button" aria-pressed="false" disabled>Enable Steve audio</button>
+    <audio id="stage-voice-audio" preload="none" hidden></audio>
 
     <script type="module" src="/js/stage.js"></script>
   </body>

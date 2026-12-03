@@ -100,7 +100,6 @@ export class SteveStageRuntime {
     this.stageSetGroup = null;
     this.stageSetPromise = null;
     this.onAirGlowMaterial = null;
-    this.studioLiveMode = 'stream';
     this.mixer = null;
     this.vrmaCache = new Map();
     this.clipCache = new Map();
@@ -161,6 +160,31 @@ export class SteveStageRuntime {
 
     const ambient = new THREE.HemisphereLight(0xf6f8ff, 0x2a2f3d, 0.7);
     this.scene.add(ambient);
+
+    this.lights = { key: keyLight, fill: fillLight, rim: rimLight, ambient };
+    this.lightTargets = {
+      default: {
+        keyColor: new THREE.Color(0xfff6ed), keyInt: 1.75,
+        fillColor: new THREE.Color(0xcfe4ff), fillInt: 0.75,
+        rimColor: new THREE.Color(0x9be7ff), rimInt: 0.85,
+      },
+      scared: {
+        keyColor: new THREE.Color(0xdbeafe), keyInt: 0.95,
+        fillColor: new THREE.Color(0x818cf8), fillInt: 0.6,
+        rimColor: new THREE.Color(0x6366f1), rimInt: 1.9,
+      },
+      annoyed: {
+        keyColor: new THREE.Color(0xffe4d6), keyInt: 1.15,
+        fillColor: new THREE.Color(0xfda4af), fillInt: 0.55,
+        rimColor: new THREE.Color(0xff3b5c), rimInt: 1.95,
+      },
+      laughing: {
+        keyColor: new THREE.Color(0xfff0f6), keyInt: 2.05,
+        fillColor: new THREE.Color(0xf5d0fe), fillInt: 0.85,
+        rimColor: new THREE.Color(0xff70d9), rimInt: 1.5,
+      },
+    };
+    this.cameraFlair = { shakeTime: 0, shakeDuration: 0.4, shakeAmp: 0, fovOffset: 0, zoomOffset: 0, currentZoom: 0 };
   }
 
   async loadAvatar(url = '/assets/Steve.vrm') {
@@ -286,7 +310,7 @@ export class SteveStageRuntime {
 
         this.stageSetGroup = root;
         this.scene.add(root);
-        this.setStudioLiveMode(this.studioLiveMode);
+        this.updateStudioSign();
         return root;
       })
       .catch((err) => {
@@ -309,18 +333,12 @@ export class SteveStageRuntime {
     }
   }
 
-  setStudioLiveMode(mode) {
-    this.studioLiveMode = mode === 'collab' ? 'collab' : 'stream';
+  updateStudioSign() {
     if (!this.onAirGlowMaterial) return;
-    if (this.studioLiveMode === 'collab') {
-      this.onAirGlowMaterial.color.setHex(0x4a3b30);
-      this.onAirGlowMaterial.emissive.setHex(0x7c4a18);
-      this.onAirGlowMaterial.emissiveIntensity = 0.35;
-    } else {
-      this.onAirGlowMaterial.color.setHex(0xff3b8d);
-      this.onAirGlowMaterial.emissive.setHex(0xff2474);
-      this.onAirGlowMaterial.emissiveIntensity = 2.0;
-    }
+    // Set dressing only; this does not establish broadcast state for Steve.
+    this.onAirGlowMaterial.color.setHex(0xff3b8d);
+    this.onAirGlowMaterial.emissive.setHex(0xff2474);
+    this.onAirGlowMaterial.emissiveIntensity = 2.0;
     this.onAirGlowMaterial.needsUpdate = true;
   }
 
@@ -331,11 +349,63 @@ export class SteveStageRuntime {
   applyCameraPreset(presetName) {
     const preset = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.bust;
     const focusY = this.headWorldY + preset.yOffset;
+    this.baseCameraFov = preset.fov;
     this.camera.fov = preset.fov;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(0, focusY + 0.03, preset.distance);
     this.controls.target.set(0, focusY, 0);
     this.controls.update();
+  }
+
+  triggerCameraFlair(poseId) {
+    if (!this.cameraFlair) return;
+    if (poseId === 'scared') {
+      this.cameraFlair.shakeDuration = 0.45;
+      this.cameraFlair.shakeTime = 0.45;
+      this.cameraFlair.shakeAmp = 0.018;
+      this.cameraFlair.fovOffset = 3.2;
+    } else if (poseId === 'laughing') {
+      this.cameraFlair.shakeDuration = 0.36;
+      this.cameraFlair.shakeTime = 0.36;
+      this.cameraFlair.shakeAmp = 0.011;
+      this.cameraFlair.fovOffset = -2.2;
+    }
+  }
+
+  updateLightingAndCamera(dt) {
+    if (this.lights && this.lightTargets) {
+      const target = this.lightTargets[this.activePoseId] || this.lightTargets.default;
+      const k = dampFactor(dt, 140);
+      this.lights.key.color.lerp(target.keyColor, k);
+      this.lights.key.intensity = THREE.MathUtils.lerp(this.lights.key.intensity, target.keyInt, k);
+      this.lights.fill.color.lerp(target.fillColor, k);
+      this.lights.fill.intensity = THREE.MathUtils.lerp(this.lights.fill.intensity, target.fillInt, k);
+      this.lights.rim.color.lerp(target.rimColor, k);
+      this.lights.rim.intensity = THREE.MathUtils.lerp(this.lights.rim.intensity, target.rimInt, k);
+    }
+
+    if (this.cameraFlair && this.baseCameraFov) {
+      const f = this.cameraFlair;
+      const annoyedFov = this.activePoseId === 'annoyed' ? -2.2 : 0;
+      f.fovOffset = THREE.MathUtils.lerp(f.fovOffset, annoyedFov, dampFactor(dt, 160));
+      const nextFov = this.baseCameraFov + f.fovOffset;
+      if (Math.abs(this.camera.fov - nextFov) > 0.01) {
+        this.camera.fov = nextFov;
+        this.camera.updateProjectionMatrix();
+      }
+      if (f.shakeTime > 0) {
+        f.shakeTime = Math.max(0, f.shakeTime - dt);
+        const decay = f.shakeTime / f.shakeDuration;
+        const amp = f.shakeAmp * decay;
+        const sx = Math.sin(this.elapsed * 58) * amp;
+        const sy = Math.cos(this.elapsed * 47) * amp * 0.7;
+        this.controls.target.x += sx;
+        this.controls.target.y += sy;
+        this.controls.update();
+        this.controls.target.x -= sx;
+        this.controls.target.y -= sy;
+      }
+    }
   }
 
   snapshotLiveBones(targetQuatMap, targetHipsPos = null) {
@@ -396,6 +466,7 @@ export class SteveStageRuntime {
     this.poseEnteredAt = this.elapsed;
     const poseDef = this.poses[poseId];
     this.vfx.setPose(poseId, poseDef.effects || {}, !immediate && poseDef.lifecycle === 'impulse');
+    if (!immediate) this.triggerCameraFlair(poseId);
 
     // Update procedural bone targets across full skeleton (unposed bones smoothly return to rest)
     const posture = poseDef.posture || {};
@@ -478,6 +549,8 @@ export class SteveStageRuntime {
     const targetExp = poseDef.expressions || {};
     const alpha = dampFactor(dt, poseDef.transitionMs || 260);
     const motion = poseDef.motion || {};
+    const voiceLevel = this.readVoiceLevel?.();
+    this.voiceMouth = THREE.MathUtils.lerp(this.voiceMouth || 0, voiceLevel ?? 0, dampFactor(dt, 95));
 
     for (const key of EXPRESSION_KEYS) {
       let goal = targetExp[key] ?? 0;
@@ -489,7 +562,8 @@ export class SteveStageRuntime {
       }
 
       this.expressionWeights[key] = THREE.MathUtils.lerp(this.expressionWeights[key], goal, alpha);
-      mgr.setValue(key, this.expressionWeights[key]);
+      const weight = key === 'aa' && voiceLevel != null ? this.voiceMouth : this.expressionWeights[key];
+      mgr.setValue(key, weight);
     }
 
     // Autonomic blink layer (suppressed softly when eyes are squinting happily)
@@ -553,6 +627,12 @@ export class SteveStageRuntime {
     const motion = poseDef.motion || {};
     const idleOn = this.stageSettings.idleMotion;
     const t = this.elapsed;
+    const poseAge = Math.max(0, t - (this.poseEnteredAt || 0));
+    const scaredRecoil = poseDef.id === 'scared' && poseAge < 0.38 ? Math.sin((poseAge / 0.38) * Math.PI) : 0;
+    const annoyedSigh = poseDef.id === 'annoyed' && poseAge < 0.55 ? Math.sin((poseAge / 0.55) * Math.PI) : 0;
+    const annoyedShake = poseDef.id === 'annoyed' && poseAge >= 0.45
+      ? Math.sin((poseAge - 0.45) * 9.0) * Math.exp(-(poseAge - 0.45) * 1.4) * 11
+      : 0;
 
     const bob = idleOn ? Math.sin(t * (motion.bobSpeed || 1.4)) * (motion.bobAmp || 0.008) : 0;
     const swayDeg = idleOn ? Math.sin(t * (motion.swaySpeed || 0.7)) * (motion.swayAmp || 1.2) : 0;
@@ -562,7 +642,7 @@ export class SteveStageRuntime {
       : 0;
 
     // Gentle vertical breathing/bounce on scene root
-    this.vrm.scene.position.y = bob;
+    this.vrm.scene.position.y = bob + scaredRecoil * 0.025 + annoyedSigh * 0.012;
 
     // Smoothly return hips translation to rest after VRMA clips release
     this.currentHipsPos.lerp(this.restHipsPos, alpha);
@@ -583,25 +663,43 @@ export class SteveStageRuntime {
         let oz = 0;
 
         if (boneName === 'spine') {
-          ox = bob * 140;
+          ox = bob * 140 - scaredRecoil * 9 - annoyedSigh * 4;
           oz = swayDeg * 0.55;
         } else if (boneName === 'chest') {
-          ox = bob * 180;
+          ox = bob * 180 - scaredRecoil * 8 - annoyedSigh * 6;
           oy = swayDeg * 0.45;
         } else if (boneName === 'head') {
-          ox = nodDeg;
-          oy = Math.sin(t * 0.43) * 1.1;
+          ox = nodDeg - scaredRecoil * 10 - annoyedSigh * 5;
+          oy = poseDef.id === 'annoyed' ? annoyedShake + Math.sin(t * 2.1) * 2.5 : Math.sin(t * 0.43) * 1.1;
           oz = swayDeg * 0.4;
         } else if (boneName === 'leftUpperArm') {
           ox = gestureDeg * 0.75;
           oz = Math.sin(t * 1.3) * 1.1;
         } else if (boneName === 'rightUpperArm') {
-          ox = -gestureDeg * 0.75;
-          oz = -Math.sin(t * 1.3) * 1.1;
+          const annoyedFlick = poseDef.id === 'annoyed' && poseAge > 0.35 && poseAge < 1.85
+            ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
+            : 0;
+          ox = -gestureDeg * 0.75 - annoyedFlick * 14;
+          oz = -Math.sin(t * 1.3) * 1.1 + annoyedFlick * 12;
         } else if (boneName === 'leftLowerArm') {
           oy = -gestureDeg * 0.9;
         } else if (boneName === 'rightLowerArm') {
-          oy = gestureDeg * 0.9;
+          const annoyedFlick = poseDef.id === 'annoyed' && poseAge > 0.35 && poseAge < 1.85
+            ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
+            : 0;
+          oy = gestureDeg * 0.9 - annoyedFlick * 34;
+        } else if (boneName === 'rightHand') {
+          if (poseDef.id === 'annoyed') {
+            const annoyedFlick = poseAge > 0.35 && poseAge < 1.85
+              ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
+              : 0;
+            ox = Math.sin(t * 9.0) * annoyedFlick * 16;
+            oz = Math.cos(t * 7.0) * annoyedFlick * 12;
+          }
+        } else if (boneName === 'leftHand') {
+          if (poseDef.id === 'annoyed') {
+            ox = Math.sin(t * 6.5) * 6;
+          }
         }
 
         if (ox !== 0 || oy !== 0 || oz !== 0) {
@@ -662,6 +760,12 @@ export class SteveStageRuntime {
       if (this.vrm) {
         if (this.mixer && this.usingVrmaClip) {
           this.mixer.update(dt);
+          if (poseDef.lifecycle === 'impulse' && this.activeVrmaAction) {
+            const clipDur = this.activeVrmaAction.getClip()?.duration || 0;
+            if (clipDur > 0.25 && this.activeVrmaAction.time >= clipDur - 0.15) {
+              this.stopActiveVrma(true);
+            }
+          }
           this.vrm.scene.position.y = THREE.MathUtils.lerp(this.vrm.scene.position.y, 0, dampFactor(dt, 220));
           if (this.vrmaBlendDuration > 0 && this.vrmaBlendElapsed < this.vrmaBlendDuration) {
             this.vrmaBlendElapsed += dt;
@@ -694,6 +798,7 @@ export class SteveStageRuntime {
 
       this.vfx.update(dt);
       this.controls.update();
+      this.updateLightingAndCamera(dt);
       this.renderer.render(this.scene, this.camera);
     };
 

@@ -12,4 +12,4 @@ Before implementing a recommended change:
 4. Explain how to undo it.
 5. Ask whether it is worth proceeding, then wait for approval of implementation.
 
-Current authorization: run inference tests; create and maintain a few organized notes in this repo. Do not change runtime code or saved settings yet. Keep synthetic test conversations out of Steve's actual memory. Earlier review findings are parked for a later discussion.
+Authorization update for the inference thread: Brad approved streamed replies in both modes, thinking off for Stream, and a Collab thinking toggle with captured thinking available for future behaviors. Implement and test this scope. Keep synthetic test conversations out of Steve's actual memory. Earlier review findings remain parked except the outer-fence parsing correction needed to preserve streamed Collab code examples. Continue maintaining these organized repo notes.

@@ -4,12 +4,16 @@ import {
   getActiveStmTurns,
   getIdentityAnchors,
   getIdentityContext,
+  getDb,
+  getLatestIdentityRevision,
   markStmConsolidated,
   recordDream,
   stageMemoryProposal,
   writeIdentityContext,
 } from './memory.mjs';
 import { resetAffectOnSleep } from './affect.mjs';
+import { describeActivity } from './activities.mjs';
+import { sourceLineage } from './provenance.mjs';
 
 let sleepRunning = false;
 
@@ -39,11 +43,19 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
 
     const anchors = getIdentityAnchors();
     const currentIdentity = getIdentityContext();
-    const transcript = turns.map((t) => `[#${t.id} ${t.role}${t.pose ? ` (${t.pose})` : ''}]: ${t.content}`).join('\n');
+    const transcript = turns
+      .map((t) => `[#${t.id} ${t.role} · activity_context=${t.activity_context_id || 'legacy_unknown'}${t.pose ? ` (${t.pose})` : ''}]: ${t.content}`)
+      .join('\n');
     const turnIds = turns.map((t) => t.id);
+    const lineage = sourceLineage(getDb(), turnIds, 'consolidation_batch');
+    const activityContexts = [...new Map(turns.filter(t => t.activity).map(t => [t.activity_context_id, describeActivity(t.activity)])).values()].join('\n');
 
     let consolidated = null;
     let mode = 'llm';
+    let sleepUsage = {};
+    let sleepFinishReason = null;
+    let sleepRawOutput = '';
+    let sleepPrompt = null;
 
     try {
       const prompt = [
@@ -64,9 +76,9 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
             '  "dream_summary": "2-3 sentence thematic summary of what happened this session",',
             '  "motifs": ["short motif 1", "short motif 2"],',
             '  "tags": ["keyword1", "keyword2", "keyword3"],',
-            '  "identity_update": "concise updated markdown bullets for Steve’s continuity & relationship notes",',
+            '  "identity_update": "concise markdown bullets written directly to Steve (e.g. \'Brad is...\', avoiding 3rd-person \'The AI...\' phrasing)",',
             '  "memory_proposals": [',
-            '    { "key": "snake_case_key", "fact": "concise user-grounded fact", "category": "preference|project|person|goal", "confidence": 0.85, "rationale": "why worth keeping" }',
+            '    { "key": "snake_case_key", "fact": "concise user-grounded fact", "category": "preference|project|person|goal", "confidence": 0.85, "rationale": "why worth keeping", "source_turn_ids": [1] }',
             '  ]',
             '}',
             '',
@@ -75,18 +87,28 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
             '## Consolidation Rules',
             '',
             '- Only propose facts directly grounded in what the user said or confirmed; never promote Steve’s own jokes or guesses as facts.',
+            '- Cite the exact user turn IDs supporting each proposal. Activity premises, assigned positions, and invented examples are temporary context, not real beliefs or facts. Preserve that distinction in dreams and identity notes too.',
             '- Keep Steve’s core identity intact in `identity_update`:',
             ...anchors.immutable_charter.map((line) => `  - ${line}`),
           ].join('\n'),
         },
         {
           role: 'user',
-          content: `Current identity context:\n${currentIdentity}\n\nUnconsolidated session turns:\n${transcript}`,
+          content: `Current identity context:\n${currentIdentity}\n\nActivity contexts:\n${activityContexts}\n\nUnconsolidated session turns:\n${transcript}`,
         },
       ];
+      sleepPrompt = prompt;
 
-      const { content } = await callUnslothChat({ messages: prompt, temperature: 0.35, maxTokens: 700 });
-      const parsed = extractJsonProposal(content);
+      const completion = await callUnslothChat({
+        messages: prompt,
+        temperature: 0.35,
+        maxTokens: null,
+        timeoutMs: 180000,
+      });
+      sleepRawOutput = completion.content || '';
+      sleepUsage = completion.usage || {};
+      sleepFinishReason = completion.finishReason ?? null;
+      const parsed = extractJsonProposal(sleepRawOutput);
       if (parsed.ok && parsed.parsed && typeof parsed.parsed === 'object') {
         consolidated = parsed.parsed;
       }
@@ -99,8 +121,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       const userLines = turns.filter((t) => t.role === 'user').map((t) => t.content);
       const snippet = userLines.slice(-4).join(' / ').slice(0, 260);
       consolidated = {
-        dream_summary: `Consolidated ${turns.length} turns offline (deterministic fallback). Recent topics: ${snippet || 'casual stream chat'}.`,
-        motifs: ['stream continuity', 'offline consolidation'],
+        dream_summary: `Consolidated ${turns.length} turns offline (deterministic fallback). Recent discussion, which may include fictional premises: ${snippet || 'open conversation'}.`,
+        motifs: ['conversation continuity', 'offline consolidation'],
         tags: ['session', 'fallback'],
         identity_update: currentIdentity,
         memory_proposals: [],
@@ -110,6 +132,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
     const stagedProposals = [];
     const rawProposals = Array.isArray(consolidated.memory_proposals) ? consolidated.memory_proposals : [];
     for (const p of rawProposals.slice(0, 8)) {
+      const cited = p?.source_turn_ids;
+      if (cited !== undefined && (!Array.isArray(cited) || !cited.length || cited.some(id => !Number.isSafeInteger(id) || !turns.some(t => t.id === id && t.role === 'user')))) continue;
       const staged = stageMemoryProposal({
         key: p?.key,
         fact: p?.fact,
@@ -117,13 +141,15 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
         provenance: 'sleep_extracted',
         confidence: p?.confidence ?? 0.75,
         rationale: p?.rationale || 'Extracted during sleep consolidation',
-        sourceTurnIds: turnIds,
+        sourceTurnIds: cited || turnIds,
+        sourceScope: cited ? 'turns' : 'consolidation_batch',
       });
       if (staged) stagedProposals.push(staged);
     }
 
-    if (typeof consolidated.identity_update === 'string' && consolidated.identity_update.trim().length > 20) {
-      writeIdentityContext(consolidated.identity_update);
+    if (typeof consolidated.identity_update === 'string' && consolidated.identity_update.trim().length > 20
+        && consolidated.identity_update.trim() !== currentIdentity.trim()) {
+      writeIdentityContext(consolidated.identity_update, turnIds);
     }
 
     const dream = recordDream({
@@ -131,28 +157,38 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       motifs: Array.isArray(consolidated.motifs) ? consolidated.motifs.slice(0, 6) : [],
       tags: Array.isArray(consolidated.tags) ? consolidated.tags.slice(0, 8) : [],
       turnCount: turns.length,
+      sourceTurnIds: turnIds,
     });
 
     const clearedCount = markStmConsolidated(turnIds);
-    const affectAfter = resetAffectOnSleep();
+    const affectAfter = resetAffectOnSleep({ sourceTurnIds: turnIds, sourceScope: 'consolidation_batch' });
 
     await appendReceipt({
       kind: 'sleep_cycle',
+      ...lineage,
+      identityRevisionId: getLatestIdentityRevision()?.id,
       trigger,
       mode,
       consolidatedTurns: clearedCount,
       proposalsStaged: stagedProposals.length,
       dreamFile: dream.dreamFile,
+      usage: sleepUsage,
+      finishReason: sleepFinishReason,
       affectAfter,
     });
 
     return {
       ok: true,
+      ...lineage,
       mode,
       consolidatedTurns: clearedCount,
       stagedProposals,
       dream,
       affectAfter,
+      usage: sleepUsage,
+      finishReason: sleepFinishReason,
+      rawOutput: sleepRawOutput,
+      prompt: sleepPrompt,
     };
   } finally {
     sleepRunning = false;

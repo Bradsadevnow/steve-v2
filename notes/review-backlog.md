@@ -10,6 +10,8 @@ The bubble label is the pose saved with that turn (`public/js/controls.js:226`).
 
 ## Items to revisit
 
+Streaming implementation update: outer-fence stripping now preserves code examples inside a valid Collab reply. The rest of the malformed-envelope fallback item remains deferred, along with the other findings below.
+
 | Item | Concrete behavior | Main source | Likely scope and tradeoff |
 | --- | --- | --- | --- |
 | Output boundary | A response truncated inside its string can still publish partial JSON. A fenced example inside a valid response can confuse wrapper stripping. | `server/llm.mjs:56`, `server/turn.mjs:177` | Parser and fallback changes; preserve intentional Collab code examples and ordinary prose. Historical memory cleanup would be a separate decision. |

@@ -40,7 +40,7 @@ export function getAffectState() {
   return { ...affectState };
 }
 
-export function applyAffectShift(rawDelta = {}, cause = 'interaction_modulation') {
+export function applyAffectShift(rawDelta = {}, cause = 'interaction_modulation', lineage = {}) {
   const decayRate = 0.18;
   // Recover defensively if in-memory state was ever corrupted externally
   const curValence = finiteNum(affectState.valence, BASELINE.valence);
@@ -69,18 +69,20 @@ export function applyAffectShift(rawDelta = {}, cause = 'interaction_modulation'
     cause,
     delta: { valence: dv, arousal: da, irritation: di },
     resultingState: affectState,
+    ...lineage,
   });
 
   return getAffectState();
 }
 
-export function resetAffectOnSleep() {
+export function resetAffectOnSleep(lineage = {}) {
   affectState = { ...BASELINE };
   recordAffectEvent({
     kind: 'signal.decay',
     cause: 'sleep_consolidation_reset',
     delta: { valence: 0, arousal: 0, irritation: 0 },
     resultingState: affectState,
+    ...lineage,
   });
   return getAffectState();
 }

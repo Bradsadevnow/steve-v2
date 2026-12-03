@@ -1,4 +1,5 @@
 import { SteveStageRuntime } from '/js/vrm-runtime.js';
+import { StageVoice } from '/js/stage-voice.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -6,8 +7,16 @@ const statusDot = document.getElementById('status-dot');
 const statusText = document.getElementById('status-text');
 const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
+const voiceButton = document.getElementById('stage-voice-button');
 
 const runtime = new SteveStageRuntime(canvas);
+let voiceSocket = null;
+const voice = new StageVoice(voiceButton, document.getElementById('stage-voice-audio'), setStatus, enabled => {
+  if (voiceSocket?.readyState === WebSocket.OPEN) {
+    voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled }));
+  }
+});
+runtime.readVoiceLevel = () => voice.mouthLevel();
 runtime.start();
 
 let hidePillTimer = null;
@@ -40,12 +49,13 @@ let latestStmTurns = [];
 let showChatOverlay = false;
 
 function renderChatOverlay() {
-  const visible = Boolean(showChatOverlay && latestStmTurns.length > 0);
+  const dialogueTurns = latestStmTurns.filter(t => t.role !== 'system');
+  const visible = Boolean(showChatOverlay && dialogueTurns.length > 0);
   chatOverlay.classList.toggle('visible', visible);
   chatOverlay.innerHTML = '';
   if (!visible) return;
 
-  for (const turn of latestStmTurns.slice(-5)) {
+  for (const turn of dialogueTurns.slice(-5)) {
     const bubble = document.createElement('div');
     bubble.className = `stage-msg ${turn.role === 'assistant' ? 'assistant' : 'user'}`;
 
@@ -95,9 +105,11 @@ async function boot() {
 function connectWebSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(`${proto}//${location.host}/ws`);
+  voiceSocket = ws;
 
   ws.addEventListener('open', () => {
     ws.send(JSON.stringify({ type: 'hello', role: 'stage' }));
+    voice.setConnected(true);
     if (avatarLoaded) {
       setStatus('Live · Stage connected', 'live', true);
     }
@@ -114,7 +126,6 @@ function connectWebSocket() {
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
       latestStmTurns = msg.brain?.stmTurns || [];
-      runtime.setStudioLiveMode(msg.brain?.llm?.chatMode);
       applyState(msg.state, 'init');
       if (avatarLoaded) {
         setStatus(`Live · ${msg.state?.activePose || 'neutral'}`, 'live', true);
@@ -124,7 +135,6 @@ function connectWebSocket() {
 
     if (msg.type === 'brain_update') {
       latestStmTurns = msg.brain?.stmTurns || [];
-      runtime.setStudioLiveMode(msg.brain?.llm?.chatMode);
       renderChatOverlay();
       return;
     }
@@ -137,12 +147,29 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'stage_voice_state') {
+      voice.setEnabled(msg.enabled === true);
+      return;
+    }
+    if (msg.type === 'stage_voice_audio') {
+      voice.enqueue(msg.url);
+      return;
+    }
+    if (msg.type === 'stage_voice_clear') {
+      voice.clear();
+      return;
+    }
+    if (msg.type === 'stage_voice_error') {
+      setStatus(msg.error || 'Could not generate Steve’s voice.', 'error', false);
+      return;
+    }
     if (msg.type === 'vfx_burst') {
       runtime.triggerBurst(msg.kind || 'fireworks');
     }
   });
 
   ws.addEventListener('close', () => {
+    voice.setConnected(false);
     setStatus('Reconnecting to server…', 'error', false);
     setTimeout(connectWebSocket, 1500);
   });

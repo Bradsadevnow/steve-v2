@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { migrateActivitySchema, sourceLineage, withLineage } from './provenance.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -34,8 +35,7 @@ const DEFAULT_LLM_CONFIG = {
   baseUrl: 'http://127.0.0.1:8888/v1',
   apiKey: process.env.UNSLOTH_API_KEY || process.env.OPENAI_API_KEY || '',
   model: '',
-  chatMode: 'stream',
-  collabThinking: true,
+  thinkingEnabled: false,
   temperature: 0.7,
   maxTokens: 1536,
   sleepThresholdTokens: 3200,
@@ -53,6 +53,7 @@ export function estimateTokens(text) {
 }
 
 export function initMemoryStore() {
+  if (db) return db;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(DREAMS_DIR, { recursive: true });
 
@@ -69,12 +70,26 @@ export function initMemoryStore() {
   db = new DatabaseSync(DB_PATH);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS premise_deck_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      revision INTEGER NOT NULL,
+      cards_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS training_exchanges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT NOT NULL,
+      source_turn_ids TEXT NOT NULL,
+      activity_refs_json TEXT NOT NULL,
+      turns_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS stm_turns (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id TEXT NOT NULL,
       role TEXT NOT NULL,
       content TEXT NOT NULL,
       pose TEXT DEFAULT 'neutral',
+      mode TEXT NOT NULL DEFAULT 'stream',
       raw_output TEXT DEFAULT '',
       token_est INTEGER NOT NULL DEFAULT 1,
       consolidated INTEGER NOT NULL DEFAULT 0,
@@ -130,6 +145,18 @@ export function initMemoryStore() {
     );
   `);
 
+  const stmCols = db.prepare(`PRAGMA table_info(stm_turns)`).all();
+  if (!stmCols.some((c) => c.name === 'mode')) {
+    db.exec(`ALTER TABLE stm_turns ADD COLUMN mode TEXT NOT NULL DEFAULT 'stream'`);
+  }
+  if (!stmCols.some(c => c.name === 'clear_disposition')) {
+    db.exec('ALTER TABLE stm_turns ADD COLUMN clear_disposition TEXT');
+  }
+
+  migrateActivitySchema(db);
+  if (!db.prepare('SELECT id FROM identity_revisions LIMIT 1').get()) {
+    db.prepare('INSERT INTO identity_revisions (content, created_at) VALUES (?, ?)').run(getIdentityContext(), new Date().toISOString());
+  }
   return db;
 }
 
@@ -154,14 +181,23 @@ export function getIdentityContext() {
   }
 }
 
-export function writeIdentityContext(markdownText) {
+export function writeIdentityContext(markdownText, sourceTurnIds = []) {
+  const previous = getLatestIdentityRevision();
+  const lineage = sourceLineage(getDb(), [...JSON.parse(previous?.source_turn_ids || '[]'), ...sourceTurnIds], 'cumulative_consolidation');
+  getDb().prepare(`INSERT INTO identity_revisions (content, created_at, source_turn_ids, activity_refs_json, source_scope) VALUES (?, ?, ?, ?, ?)`)
+    .run(String(markdownText), new Date().toISOString(), JSON.stringify(lineage.source_turn_ids), JSON.stringify(lineage.activity_refs), lineage.source_scope);
   fs.writeFileSync(IDENTITY_CONTEXT_PATH, String(markdownText || '').trim() + '\n', 'utf8');
+}
+
+export function getLatestIdentityRevision() {
+  return withLineage(getDb().prepare('SELECT * FROM identity_revisions ORDER BY id DESC LIMIT 1').get());
 }
 
 export function getLlmConfig() {
   try {
     const saved = JSON.parse(fs.readFileSync(LLM_CONFIG_PATH, 'utf8'));
-    return { ...DEFAULT_LLM_CONFIG, ...saved };
+    const { chatMode, collabThinking, ...current } = saved;
+    return { ...DEFAULT_LLM_CONFIG, ...current };
   } catch {
     return { ...DEFAULT_LLM_CONFIG };
   }
@@ -174,8 +210,7 @@ export function saveLlmConfig(patch = {}) {
     ...(typeof patch.baseUrl === 'string' ? { baseUrl: patch.baseUrl.trim().replace(/\/+$/, '') } : {}),
     ...(typeof patch.apiKey === 'string' ? { apiKey: patch.apiKey.trim() } : {}),
     ...(typeof patch.model === 'string' ? { model: patch.model.trim() } : {}),
-    ...(patch.chatMode === 'stream' || patch.chatMode === 'collab' ? { chatMode: patch.chatMode } : {}),
-    ...(typeof patch.collabThinking === 'boolean' ? { collabThinking: patch.collabThinking } : {}),
+    ...(typeof patch.thinkingEnabled === 'boolean' ? { thinkingEnabled: patch.thinkingEnabled } : {}),
     ...(Number.isFinite(Number(patch.temperature))
       ? { temperature: Math.max(0, Math.min(1.5, Number(patch.temperature))) }
       : {}),
@@ -198,8 +233,7 @@ export function getPublicLlmConfig() {
     hasApiKey: Boolean(cfg.apiKey),
     apiKeyMasked: cfg.apiKey ? `${cfg.apiKey.slice(0, 4)}…${cfg.apiKey.slice(-4)}` : '',
     model: cfg.model,
-    chatMode: cfg.chatMode === 'collab' ? 'collab' : 'stream',
-    collabThinking: cfg.collabThinking !== false,
+    thinkingEnabled: cfg.thinkingEnabled === true,
     temperature: cfg.temperature,
     maxTokens: cfg.maxTokens,
     sleepThresholdTokens: cfg.sleepThresholdTokens,
@@ -207,21 +241,26 @@ export function getPublicLlmConfig() {
   };
 }
 
-export function appendStmTurn({ sessionId = 'main', role, content, pose = 'neutral', rawOutput = '' }) {
+export function appendStmTurn({ sessionId = 'main', role, content, pose = 'neutral', rawOutput = '', activity = null }) {
   const d = getDb();
   const now = new Date().toISOString();
   const tokenEst = estimateTokens(content);
   const stmt = d.prepare(`
-    INSERT INTO stm_turns (session_id, role, content, pose, raw_output, token_est, consolidated, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+    INSERT INTO stm_turns (session_id, role, content, pose, raw_output, token_est, consolidated, created_at, activity_id, activity_run_id, activity_context_id)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
   `);
-  const info = stmt.run(sessionId, role, String(content || ''), pose, String(rawOutput || ''), tokenEst, now);
+  const info = stmt.run(sessionId, role, String(content || ''), pose, String(rawOutput || ''), tokenEst, now,
+    activity?.activity_id || 'legacy_unknown', activity?.activity_run_id || null, activity?.activity_context_id || null);
   return {
     id: Number(info.lastInsertRowid),
     sessionId,
     role,
     content,
     pose,
+    activity,
+    activity_id: activity?.activity_id || 'legacy_unknown',
+    activity_run_id: activity?.activity_run_id || null,
+    activity_context_id: activity?.activity_context_id || null,
     tokenEst,
     createdAt: now,
   };
@@ -231,14 +270,19 @@ export function getActiveStmTurns(sessionId = 'main', limit = 40) {
   const d = getDb();
   const rows = d
     .prepare(
-      `SELECT id, session_id, role, content, pose, token_est, created_at
-       FROM stm_turns
-       WHERE session_id = ? AND consolidated = 0
-       ORDER BY id DESC
+      `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at,
+              t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json
+       FROM stm_turns t
+       LEFT JOIN activity_contexts c ON c.id = t.activity_context_id
+       WHERE t.session_id = ? AND t.consolidated = 0
+       ORDER BY t.id DESC
        LIMIT ?`,
     )
     .all(sessionId, limit);
-  return rows.reverse();
+  return rows.reverse().map(({ context_json, ...row }) => {
+    return { ...row, activity: context_json ? { activity_id: row.activity_id, activity_run_id: row.activity_run_id,
+      activity_context_id: row.activity_context_id, ...JSON.parse(context_json) } : null };
+  });
 }
 
 export function getContextPressure(sessionId = 'main') {
@@ -272,6 +316,64 @@ export function markStmConsolidated(turnIds = []) {
   return Number(info.changes || 0);
 }
 
+export function clearActiveExchange({ disposition, expectedTurnId, sessionId = 'main' }) {
+  if (disposition !== 'saved_for_training' && disposition !== 'binned') {
+    return { ok: false, error: 'Choose whether to save the exchange for training or bin it.' };
+  }
+  const d = getDb();
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const turns = getActiveStmTurns(sessionId, -1);
+    const latestTurnId = turns.at(-1)?.id ?? null;
+    if (expectedTurnId !== undefined && expectedTurnId !== latestTurnId) {
+      d.exec('ROLLBACK');
+      return { ok: false, conflict: true, error: 'The chat changed. Check the latest exchange before clearing it.' };
+    }
+    let archiveId = null;
+    if (turns.length && disposition === 'saved_for_training') {
+      const lineage = sourceLineage(d, turns.map(turn => turn.id));
+      const turnIds = new Set(lineage.source_turn_ids);
+      const receipts = new Map();
+      for (const receipt of getRecentReceipts(Number.MAX_SAFE_INTEGER)) {
+        const assistantId = receipt.turnIds?.[1];
+        if (receipt.kind !== 'chat_turn' || !turnIds.has(assistantId)) continue;
+        receipts.set(assistantId, {
+          model: receipt.model,
+          promptVersion: receipt.promptVersion,
+          gateDecision: receipt.gateDecision,
+        });
+      }
+      const archiveTurns = turns.map(turn => ({ ...turn, generation: receipts.get(turn.id) }));
+      const saved = d.prepare(`INSERT INTO training_exchanges
+        (session_id, source_turn_ids, activity_refs_json, turns_json, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(sessionId, JSON.stringify(lineage.source_turn_ids), JSON.stringify(lineage.activity_refs),
+          JSON.stringify(archiveTurns), new Date().toISOString());
+      archiveId = Number(saved.lastInsertRowid);
+    }
+    // Keep source rows addressable by existing receipts and approved memories.
+    // Cleared rows cannot enter the live prompt or a future sleep batch.
+    d.prepare('UPDATE stm_turns SET consolidated = 1, clear_disposition = ? WHERE session_id = ? AND consolidated = 0')
+      .run(disposition, sessionId);
+    d.exec('COMMIT');
+    return { ok: true, archiveId, clearedTurns: turns.length };
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function listTrainingExchanges(limit = 20) {
+  return getDb().prepare(`SELECT id, session_id, source_turn_ids, activity_refs_json, turns_json, created_at
+    FROM training_exchanges ORDER BY id DESC LIMIT ?`).all(limit).map(row => ({
+    id: row.id,
+    session_id: row.session_id,
+    source_turn_ids: JSON.parse(row.source_turn_ids),
+    activity_refs: JSON.parse(row.activity_refs_json),
+    turns: JSON.parse(row.turns_json),
+    created_at: row.created_at,
+  }));
+}
+
 export function stageMemoryProposal({
   key,
   fact,
@@ -280,6 +382,7 @@ export function stageMemoryProposal({
   confidence = 0.75,
   rationale = '',
   sourceTurnIds = [],
+  sourceScope = 'turns',
 }) {
   const cleanKey = String(key || '')
     .trim()
@@ -298,16 +401,21 @@ export function stageMemoryProposal({
   // Deduplicate identical pending proposal
   const existing = d
     .prepare(
-      `SELECT id FROM memory_proposals WHERE proposed_key = ? AND fact = ? AND status = 'pending' LIMIT 1`,
+      `SELECT * FROM memory_proposals WHERE proposed_key = ? AND fact = ? AND status = 'pending' LIMIT 1`,
     )
     .get(cleanKey, cleanFact);
-  if (existing) return existing;
+  if (existing) {
+    saveLineage('memory_proposals', existing.id, [...JSON.parse(existing.source_turn_ids || '[]'), ...sourceTurnIds],
+      existing.source_scope === sourceScope ? sourceScope : 'mixed_sources');
+    return withLineage(d.prepare('SELECT * FROM memory_proposals WHERE id = ?').get(existing.id));
+  }
 
   const now = new Date().toISOString();
+  const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
   const info = d
     .prepare(
-      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, source_turn_ids, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, created_at, source_turn_ids, activity_refs_json, source_scope)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
     )
     .run(
       cleanKey,
@@ -316,11 +424,12 @@ export function stageMemoryProposal({
       String(provenance || 'user_stated'),
       Math.max(0, Math.min(1, Number(confidence) || 0.75)),
       String(rationale || ''),
-      JSON.stringify(sourceTurnIds),
       now,
+      ...lineageValues(lineage),
     );
 
   return {
+    ...lineage,
     id: Number(info.lastInsertRowid),
     proposedKey: cleanKey,
     fact: cleanFact,
@@ -334,11 +443,11 @@ export function stageMemoryProposal({
 export function listProposals(status = 'pending', limit = 30) {
   const d = getDb();
   if (status === 'all') {
-    return d.prepare(`SELECT * FROM memory_proposals ORDER BY id DESC LIMIT ?`).all(limit);
+    return d.prepare(`SELECT * FROM memory_proposals ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
   }
   return d
     .prepare(`SELECT * FROM memory_proposals WHERE status = ? ORDER BY id DESC LIMIT ?`)
-    .all(status, limit);
+    .all(status, limit).map(withLineage);
 }
 
 export function reviewProposal(proposalId, decision) {
@@ -366,6 +475,7 @@ export function reviewProposal(proposalId, decision) {
       confidence: proposal.confidence,
       proposalId: proposal.id,
       sourceTurnIds: JSON.parse(proposal.source_turn_ids || '[]'),
+      sourceScope: proposal.source_scope,
     });
   }
 
@@ -390,6 +500,7 @@ export function admitFact({
   confidence = 0.85,
   proposalId = null,
   sourceTurnIds = [],
+  sourceScope = 'operator',
 }) {
   const d = getDb();
   const cleanKey = String(key || '')
@@ -402,6 +513,7 @@ export function admitFact({
 
   const now = new Date().toISOString();
   const digest = sha256(`${cleanKey}:${cleanFact}:${provenance}`);
+  const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
 
   const priorActive = d
     .prepare(`SELECT id FROM ltm_facts WHERE key = ? AND status = 'active'`)
@@ -409,8 +521,8 @@ export function admitFact({
 
   const info = d
     .prepare(
-      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, source_turn_ids, digest, created_at)
-       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, digest, created_at, source_turn_ids, activity_refs_json, source_scope)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       cleanKey,
@@ -419,9 +531,9 @@ export function admitFact({
       String(provenance || 'user_stated'),
       Math.max(0, Math.min(1, Number(confidence) || 0.85)),
       proposalId,
-      JSON.stringify(sourceTurnIds),
       digest,
       now,
+      ...lineageValues(lineage),
     );
 
   const newId = Number(info.lastInsertRowid);
@@ -434,6 +546,7 @@ export function admitFact({
 
   return {
     id: newId,
+    ...lineage,
     key: cleanKey,
     fact: cleanFact,
     category,
@@ -455,7 +568,7 @@ export function supersedeFactById(factId) {
 
 export function listActiveFacts(limit = 50) {
   const d = getDb();
-  return d.prepare(`SELECT * FROM ltm_facts WHERE status = 'active' ORDER BY id DESC LIMIT ?`).all(limit);
+  return d.prepare(`SELECT * FROM ltm_facts WHERE status = 'active' ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
 }
 
 /**
@@ -501,7 +614,7 @@ export function recallRelevantMemories(queryText, { maxFacts = 8, maxDreams = 2 
   };
 }
 
-export function recordDream({ summary, motifs = [], tags = [], markdownBody = '', turnCount = 0 }) {
+export function recordDream({ summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [] }) {
   const d = getDb();
   const now = new Date().toISOString();
   const stamp = now.replace(/[:.]/g, '-');
@@ -514,14 +627,15 @@ export function recordDream({ summary, motifs = [], tags = [], markdownBody = ''
       .map((m) => `- ${m}`)
       .join('\n')}\n\n## Tags\n${tags.join(', ')}\n`;
 
-  fs.writeFileSync(filePath, content, 'utf8');
+  const lineage = sourceLineage(d, sourceTurnIds, 'consolidation_batch');
+  fs.writeFileSync(filePath, content + `\n## Source trail\n\n${JSON.stringify(lineage, null, 2)}\n`, 'utf8');
 
   const info = d
     .prepare(
-      `INSERT INTO dreams (summary, motifs_json, tags_json, dream_file, turn_count, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO dreams (summary, motifs_json, tags_json, dream_file, turn_count, created_at, source_turn_ids, activity_refs_json, source_scope)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now);
+    .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now, ...lineageValues(lineage));
 
   return {
     id: Number(info.lastInsertRowid),
@@ -529,6 +643,7 @@ export function recordDream({ summary, motifs = [], tags = [], markdownBody = ''
     motifs,
     tags,
     dreamFile: fileName,
+    ...lineage,
     turnCount,
     createdAt: now,
   };
@@ -536,16 +651,27 @@ export function recordDream({ summary, motifs = [], tags = [], markdownBody = ''
 
 export function getRecentDreams(limit = 10) {
   const d = getDb();
-  return d.prepare(`SELECT * FROM dreams ORDER BY id DESC LIMIT ?`).all(limit);
+  return d.prepare(`SELECT * FROM dreams ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
 }
 
-export function recordAffectEvent({ kind, cause, delta, resultingState }) {
+export function recordAffectEvent({ kind, cause, delta, resultingState, sourceTurnIds = [], sourceScope = 'turns' }) {
   const d = getDb();
   const now = new Date().toISOString();
+  const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
   d.prepare(
-    `INSERT INTO affect_events (kind, cause, delta_json, resulting_state_json, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  ).run(kind, cause, JSON.stringify(delta), JSON.stringify(resultingState), now);
+    `INSERT INTO affect_events (kind, cause, delta_json, resulting_state_json, created_at, source_turn_ids, activity_refs_json, source_scope)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(kind, cause, JSON.stringify(delta), JSON.stringify(resultingState), now, ...lineageValues(lineage));
+}
+
+function lineageValues(lineage) {
+  return [JSON.stringify(lineage.source_turn_ids), JSON.stringify(lineage.activity_refs), lineage.source_scope];
+}
+
+function saveLineage(table, id, sourceTurnIds, scope) {
+  const lineage = sourceLineage(getDb(), sourceTurnIds, scope);
+  getDb().prepare(`UPDATE ${table} SET source_turn_ids = ?, activity_refs_json = ?, source_scope = ? WHERE id = ?`)
+    .run(...lineageValues(lineage), id);
 }
 
 export function getLatestAffectState() {

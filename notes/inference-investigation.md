@@ -1,6 +1,6 @@
 # Inference investigation
 
-Measured December 2, 2026. No runtime code or saved settings were changed. The main opportunity is to ask Gemma to skip its extra thinking output for quick dialogue. Optimizing Steve's local JavaScript is unlikely to noticeably improve the measured wait.
+Initial investigation measured December 2, 2026, without runtime or saved-setting changes. The main opportunity was to ask Gemma to skip its extra thinking output for quick dialogue. Optimizing Steve's local JavaScript is unlikely to noticeably improve the measured wait. Brad subsequently approved streaming and Collab thinking controls; see [the implementation record](streaming-implementation.md). Recommendations below describe the earlier measurement phase.
 
 ## Results
 

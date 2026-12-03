@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { getModelFacingCatalog, isValidPoseId } from './poses.mjs';
 import { callUnslothChat, extractJsonProposal } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
@@ -14,54 +16,106 @@ import {
 } from './memory.mjs';
 import { applyAffectShift, getAffectMoodLabel, getAffectState } from './affect.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
+import { getCurrentActivity } from './activities.mjs';
+import { activityRef } from './provenance.mjs';
+import { getActivityDefinition } from './activity-registry.mjs';
 
-function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, mode }) {
-  const identityParagraph = anchors.immutable_charter.join(' ');
-  const isCollab = mode === 'collab';
+const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
+const PROMPT_LAYOUT_VERSION = 1; // Bump when the arrangement or message formatting changes.
+const RESPONSE_CONTRACT = [
+  'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels. Use "memory_nominations" only for real lasting facts.',
+  '{',
+  '  "response": "",',
+  '  "pose": "<pose_id>",',
+  '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
+  '  "memory_nominations": []',
+  '}',
+].join('\n');
 
-  const modeParagraph = isCollab
-    ? "We're off-stream right now, just you and Brad hanging out and workshopping how your brain, studio, animations, and voice work. Take all the room you want to think out loud, pitch fun stream ideas, or tell him honestly if something feels off—same Steve, just out of on-air mode."
-    : "We're live on stream right now! Keep replies short and punchy—about one to three spoken sentences—without asterisks or stage directions so they sound natural out loud and on camera. Pick a pose that fits your vibe instead of standing around stiff, and make it fun to watch.";
+export function buildConversationHistory(turns = []) {
+  return turns.filter(t => String(t.content || '').trim()).map(t => ({
+    role: t.role === 'assistant' ? 'assistant' : 'user',
+    content: t.role === 'system' ? `[Activity event] ${t.content}` : t.content,
+  }));
+}
+
+function describeEarlierActivities(turns, currentContextId) {
+  const contexts = new Map();
+  for (const [index, turn] of turns.entries()) {
+    if (!turn.activity || turn.activity_context_id === currentContextId) continue;
+    const earlier = contexts.get(turn.activity_context_id) || { activity: turn.activity, positions: [] };
+    earlier.positions.push(index + 1);
+    contexts.set(turn.activity_context_id, earlier);
+  }
+  return Array.from(contexts.values(), ({ activity, positions }) => {
+    const { summary, data } = activity.context;
+    const challenge = data.challenge ? ` Challenge: ${data.challenge}` : '';
+    return `- Messages ${positions.join(', ')}: ${activity.label}. ${summary}${challenge}`;
+  }).join('\n');
+}
+
+function activitySources(memory) {
+  return [...new Set(memory.activity_refs.map(ref => ref.activity_id))].join(', ') || memory.source_scope;
+}
+
+// Leave stored records intact. Describe the host by role in prompt context.
+function describeHostByRole(text) {
+  return text.replace(/\bBrad(?:ley)?\b/gi, 'your conversation partner');
+}
+
+function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts }) {
+  const identityParagraph = describeHostByRole(anchors.immutable_charter.join(' '));
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
   const factLines =
     recalled.facts.length > 0
-      ? recalled.facts.map((f) => `- [${f.key}] ${f.fact}`).join('\n')
+      ? recalled.facts.map((f) => `- [sources: ${activitySources(f)}] ${describeHostByRole(f.fact)}`).join('\n')
       : '- None yet.';
   const dreamLines =
     recalled.dreams.length > 0
-      ? recalled.dreams.map((d) => `- [${d.created_at.slice(0, 10)}] ${d.summary}`).join('\n')
+      ? recalled.dreams.map((d) => `- [${d.created_at.slice(0, 10)}; sources: ${activitySources(d)}] ${describeHostByRole(d.summary)}`).join('\n')
       : null;
 
-  const trimmedNotes = identityContext.trim();
+  const trimmedNotes = describeHostByRole(identityContext.trim());
   const hasRealNotes = trimmedNotes && !trimmedNotes.endsWith('- No sleep-cycle notes yet.');
+  const { summary, objective, rules, data } = activity.context;
+  const activityInstructions = [
+    `Current activity for this reply: ${activity.label}`,
+    summary,
+    objective,
+    ...(data.challenge ? [`Current challenge: ${data.challenge}`] : []),
+    ...rules.map(rule => `- ${rule}`),
+  ].join('\n');
 
   const sections = [
     identityParagraph,
-    modeParagraph,
+    ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
     `Remembered facts:\n${factLines}`,
     ...(dreamLines ? [`Recent dreams:\n${dreamLines}`] : []),
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
     `Poses:\n${catalogLines}`,
-    [
-      'Reply as one JSON object ("response" first so it streams live; use "memory_nominations" only for real lasting facts):',
-      '{',
-      '  "response": "",',
-      '  "pose": "<pose_id>",',
-      '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
-      '  "memory_nominations": []',
-      '}',
-    ].join('\n'),
+    activityInstructions,
+    CONVERSATION_CONTRACT,
+    RESPONSE_CONTRACT,
   ];
 
-  return sections.join('\n\n---\n\n');
+  // Version the instructions, not the changing conversation, card, or mood.
+  const promptVersion = createHash('sha256').update(JSON.stringify({
+    layout: PROMPT_LAYOUT_VERSION,
+    identityParagraph,
+    conversation: CONVERSATION_CONTRACT,
+    response: RESPONSE_CONTRACT,
+    poses: catalogLines,
+    activityPolicy: [activity.activity_id, activity.definition_version, objective, rules],
+  })).digest('hex').slice(0, 16);
+  return { systemPrompt: sections.join('\n\n---\n\n'), promptVersion };
 }
 
 export async function runGovernedTurn({
   message,
+  openingContextId,
   speaker = 'Brad',
-  mode,
   sessionId = 'main',
   applyPoseFn,
   onBrainUpdate,
@@ -69,20 +123,27 @@ export async function runGovernedTurn({
   thinking,
   signal,
 }) {
-  const userText = String(message || '').trim();
-  if (!userText) {
-    return { ok: false, error: 'Message cannot be empty.' };
+  const isOpening = openingContextId !== undefined;
+  const operatorText = String(message || '').trim();
+  if (!isOpening && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
+  signal?.throwIfAborted();
+  const activity = getCurrentActivity(sessionId);
+  if (isOpening && openingContextId !== activity.activity_context_id) {
+    return { ok: false, error: 'The activity changed before Steve could open.' };
   }
+  const openingPrompt = isOpening ? getActivityDefinition(activity.activity_id).openingPrompt?.(activity.context) : null;
+  if (isOpening && !openingPrompt) return { ok: false, error: 'Draw a card before asking Steve to open.' };
+
+  const userText = openingPrompt || operatorText;
 
   const cfg = getLlmConfig();
-  const activeMode = mode === 'collab' || mode === 'stream' ? mode : cfg.chatMode === 'collab' ? 'collab' : 'stream';
-  const enableThinking = activeMode === 'collab' && (typeof thinking === 'boolean' ? thinking : cfg.collabThinking !== false);
-  signal?.throwIfAborted();
+  const enableThinking = typeof thinking === 'boolean' ? thinking : cfg.thinkingEnabled === true;
 
   // 1. Record user turn in STM
   const userTurn = appendStmTurn({
     sessionId,
-    role: 'user',
+    role: isOpening ? 'system' : 'user',
+    activity,
     content: userText,
   });
 
@@ -90,28 +151,24 @@ export async function runGovernedTurn({
   const anchors = getIdentityAnchors();
   const identityContext = getIdentityContext();
   const recalled = recallRelevantMemories(userText, { maxFacts: 8, maxDreams: 2 });
-  const activeStm = getActiveStmTurns(sessionId, 24);
+  const activeStm = getActiveStmTurns(sessionId, 24).filter(turn => turn.content.trim());
+  const activeMessages = buildConversationHistory(activeStm);
   const affectBefore = getAffectState();
   const moodLabel = getAffectMoodLabel();
   const catalog = getModelFacingCatalog();
 
-  const systemPrompt = buildSystemPrompt({
+  const { systemPrompt, promptVersion } = buildSystemPrompt({
     anchors,
     identityContext,
     recalled,
     affect: affectBefore,
     moodLabel,
     catalog,
-    mode: activeMode,
+    activity,
+    historyContexts: describeEarlierActivities(activeStm, activity.activity_context_id),
   });
 
-  const messages = [{ role: 'system', content: systemPrompt }];
-  for (const t of activeStm) {
-    messages.push({
-      role: t.role === 'assistant' ? 'assistant' : 'user',
-      content: t.role === 'user' && speaker ? `${speaker}: ${t.content}` : t.content,
-    });
-  }
+  const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
 
   // 3. Model proposal (Unsloth Gemma)
   let rawModelOutput = '';
@@ -122,7 +179,7 @@ export async function runGovernedTurn({
   let finishReason = null;
 
   try {
-    const turnMaxTokens = activeMode === 'collab' ? Math.max(cfg.maxTokens || 1536, 2400) : Math.max(cfg.maxTokens || 1536, 1536);
+    const turnMaxTokens = Math.max(cfg.maxTokens || 1536, enableThinking ? 2400 : 1536);
     let streamedContent = '';
     let lastPreview = '';
     const completion = await callUnslothChat({
@@ -234,7 +291,7 @@ export async function runGovernedTurn({
 
   // Stage memory nominations into proposal queue (never direct LTM commit)
   const stagedProposals = [];
-  for (const nom of rawNominations.slice(0, 4)) {
+  for (const nom of isOpening ? [] : rawNominations.slice(0, 4)) {
     const staged = stageMemoryProposal({
       key: nom?.key,
       fact: nom?.fact,
@@ -247,15 +304,16 @@ export async function runGovernedTurn({
     if (staged) stagedProposals.push(staged);
   }
 
-  const affectAfter = applyAffectShift(affectShift, 'interaction_modulation');
-
   const assistantTurn = appendStmTurn({
     sessionId,
     role: 'assistant',
     content: finalResponse,
     pose: committedPose,
+    activity,
     rawOutput: rawModelOutput,
   });
+
+  const affectAfter = applyAffectShift(affectShift, 'interaction_modulation', { sourceTurnIds: [userTurn.id, assistantTurn.id] });
 
   // Drive Steve's stage runtime through the single pose authority
   if (typeof applyPoseFn === 'function') {
@@ -269,12 +327,15 @@ export async function runGovernedTurn({
 
   const receipt = {
     kind: 'chat_turn',
-    mode: activeMode,
+    promptVersion,
+    ...(isOpening ? { trigger: 'activity_opening' } : {}),
+    ...activityRef(activity),
+    activity,
     enableThinking,
     reasoningText,
     finishReason,
     turnIds: [userTurn.id, assistantTurn.id],
-    speaker,
+    speaker: isOpening ? activity.label : speaker,
     userMessage: userText,
     model: modelUsed,
     usage,
@@ -306,7 +367,7 @@ export async function runGovernedTurn({
   return {
     ok: !llmError,
     error: llmError || undefined,
-    mode: activeMode,
+    activity,
     userTurn,
     assistantTurn,
     pose: committedPose,

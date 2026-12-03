@@ -204,7 +204,7 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
       model,
       messages,
       temperature: temperature ?? cfg.temperature ?? 0.7,
-      max_tokens: maxTokens ?? cfg.maxTokens ?? 1536,
+      ...(maxTokens === null ? {} : { max_tokens: maxTokens ?? cfg.maxTokens ?? 1536 }),
       stream: typeof onDelta === 'function',
       ...(typeof onDelta === 'function' ? { stream_options: { include_usage: true } } : {}),
       ...(typeof enableThinking === 'boolean' ? { enable_thinking: enableThinking } : {}),
