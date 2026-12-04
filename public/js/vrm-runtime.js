@@ -4,6 +4,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { SteveVfxLayer } from '/js/vfx-layer.js';
+import { CueTimeline } from '/js/cue-timeline.js';
+
+const MOTION_OVERLAY_BONES = [
+  'spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder',
+  'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand',
+];
+const BONE_CUE_LANES = ['head', 'torso', 'arms'];
 
 const EXPRESSION_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh'];
 const CONTROLLED_BONES = [
@@ -38,6 +45,7 @@ const CONTROLLED_BONES = [
 ];
 
 const CAMERA_PRESETS = {
+  face: { yOffset: 0.105, distance: 0.78, fov: 29 },
   bust: { yOffset: -0.01, distance: 1.24, fov: 30 },
   waist: { yOffset: -0.24, distance: 1.82, fov: 32 },
   full: { yOffset: -0.60, distance: 3.18, fov: 35 },
@@ -51,7 +59,13 @@ function dampFactor(dt, durationMs) {
 }
 
 export class SteveStageRuntime {
-  constructor(canvas) {
+  constructor(canvas, reportCue = () => {}) {
+    this.timeline = new CueTimeline(reportCue);
+    this.cueFrame = this.timeline.frame;
+    this.mood = { outlook: 0, energy: 0, edge: 0 };
+    this.targetMood = { ...this.mood };
+    this.idleTime = 0;
+    this.motionOverlays = MOTION_OVERLAY_BONES.map(name => ({ name, node: null, base: new THREE.Quaternion() }));
     this.canvas = canvas;
     this.poses = {};
     this.activePoseId = 'neutral';
@@ -603,6 +617,9 @@ export class SteveStageRuntime {
 
     for (const key of EXPRESSION_KEYS) {
       let goal = targetExp[key] ?? 0;
+      const face = this.cueFrame.face;
+      if (face) goal += face.weight * (face.motion.expressions?.[key] ?? 0);
+      if (key === 'happy' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.outlook) * 0.14;
 
       // Dynamic laugh mouth pulse while laughing is active
       if (key === 'aa' && motion.laughBounce) {
@@ -610,7 +627,7 @@ export class SteveStageRuntime {
         goal = 0.22 + 0.36 * (0.5 + 0.5 * Math.sin(poseAge * 16));
       }
 
-      this.expressionWeights[key] = THREE.MathUtils.lerp(this.expressionWeights[key], goal, alpha);
+      this.expressionWeights[key] = THREE.MathUtils.lerp(this.expressionWeights[key], THREE.MathUtils.clamp(goal, 0, 1), alpha);
       const weight = key === 'aa' && voiceLevel != null ? this.voiceMouth : this.expressionWeights[key];
       mgr.setValue(key, weight);
     }
@@ -654,10 +671,16 @@ export class SteveStageRuntime {
     let microX = 0;
     let microY = 0;
     if (this.stageSettings.idleMotion) {
-      microX = Math.sin(this.elapsed * 0.65) * 0.03 + Math.sin(this.elapsed * 1.9) * 0.01;
-      microY = Math.cos(this.elapsed * 0.52) * 0.02;
+      const stillness = 1 - Math.max(0, this.mood.edge) * 0.65;
+      microX = (Math.sin(this.idleTime * 0.65) * 0.03 + Math.sin(this.idleTime * 1.9) * 0.01) * stillness;
+      microY = Math.cos(this.idleTime * 0.52) * 0.02 * stillness;
     }
 
+    const cue = this.cueFrame.gaze;
+    if (cue) {
+      microX += cue.motion.gaze[0] * cue.weight;
+      microY += cue.motion.gaze[1] * cue.weight;
+    }
     this._gazeGoal.set(gaze.x + microX, gaze.y + microY, gaze.z);
     this.currentGazeOffset.lerp(this._gazeGoal, alpha);
 
@@ -695,11 +718,12 @@ export class SteveStageRuntime {
       ? Math.sin((poseAge / 0.65) * Math.PI)
       : 0;
 
-    const bob = idleOn ? Math.sin(t * (motion.bobSpeed || 1.4)) * (motion.bobAmp || 0.008) : 0;
-    const swayDeg = idleOn ? Math.sin(t * (motion.swaySpeed || 0.7)) * (motion.swayAmp || 1.2) : 0;
-    const nodDeg = idleOn ? Math.sin(t * (motion.headNodSpeed || 0.9)) * (motion.headNodAmp || 1.0) : 0;
+    const amplitude = 1 + this.mood.energy * 0.65;
+    const bob = idleOn ? Math.sin(this.idleTime * (motion.bobSpeed || 1.4)) * (motion.bobAmp || 0.008) * amplitude : 0;
+    const swayDeg = idleOn ? Math.sin(this.idleTime * (motion.swaySpeed || 0.7)) * (motion.swayAmp || 1.2) * amplitude : 0;
+    const nodDeg = idleOn ? Math.sin(this.idleTime * (motion.headNodSpeed || 0.9)) * (motion.headNodAmp || 1.0) * amplitude : 0;
     const gestureDeg = idleOn
-      ? Math.sin(t * (motion.gestureSpeed || 1.5)) * (motion.gestureAmp || 0)
+      ? Math.sin(this.idleTime * (motion.gestureSpeed || 1.5)) * (motion.gestureAmp || 0) * amplitude
       : 0;
     const talk = (this.talkingBlend || 0) * (0.65 + (this.voiceMouth || 0.3) * 0.85);
 
@@ -814,8 +838,17 @@ export class SteveStageRuntime {
       }
     }
 
+    const face = this.cueFrame.face;
+    const cueMorphs = face?.motion.morphs;
+    if (cueMorphs) {
+      for (const key of Object.keys(cueMorphs)) this.morphWeights[key] ??= 0;
+    }
+    const edge = this.stageSettings.idleMotion ? Math.max(0, this.mood.edge) : 0;
+    if (edge) this.morphWeights.Fcl_BRW_Angry ??= 0;
     for (const key of Object.keys(this.morphWeights)) {
-      const goal = targetMorphs[key] ?? 0;
+      const cueWeight = (cueMorphs?.[key] ?? 0) * (face?.weight ?? 0);
+      const ambientWeight = key === 'Fcl_BRW_Angry' ? edge * 0.34 : 0;
+      const goal = Math.min(1, (targetMorphs[key] ?? 0) + cueWeight + ambientWeight);
       this.morphWeights[key] = THREE.MathUtils.lerp(this.morphWeights[key], goal, alpha);
       const val = this.morphWeights[key];
       if (val < 0.001 && goal === 0) {
@@ -835,6 +868,48 @@ export class SteveStageRuntime {
     }
   }
 
+  setAffect(affect) {
+    if (!affect?.baseline) return;
+    this.targetMood.outlook = affect.valence - affect.baseline.valence;
+    this.targetMood.energy = affect.arousal - affect.baseline.arousal;
+    this.targetMood.edge = affect.irritation - affect.baseline.irritation;
+  }
+
+  removeMotionOverlays() {
+    for (const overlay of this.motionOverlays) {
+      if (!overlay.node) continue;
+      overlay.node.quaternion.copy(overlay.base);
+      overlay.node = null;
+    }
+  }
+
+  applyMotionOverlays() {
+    const humanoid = this.vrm.humanoid;
+    if (!humanoid) return;
+    const { outlook, edge } = this.stageSettings.idleMotion ? this.mood : { outlook: 0, edge: 0 };
+    for (const overlay of this.motionOverlays) {
+      const name = overlay.name;
+      let x = name === 'chest' ? -4 * outlook : 0;
+      let y = 0;
+      let z = name === 'leftShoulder' ? 4 * edge : name === 'rightShoulder' ? -4 * edge : 0;
+      for (const lane of BONE_CUE_LANES) {
+        const cue = this.cueFrame[lane];
+        const offset = cue?.motion.bones?.[name];
+        if (!offset) continue;
+        x += offset[0] * cue.weight;
+        y += offset[1] * cue.weight;
+        z += offset[2] * cue.weight;
+      }
+      if (!(x || y || z)) continue;
+      const node = humanoid.getNormalizedBoneNode(name);
+      if (!node) continue;
+      overlay.node = node;
+      overlay.base.copy(node.quaternion);
+      this._euler.set(x * DEG2RAD, y * DEG2RAD, z * DEG2RAD, 'XYZ');
+      node.quaternion.multiply(this._motionQuat.setFromEuler(this._euler));
+    }
+  }
+
   start() {
     let lastTime = performance.now();
 
@@ -843,10 +918,17 @@ export class SteveStageRuntime {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       this.elapsed += dt;
+      const moodBlend = dampFactor(dt, 1400);
+      this.mood.outlook = THREE.MathUtils.lerp(this.mood.outlook, this.targetMood.outlook, moodBlend);
+      this.mood.energy = THREE.MathUtils.lerp(this.mood.energy, this.targetMood.energy, moodBlend);
+      this.mood.edge = THREE.MathUtils.lerp(this.mood.edge, this.targetMood.edge, moodBlend);
+      this.idleTime += dt * (1 + this.mood.energy * 0.75);
 
       const poseDef = this.poses[this.activePoseId] || this.poses.neutral || {};
 
       if (this.vrm) {
+        this.removeMotionOverlays();
+        this.cueFrame = this.timeline.sample(now);
         if (this.mixer && this.usingVrmaClip) {
           this.mixer.update(dt);
           this.vrm.scene.position.y = THREE.MathUtils.lerp(this.vrm.scene.position.y, 0, dampFactor(dt, 220));
@@ -873,6 +955,7 @@ export class SteveStageRuntime {
           }
         }
         this.updateBones(dt, poseDef);
+        this.applyMotionOverlays();
         this.updateExpressions(dt, poseDef);
         this.updateGaze(dt, poseDef);
         this.vrm.update(dt);
@@ -883,6 +966,7 @@ export class SteveStageRuntime {
       this.controls.update();
       this.updateLightingAndCamera(dt);
       this.renderer.render(this.scene, this.camera);
+      this.timeline.afterRender();
     };
 
     requestAnimationFrame(tick);

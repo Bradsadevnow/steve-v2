@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getDefaultPremiseCards, getPremiseDeckConfig, premiseId } from './premise-deck.mjs';
+import { starterDeck } from './starter-deck.mjs';
 
 const registry = new Map();
 export function registerActivity(definition) {
@@ -16,6 +17,7 @@ export function listActivities() {
   return [...registry.values()].map(d => ({
     id: d.id, label: d.label, version: d.version,
     canOpen: typeof d.openingPrompt === 'function',
+    ...(d.topicOptions ? { topicOptions: d.topicOptions() } : {}),
     actions: Object.entries(d.actions || {}).map(([id, a]) => ({ id, label: a.label, input: a.input || null })),
   }));
 }
@@ -25,8 +27,10 @@ registerActivity({
   start: () => ({ context: { summary: 'Open conversation with Steve.', objective: 'Respond naturally to the conversation.', rules: [], data: {} }, state: {} }),
 });
 
-registerActivity({
-  id: 'premise_deck', label: 'Premise Deck', version: 4,
+registerActivity(starterDeck);
+
+const positionDeck = {
+  id: 'premise_deck', label: 'Defend a Position', version: 5,
   openingPrompt: (context) => context.data?.premise_id
     ? 'Open the round by defending the current premise all-out. Pitch it like a shameless, slightly greasy founder closing a deal on the best idea on earth—hype the upside, get petty about the details, and use casual spoken English with zero stiff nerd or corporate words.'
     : null,
@@ -34,7 +38,7 @@ registerActivity({
     const order = payload?.order === 'shuffle' ? 'shuffle' : 'test';
     const { revision, cards } = getPremiseDeckConfig();
     const deck = cards.filter(card => card.enabled).map(({ id, text }) => ({ id, text }));
-    return {
+    const round = {
       context: {
         summary: 'Ready for a premise.', objective: 'Sell whatever premise is drawn with total conviction.',
         rules: ['The operator controls when to draw or end the activity. No automatic timer.'],
@@ -42,6 +46,7 @@ registerActivity({
       },
       state: { order, revision, deck, remaining: [], cycle: 0 },
     };
+    return payload?.draw === true ? positionDeck.actions.draw.apply(round) : round;
   },
   actions: {
     draw: { label: 'Draw premise', apply: ({ state }) => {
@@ -79,4 +84,5 @@ registerActivity({
       return { context: { ...context, data: { ...context.data, challenge } }, state };
     } },
   },
-});
+};
+registerActivity(positionDeck);

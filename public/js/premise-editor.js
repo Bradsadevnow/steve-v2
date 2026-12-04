@@ -15,8 +15,13 @@ const save = byId('premise-save');
 const close = byId('premise-close');
 const status = byId('premise-status');
 const error = byId('premise-error');
+const topic = byId('premise-topic');
+const help = byId('premise-editor-help');
 
 let cards = [];
+let topics = [];
+let deletedIds = [];
+let questionMode = false;
 let revision = null;
 let selected = 0;
 let dirty = false;
@@ -25,8 +30,10 @@ let busy = false;
 function renderList() {
   list.replaceChildren();
   const filter = search.value.trim().toLowerCase();
+  const topicNames = new Map(topics.map(entry => [entry.id, entry.label]));
   cards.forEach((card, index) => {
-    const label = card.text.trim() || 'New card';
+    const question = card.text.trim() || 'New card';
+    const label = questionMode ? `${topicNames.get(card.topic_id) || ''} · ${question}` : question;
     if (filter && !label.toLowerCase().includes(filter)) return;
     const button = document.createElement('button');
     button.type = 'button';
@@ -64,19 +71,21 @@ function renderList() {
 function syncButtons() {
   const card = cards[selected];
   fields.disabled = !card || busy;
-  add.disabled = revision === null || busy || cards.length >= 300;
+  add.disabled = revision === null || busy || cards.length >= (questionMode ? 600 : 300);
   save.disabled = !dirty || busy;
   close.disabled = busy;
   close.textContent = dirty ? 'Cancel' : 'Close';
   first.disabled = earlier.disabled = selected === 0;
   later.disabled = selected >= cards.length - 1;
-  removeDraft.hidden = !card || card.id !== null;
+  removeDraft.hidden = !card;
+  removeDraft.textContent = card?.id == null ? 'Discard new card' : 'Delete card';
 }
 
 function render() {
   const card = cards[selected];
   text.value = card?.text || '';
   enabled.checked = card?.enabled === true;
+  topic.value = card?.topic_id || '';
   renderList();
   syncButtons();
 }
@@ -90,14 +99,22 @@ function markEdited() {
 }
 
 async function request(options) {
-  const response = await fetch('/api/premise-deck', options);
+  const response = await fetch(questionMode ? '/api/starter-deck' : '/api/premise-deck', options);
   const result = await response.json();
   if (!response.ok || !result.ok) throw new Error(result.error || 'Could not load or save the deck.');
   return result;
 }
 
 byId('manage-premises').addEventListener('click', async () => {
+  questionMode = byId('starter-format').value === 'conversation_starters';
+  byId('premise-topic-field').hidden = !questionMode;
+  byId('premise-order-buttons').hidden = questionMode;
+  byId('premise-editor-title').textContent = questionMode ? 'Manage questions' : 'Manage positions';
+  help.textContent = questionMode ? 'Saved changes apply to the next round.' : 'Test order follows this list. Saved changes apply to the next round.';
   cards = [];
+  topics = [];
+  deletedIds = [];
+  topic.replaceChildren();
   revision = null;
   search.value = '';
   selected = 0;
@@ -108,7 +125,13 @@ byId('manage-premises').addEventListener('click', async () => {
   dialog.showModal();
   render();
   try {
-    ({ cards, revision } = await request());
+    ({ cards, revision, topics = [] } = await request());
+    for (const entry of topics) {
+      const option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.label;
+      topic.append(option);
+    }
     status.textContent = '';
   } catch (err) {
     error.textContent = err.message;
@@ -128,8 +151,13 @@ enabled.addEventListener('change', () => {
   cards[selected].enabled = enabled.checked;
   markEdited();
 });
+topic.addEventListener('change', () => {
+  cards[selected].topic_id = topic.value;
+  markEdited();
+});
 add.addEventListener('click', () => {
-  cards.push({ id: null, text: '', enabled: true });
+  const topic_id = cards[selected]?.topic_id || topics[0]?.id;
+  cards.push({ id: null, text: '', enabled: true, ...(questionMode ? { topic_id } : {}) });
   selected = cards.length - 1;
   search.value = '';
   markEdited();
@@ -137,9 +165,11 @@ add.addEventListener('click', () => {
   text.focus();
 });
 removeDraft.addEventListener('click', () => {
-  if (cards[selected]?.id !== null) return;
+  const card = cards[selected];
+  if (!card) return;
+  if (card.id != null) deletedIds.push(card.id);
   cards.splice(selected, 1);
-  selected = Math.min(selected, cards.length - 1);
+  selected = Math.max(0, Math.min(selected, cards.length - 1));
   markEdited();
   render();
   text.focus();
@@ -165,7 +195,7 @@ save.addEventListener('click', async () => {
   if (blank !== -1) {
     selected = blank;
     search.value = '';
-    error.textContent = 'Enter a premise or discard the blank card.';
+    error.textContent = 'Enter card text or discard the blank card.';
     render();
     text.focus();
     return;
@@ -183,8 +213,9 @@ save.addEventListener('click', async () => {
     ({ cards, revision } = await request({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, cards }),
+      body: JSON.stringify({ revision, cards, deletedIds }),
     }));
+    deletedIds = [];
     dirty = false;
     status.textContent = 'Saved for the next round.';
   } catch (err) {

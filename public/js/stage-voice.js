@@ -4,6 +4,7 @@ export class StageVoice {
     this.report = report;
     this.requestEnabled = setEnabled;
     this.connected = false;
+    this.available = false;
     this.enabled = false;
     this.audio = audio;
     this.pending = null;
@@ -29,7 +30,7 @@ export class StageVoice {
       this.requestEnabled(false);
       return;
     }
-    if (!this.connected) return;
+    if (!this.connected || !this.available) return;
     try {
       if (!this.context) {
         this.context = new AudioContext();
@@ -48,12 +49,18 @@ export class StageVoice {
 
   setConnected(connected) {
     this.connected = connected;
-    this.button.disabled = !connected;
-    if (!connected) this.setEnabled(false);
+    this.setEnabled(connected && this.enabled);
+  }
+
+  setState({ available, enabled }) {
+    this.available = available === true;
+    this.setEnabled(this.available && enabled === true);
   }
 
   setEnabled(enabled) {
     this.enabled = enabled;
+    this.button.hidden = !this.available;
+    this.button.disabled = !this.connected || !this.available;
     this.button.textContent = enabled ? 'Mute Steve' : 'Enable Steve audio';
     this.button.classList.toggle('voice-enabled', enabled);
     this.button.setAttribute('aria-pressed', String(enabled));

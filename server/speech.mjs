@@ -162,7 +162,7 @@ function pcmToWav(chunks, size, sampleRate) {
 
 // The most recently enabled stage owns audio playback. Keep only one queued
 // reply behind the in-flight synthesis so old turns don't pile up.
-export function createStageSpeech({ synthesize = synthesizeSteve, onState } = {}) {
+export function createStageSpeech({ available = true, synthesize = synthesizeSteve, onState } = {}) {
   let owner = null;
   let muted = false;
   let pending = null;
@@ -174,6 +174,7 @@ export function createStageSpeech({ synthesize = synthesizeSteve, onState } = {}
   };
   const statePayload = (enabled) => ({
     type: 'stage_voice_state',
+    available,
     enabled,
     stageReady: owner?.readyState === 1,
   });
@@ -190,7 +191,7 @@ export function createStageSpeech({ synthesize = synthesizeSteve, onState } = {}
     send(owner, { type: 'stage_voice_clear' });
   };
   const setEnabled = (socket, enabled) => {
-    if (enabled) {
+    if (available && enabled) {
       if (socket !== owner) {
         clear();
         send(owner, statePayload(false));
@@ -241,16 +242,20 @@ export function createStageSpeech({ synthesize = synthesizeSteve, onState } = {}
   return {
     setEnabled,
     setMuted,
-    getState() {
-      return statePayload(!muted && owner?.readyState === 1);
+    getState(socket = owner) {
+      return statePayload(socket === owner && !muted && owner?.readyState === 1);
+    },
+    getOwner() {
+      return owner;
     },
     clear,
     disconnect(socket) {
       if (socket === owner) setEnabled(socket, false);
     },
     say(text) {
+      if (!available || muted || owner?.readyState !== 1) return;
       text = spokenText(text);
-      if (!text || muted || owner?.readyState !== 1) return;
+      if (!text) return;
       pending = { socket: owner, text };
       void playNext();
     },

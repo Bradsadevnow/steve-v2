@@ -6,7 +6,7 @@ export function getOpenAiConfig() {
   if (!apiKey) return null;
   return {
     apiKey,
-    chatModel: 'gpt-5.4-mini-2026-03-17',
+    chatModel: 'gpt-5.6-terra',
     voiceModel: 'gpt-realtime-2.1-mini',
     voice: process.env.STEVE_OPENAI_VOICE?.trim() || 'cedar',
   };

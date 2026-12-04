@@ -12,7 +12,7 @@ import { readSseEvents } from '../public/js/sse.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function nextStageEvent(socket, type) {
+function nextStageEvent(socket, type, matches = () => true) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       socket.removeEventListener('message', onMessage);
@@ -20,7 +20,7 @@ function nextStageEvent(socket, type) {
     }, 4000);
     function onMessage(event) {
       const data = JSON.parse(event.data);
-      if (data.type !== type) return;
+      if (data.type !== type || !matches(data)) return;
       clearTimeout(timeout);
       socket.removeEventListener('message', onMessage);
       resolve(data);
@@ -53,19 +53,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   legacyDb.close();
   const requests = [];
   const speechRequests = [];
-  const fixtureWav = Buffer.alloc(46);
-  fixtureWav.write('RIFF');
-  fixtureWav.writeUInt32LE(38, 4);
-  fixtureWav.write('WAVEfmt ', 8);
-  fixtureWav.writeUInt32LE(16, 16);
-  fixtureWav.writeUInt16LE(1, 20);
-  fixtureWav.writeUInt16LE(1, 22);
-  fixtureWav.writeUInt32LE(24000, 24);
-  fixtureWav.writeUInt32LE(48000, 28);
-  fixtureWav.writeUInt16LE(2, 32);
-  fixtureWav.writeUInt16LE(16, 34);
-  fixtureWav.write('data', 36);
-  fixtureWav.writeUInt32LE(2, 40);
   let abortedModel = false;
   let releaseReply;
   let sleepProposalSources = {};
@@ -75,8 +62,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     const body = JSON.parse(input);
     if (req.url === '/v1/audio/speech') {
       speechRequests.push(body);
-      res.setHeader('Content-Type', 'audio/wav');
-      return res.end(fixtureWav);
+      res.writeHead(503);
+      return res.end();
     }
     requests.push(body);
     const text = body.messages.at(-1).content;
@@ -164,7 +151,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.ok(requests.at(-1).messages.every(m => !m.content.includes('Display Name Only')));
   assert.equal(fast.at(-1).data.activity.activity_id, 'open_conversation');
   const activityList = await (await fetch(base + '/api/activities')).json();
-  assert.equal(activityList.activities.length, 2);
+  const starters = activityList.activities.find(def => def.id === 'conversation_starters');
+  assert.equal(starters.topicOptions.topics.reduce((sum, topic) => sum + topic.count, 0), 300);
+  assert.ok(starters.topicOptions.defaults.includes('conspiracies'));
   assert.equal(activityList.activities.find(def => def.id === 'premise_deck').canOpen, true);
   const start = await (await post('/api/activity', { activity_id: 'premise_deck' })).json();
   assert.equal(start.ok, true);
@@ -337,31 +326,146 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(afterReset.activity.context.data.premise_id, firstCard.activity.context.data.premise_id);
 
   const stage = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const controls = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const send = (socket, event) => socket.send(JSON.stringify(event));
+  const stageReady = nextStageEvent(controls, 'performance_state', event => event.stageReady);
   await once(stage, 'open');
   try {
-    assert.equal(speechRequests.length, 0, 'muted stage does not synthesize');
-    stage.send(JSON.stringify({ type: 'hello', role: 'stage' }));
-    const enabled = nextStageEvent(stage, 'stage_voice_state');
-    stage.send(JSON.stringify({ type: 'stage_voice', enabled: true }));
-    assert.equal((await enabled).enabled, true);
-    const clipEvent = nextStageEvent(stage, 'stage_voice_audio');
-    const spoken = (await chat({ message: 'Speak the approved reply.' })).at(-1).data;
-    assert.equal(spoken.ok, true);
-    const clip = await clipEvent;
-    assert.equal(speechRequests.length, 1, 'only the committed reply is synthesized');
-    assert.equal(speechRequests[0].model, 'audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF');
-    assert.equal(speechRequests[0].voice, 'af_heart');
-    assert.equal(speechRequests[0].speed, 1.15);
-    assert.equal(speechRequests[0].input, spoken.response);
-    assert.equal(speechRequests[0].response_format, 'wav');
-    const audio = await fetch(base + clip.url);
-    assert.equal(audio.headers.get('content-type'), 'audio/wav');
-    assert.deepEqual(Buffer.from(await audio.arrayBuffer()), fixtureWav);
-    const muted = nextStageEvent(stage, 'stage_voice_state');
-    stage.send(JSON.stringify({ type: 'stage_voice', enabled: false }));
-    assert.equal((await muted).enabled, false);
-    assert.equal((await fetch(base + clip.url)).status, 404, 'muting drops staged audio');
+    assert.equal(speechRequests.length, 0, 'the stage does not synthesize by default');
+    if (controls.readyState !== WebSocket.OPEN) await once(controls, 'open');
+    const initialStageVoice = nextStageEvent(stage, 'stage_voice_state');
+    const initialCockpitVoice = nextStageEvent(controls, 'stage_voice_state');
+    send(controls, { type: 'hello', role: 'controls' });
+    send(stage, { type: 'hello', role: 'stage', performanceReady: true });
+    await Promise.all([stageReady, initialStageVoice, initialCockpitVoice]);
+    for (const cameraPreset of ['full', 'face', 'bust']) {
+      const cameraUpdate = nextStageEvent(stage, 'state_update', event => event.reason === 'stage_settings');
+      const camera = await fetch(base + '/api/stage?cameraPreset=' + cameraPreset);
+      assert.equal((await camera.json()).stage.cameraPreset, cameraPreset);
+      assert.equal((await cameraUpdate).state.stage.cameraPreset, cameraPreset);
+    }
+    assert.equal((await fetch(base + '/api/stage?cameraPreset=unknown')).status, 400);
+    assert.equal((await fetch(base + '/api/stage?cameraPreset=full', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    const stageVoice = nextStageEvent(stage, 'stage_voice_state');
+    const cockpitVoice = nextStageEvent(controls, 'stage_voice_state');
+    send(stage, { type: 'stage_voice', enabled: true });
+    send(controls, { type: 'stage_voice', enabled: true });
+    for (const state of await Promise.all([stageVoice, cockpitVoice])) {
+      assert.deepEqual(state, { type: 'stage_voice_state', available: false, enabled: false, stageReady: false });
+    }
+    const stageMood = nextStageEvent(stage, 'brain_update');
+    const chatMood = nextStageEvent(controls, 'brain_update');
+    const committed = (await chat({ message: 'Commit this reply with voice deferred.' })).at(-1).data;
+    assert.equal(committed.ok, true);
+    for (const update of await Promise.all([stageMood, chatMood])) {
+      assert.deepEqual(update.brain.affect, committed.brain.affect);
+      assert.deepEqual(update.brain.affect.baseline, { valence: 0.25, arousal: 0.35, irritation: 0.05 });
+    }
+
+    const sequence = [{ id: 'side_eye', intensity: 0.8, startMs: 0 }, { id: 'open_palm', intensity: 0.7, startMs: 0 },
+      { id: 'palm_down', intensity: 0.7, startMs: 0 }];
+    const playEvent = nextStageEvent(stage, 'performance_play');
+    send(controls, { type: 'performance_play', cues: sequence });
+    const performance = await playEvent;
+    assert.deepEqual(performance.cues.map(cue => cue.startMs), [0, 0, performance.cues[1].durationMs]);
+    const playing = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.cues[0].status === 'playing');
+    send(stage, { type: 'performance_status', id: performance.id, index: 0, status: 'playing' });
+    await playing;
+    const stopped = nextStageEvent(stage, 'performance_stop');
+    const interrupted = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.reason === 'Manual pose override');
+    send(controls, { type: 'set_pose', pose: 'neutral' });
+    assert.equal((await stopped).id, performance.id);
+    assert.deepEqual((await interrupted).receipts[0].cues.map(cue => cue.status), ['interrupted', 'skipped', 'skipped']);
+
+    const mutedPlay = nextStageEvent(stage, 'performance_play');
+    send(controls, { type: 'performance_play', cues: sequence.slice(0, 1) });
+    const solo = await mutedPlay;
+    const completed = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.cues[0].status === 'played');
+    send(stage, { type: 'performance_status', id: solo.id, index: 0, status: 'playing' });
+    send(stage, { type: 'performance_status', id: solo.id, index: 0, status: 'played' });
+    assert.equal((await completed).activeId, null);
+    const streamDeckPlay = nextStageEvent(stage, 'performance_play');
+    const pressed = await (await fetch(base + '/api/performance?cue=failed_composure')).json();
+    const signature = await streamDeckPlay;
+    assert.equal(pressed.id, signature.id);
+    assert.deepEqual(signature.cues[0].regions, ['face', 'head', 'torso']);
+    const streamDeckStop = nextStageEvent(stage, 'performance_stop');
+    assert.equal((await fetch(base + '/api/performance?stop=1')).status, 200);
+    assert.equal((await streamDeckStop).id, signature.id);
+    assert.equal((await fetch(base + '/api/performance?cue=chuckle', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.equal(speechRequests.length, 0, 'chat and stage cues stay silent even after voice enable commands');
   } finally {
     stage.close();
+    controls.close();
   }
+
+  const beforeQuestion = requests.length;
+  assert.equal((await post('/api/activity', { activity_id: 'conversation_starters', payload: { topic_ids: [] } })).status, 400);
+  const firstQuestion = await (await post('/api/activity', { activity_id: 'conversation_starters', payload: { topic_ids: ['space'], draw: true } })).json();
+  assert.equal(firstQuestion.ok, true);
+  const firstCardData = firstQuestion.activity.context.data;
+  assert.equal(firstCardData.topic_id, 'space');
+  assert.equal(firstCardData.question_source, 'steve');
+  assert.equal(firstCardData.deck_size, 10);
+  assert.equal(firstQuestion.brain.starterDraws[0].question, firstCardData.question);
+  assert.equal(requests.length, beforeQuestion, 'drawing a starter waits for the operator');
+
+  const steveAsks = (await chat({ opening_context_id: firstQuestion.activity.activity_context_id })).at(-1).data;
+  assert.equal(steveAsks.userTurn.role, 'system');
+  assert.deepEqual(steveAsks.stagedProposals, []);
+  assert.ok(requests.at(-1).messages[0].content.includes(firstCardData.question));
+  assert.match(requests.at(-1).messages.at(-1).content, /Ask the question printed on the current card/);
+  const hostAnswers = (await chat({ message: 'I save the old ticket stubs from each planetarium visit.' })).at(-1).data;
+  assert.equal(hostAnswers.userTurn.role, 'user');
+  assert.equal(hostAnswers.receipt.activity_context_id, firstQuestion.activity.activity_context_id);
+
+  const ids = new Set([firstCardData.question_id]);
+  const modelCallsAfterAnswer = requests.length;
+  for (let i = 1; i < firstCardData.deck_size; i++) {
+    const next = await (await post('/api/activity', { action: 'draw' })).json();
+    assert.equal(next.ok, true);
+    assert.equal(next.activity.activity_run_id, firstQuestion.activity.activity_run_id);
+    ids.add(next.activity.context.data.question_id);
+  }
+  assert.equal(ids.size, 10);
+  assert.equal((await post('/api/activity', { action: 'draw' })).status, 400);
+  assert.equal(requests.length, modelCallsAfterAnswer);
+  sleepProposalSources = { users: [hostAnswers.userTurn.id], assistants: [] };
+  const starterSleep = await (await post('/api/sleep', {})).json();
+  assert.equal(starterSleep.ok, true);
+  assert.ok(starterSleep.dream.activity_refs.some(ref => ref.activity_context_id === firstQuestion.activity.activity_context_id));
+  assert.ok(starterSleep.brain.proposals.some(p => p.activity_refs.some(ref => ref.activity_context_id === firstQuestion.activity.activity_context_id)));
+  const originalQuestion = await (await post('/api/activity', { activity_id: 'conversation_starters', payload: { topic_ids: ['roots'], draw: true } })).json();
+  assert.equal(originalQuestion.activity.context.data.bank_version, '2026-11-19-concrete-1');
+  assert.equal(originalQuestion.activity.context.data.question_source, 'ssp');
+  const endStarters = await (await post('/api/activity', { end: true })).json();
+  assert.equal(endStarters.activity.activity_id, 'open_conversation');
+
+  const questions = await (await fetch(base + '/api/starter-deck')).json();
+  const removed = questions.cards.find(card => card.topic_id === 'space');
+  const edited = questions.cards.find(card => card.topic_id === 'space' && card.id !== removed.id);
+  const kept = questions.cards.filter(card => card.id !== removed.id)
+    .map(card => card.id === edited.id ? { ...card, text: 'What would you cook on Mars?' } : card);
+  kept.push({ id: null, text: 'What would you name your Moon rover?', topic_id: 'space', enabled: true });
+  const savedQuestions = await (await post('/api/starter-deck', { revision: questions.revision, cards: kept })).json();
+  assert.equal(savedQuestions.ok, true);
+  assert.equal(savedQuestions.cards.some(card => card.id === removed.id), false);
+  assert.equal(savedQuestions.cards.find(card => card.id === edited.id).text, 'What would you cook on Mars?');
+  assert.match(savedQuestions.cards.at(-1).id, /^question-/);
+  assert.equal((await post('/api/starter-deck', { revision: questions.revision, cards: kept })).status, 409);
+  const restoredContext = new DatabaseSync(dbPath, { readOnly: true });
+  const { context_json } = restoredContext.prepare('SELECT context_json FROM activity_contexts WHERE id = ?').get(firstQuestion.activity.activity_context_id);
+  restoredContext.close();
+  assert.equal(JSON.parse(context_json).context.data.question, firstCardData.question, 'edits preserve the original source card in an older context');
+
+  const positions = await (await fetch(base + '/api/premise-deck')).json();
+  const deletedPosition = positions.cards[0].id;
+  const updatedPositions = await (await post('/api/premise-deck', {
+    revision: positions.revision, cards: positions.cards.slice(1), deletedIds: [deletedPosition],
+  })).json();
+  assert.equal(updatedPositions.ok, true);
+  const opened = await (await post('/api/activity', { activity_id: 'premise_deck', payload: { order: 'test', draw: true } })).json();
+  assert.equal(opened.ok, true);
+  assert.equal(opened.activity.context.data.premise_id, updatedPositions.cards.find(card => card.enabled).id);
+  assert.notEqual(opened.activity.context.data.premise_id, deletedPosition);
 });

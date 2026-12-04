@@ -9,8 +9,12 @@ const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
 const voiceButton = document.getElementById('stage-voice-button');
 
-const runtime = new SteveStageRuntime(canvas);
 let voiceSocket = null;
+const runtime = new SteveStageRuntime(canvas, cue => {
+  if (voiceSocket?.readyState === WebSocket.OPEN) {
+    voiceSocket.send(JSON.stringify({ type: 'performance_status', ...cue }));
+  }
+});
 const voice = new StageVoice(voiceButton, document.getElementById('stage-voice-audio'), setStatus, enabled => {
   if (voiceSocket?.readyState === WebSocket.OPEN) {
     voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled }));
@@ -108,7 +112,7 @@ function connectWebSocket() {
   voiceSocket = ws;
 
   ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'hello', role: 'stage' }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded }));
     voice.setConnected(true);
     if (avatarLoaded) {
       setStatus('Live · Stage connected', 'live', true);
@@ -125,6 +129,7 @@ function connectWebSocket() {
 
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
+      runtime.setAffect(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
       applyState(msg.state, 'init');
       if (avatarLoaded) {
@@ -134,6 +139,7 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'brain_update') {
+      runtime.setAffect(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
       renderChatOverlay();
       return;
@@ -148,7 +154,15 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'stage_voice_state') {
-      voice.setEnabled(msg.enabled === true);
+      voice.setState(msg);
+      return;
+    }
+    if (msg.type === 'performance_play' && avatarLoaded) {
+      runtime.timeline.play(msg, performance.now());
+      return;
+    }
+    if (msg.type === 'performance_stop') {
+      runtime.timeline.stop(msg.id);
       return;
     }
     if (msg.type === 'stage_voice_audio') {
@@ -169,6 +183,7 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
+    runtime.timeline.stop();
     voice.setConnected(false);
     setStatus('Reconnecting to server…', 'error', false);
     setTimeout(connectWebSocket, 1500);

@@ -23,13 +23,16 @@ import {
   saveLlmConfig,
   supersedeFactById,
 } from './memory.mjs';
-import { getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
+import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { runGovernedTurn } from './turn.mjs';
-import { getCurrentActivity, changeActivity, listActivities } from './activities.mjs';
+import { getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
 import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
+import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
 import { createStageSpeech } from './speech.mjs';
+import { reactionCatalog } from './reactions.mjs';
+import { createStagePerformance } from './stage-performance.mjs';
 
 initMemoryStore();
 initAffect();
@@ -51,6 +54,7 @@ function getRuntimePoses() {
 
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1';
+const CAMERA_PRESETS = new Set(['face', 'bust', 'waist', 'full']);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -89,12 +93,25 @@ let impulseTimer = null;
 const impulseReturnStack = [];
 const clients = new Set();
 const stageSpeech = createStageSpeech({
+  available: false,
   onState(payload) {
     for (const client of wss.clients) {
       if (client.readyState === 1 && client.role === 'controls') {
         client.send(JSON.stringify(payload));
       }
     }
+  },
+});
+const stagePerformance = createStagePerformance({
+  getStages: () => {
+    const voiceOwner = stageSpeech.getOwner();
+    const stages = [...clients].filter(client => client.role === 'stage' && client.performanceReady && client.readyState === 1);
+    if (stages.includes(voiceOwner)) return [voiceOwner, ...stages.filter(stage => stage !== voiceOwner)];
+    return stages;
+  },
+  publish(payload) {
+    const message = JSON.stringify(payload);
+    for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(message);
   },
 });
 let chatsInProgress = 0;
@@ -150,6 +167,8 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
   const previousPose = state.activePose;
   const interrupted = impulseTimer !== null;
 
+  if (source !== 'lifecycle-return') stagePerformance.stop(source === 'ai' ? 'Replaced by a chat pose' : 'Manual pose override');
+
   clearImpulseTimer();
 
   state.activePose = poseId;
@@ -194,12 +213,11 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
 
 function updateStageSettings(patch = {}) {
   const allowedBackgrounds = new Set(['studio', 'room', 'green', 'blue', 'slate', 'transparent']);
-  const allowedCameras = new Set(['bust', 'waist', 'full']);
 
   if (typeof patch.background === 'string' && allowedBackgrounds.has(patch.background)) {
     state.stage.background = patch.background;
   }
-  if (typeof patch.cameraPreset === 'string' && allowedCameras.has(patch.cameraPreset)) {
+  if (CAMERA_PRESETS.has(patch.cameraPreset)) {
     state.stage.cameraPreset = patch.cameraPreset;
   }
   if (typeof patch.showCaption === 'boolean') {
@@ -266,13 +284,16 @@ function sendJson(res, statusCode, data) {
 
 function getBrainSnapshot() {
   const openAi = getOpenAiConfig();
+  const activity = getCurrentActivity();
   return {
-    activity: getCurrentActivity(),
+    activity,
+    ...(activity.activity_id === 'conversation_starters' ? { starterDraws: listStarterDraws(activity) } : {}),
     activities: listActivities(),
     llm: { ...getPublicLlmConfig(), liveProvider: openAi ? 'openai' : 'unsloth' },
     affect: {
       ...getAffectState(),
       mood: getAffectMoodLabel(),
+      baseline: AFFECT_BASELINE,
     },
     pressure: getContextPressure('main'),
     stmTurns: getActiveStmTurns('main', 24),
@@ -307,6 +328,11 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   return raw ? JSON.parse(raw) : {};
 }
 
+function isLocalDeckRequest(req) {
+  const loopback = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
+  return loopback && !req.headers.origin && !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(reqUrl.pathname);
@@ -331,6 +357,28 @@ const server = http.createServer(async (req, res) => {
       poses: getRuntimePoses(),
       modelCatalog: getModelFacingCatalog(),
     });
+  }
+  if (req.method === 'GET' && pathname === '/api/reactions') {
+    return sendJson(res, 200, reactionCatalog());
+  }
+  if (pathname === '/api/performance' && (req.method === 'POST' || req.method === 'GET')) {
+    if (req.method === 'GET' && !isLocalDeckRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Stream Deck performance keys are local only.' });
+    }
+    try {
+      const command = req.method === 'POST' ? await readJsonBody(req) : {
+        cue: reqUrl.searchParams.get('cue'),
+        stop: reqUrl.searchParams.get('stop') === '1',
+      };
+      if (command.stop === true) {
+        stagePerformance.stop();
+        return sendJson(res, 200, { ok: true });
+      }
+      const id = stagePerformance.play(command.cues ?? [{ id: command.cue, intensity: command.intensity }]);
+      return sendJson(res, 200, { ok: true, id });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
   }
   if (req.method === 'GET' && pathname === '/api/state') {
     return sendJson(res, 200, {
@@ -443,12 +491,16 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/activities') {
     return sendJson(res, 200, { ok: true, activities: listActivities(), activity: getCurrentActivity() });
   }
-  if (pathname === '/api/premise-deck') {
-    if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...getPremiseDeckConfig() });
+  if (pathname === '/api/premise-deck' || pathname === '/api/starter-deck') {
+    const isQuestionDeck = pathname === '/api/starter-deck';
+    const readDeck = isQuestionDeck ? getStarterDeckConfig : getPremiseDeckConfig;
+    const saveDeck = isQuestionDeck ? saveStarterDeckConfig : savePremiseDeckConfig;
+    if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...readDeck() });
     if (req.method === 'POST') {
       try {
-        const { revision, cards } = await readJsonBody(req);
-        const result = savePremiseDeckConfig(revision, cards);
+        const { revision, cards, deletedIds } = await readJsonBody(req);
+        const result = saveDeck(revision, cards, deletedIds);
+        if (result.ok && isQuestionDeck) broadcastBrain();
         return sendJson(res, result.conflict ? 409 : 200, result);
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message || 'Could not save the deck.' });
@@ -474,6 +526,13 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/ptt') {
     broadcast({ type: 'ptt_toggle', source: 'streamdeck' });
     return sendJson(res, 200, { ok: true });
+  }
+  if (req.method === 'GET' && pathname === '/api/stage') {
+    if (!isLocalDeckRequest(req)) return sendJson(res, 403, { ok: false, error: 'Stream Deck camera keys are local only.' });
+    const cameraPreset = reqUrl.searchParams.get('cameraPreset');
+    if (!CAMERA_PRESETS.has(cameraPreset)) return sendJson(res, 400, { ok: false, error: 'Unknown camera preset.' });
+    updateStageSettings({ cameraPreset });
+    return sendJson(res, 200, { ok: true, stage: state.stage });
   }
   if (req.method === 'POST' && pathname === '/api/stage') {
     try {
@@ -561,6 +620,7 @@ wss.on('connection', (ws) => {
       type: 'init',
       poses: getRuntimePoses(),
       modelCatalog: getModelFacingCatalog(),
+      reactions: reactionCatalog(),
       state,
       brain: getBrainSnapshot(),
       clients: getClientCounts(),
@@ -578,10 +638,31 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'hello') {
       ws.role = ['stage', 'controls', 'agent'].includes(msg.role) ? msg.role : 'unknown';
+      ws.performanceReady = ws.role === 'stage' && msg.performanceReady === true;
       broadcast({ type: 'presence', state });
-      if (ws.role === 'controls') {
-        ws.send(JSON.stringify(stageSpeech.getState()));
+      if (ws.role === 'controls' || ws.role === 'stage') {
+        ws.send(JSON.stringify(stageSpeech.getState(ws.role === 'stage' ? ws : undefined)));
       }
+      stagePerformance.notify();
+      return;
+    }
+
+    if (msg.type === 'performance_play' && ws.role === 'controls') {
+      try {
+        stagePerformance.play(msg.cues);
+      } catch (error) {
+        ws.send(JSON.stringify({ type: 'performance_error', error: error.message }));
+      }
+      return;
+    }
+
+    if (msg.type === 'performance_stop' && ws.role === 'controls') {
+      stagePerformance.stop();
+      return;
+    }
+
+    if (msg.type === 'performance_status' && ws.role === 'stage') {
+      stagePerformance.report(ws, msg);
       return;
     }
 
@@ -627,6 +708,7 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     stageSpeech.disconnect(ws);
     clients.delete(ws);
+    if (ws.role === 'stage') stagePerformance.disconnect(ws);
     broadcast({ type: 'presence', state });
   });
 });

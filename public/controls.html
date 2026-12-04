@@ -14,7 +14,8 @@
         <img class="steve-logo" src="/assets/steve-sticker.png" alt="Steve" width="176" height="88" />
         <nav class="workspace-nav" aria-label="Cockpit views">
           <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
-          <button type="button" class="view-btn" data-view="deck" aria-pressed="false"><span class="sticker sticker-deck"><span>Premise Deck</span></span></button>
+          <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
+          <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Reactions</span></span></button>
           <button type="button" class="view-btn" data-view="memory" aria-pressed="false" aria-controls="memory-panel" aria-label="Memory &amp; Identity">
             <span class="sticker sticker-memory"><span>Memory &amp; Identity</span></span>
             <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
@@ -27,46 +28,62 @@
 
     <main id="workspace" data-view="chat">
       <div id="conversation" class="conversation">
-        <section id="deck-panel" class="deck-panel" aria-labelledby="deck-title" hidden>
-          <div class="deck-card">
-            <span class="deck-spark" aria-hidden="true">✦</span>
-            <h1 id="deck-title">Premise Deck</h1>
-            <p id="activity-context" class="premise">Draw a card to give Steve something ridiculous to defend.</p>
-            <p id="activity-challenge" class="challenge" hidden></p>
-            <div class="deck-controls">
-              <div class="draw-actions">
-                <button id="activity-draw" class="btn sticker-action" type="button" disabled>
-                  <span id="draw-first-label" class="sticker sticker-draw"><span>Draw Premise</span></span>
-                  <span id="draw-next-label" hidden>Draw Next <span aria-hidden="true">✦</span></span>
-                </button>
-                <label id="steve-opens-option" class="thinking-switch" title="Off lets you make the first move" hidden>
-                  <input id="steve-opens" type="checkbox" checked />
-                  <span>Steve opens</span>
-                </label>
+        <aside id="steve-sidebar" class="steve-sidebar" aria-labelledby="steve-sidebar-title">
+          <button id="steve-sidebar-toggle" class="btn quiet steve-sidebar-toggle" type="button" aria-controls="steve-sidebar-body" aria-expanded="false">Steve</button>
+          <div id="steve-sidebar-body" class="steve-sidebar-body">
+            <h2 id="steve-sidebar-title">Steve <span id="steve-mood" class="pill">Connecting…</span></h2>
+            <div id="steve-affect" class="steve-affect" role="group" aria-label="Ambient mood" hidden>
+              <div id="steve-outlook" class="steve-stat" hidden>
+                <label for="steve-outlook-meter">Outlook</label>
+                <meter id="steve-outlook-meter" min="-1" max="1" value="0"></meter>
+                <span id="steve-outlook-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
-              <label id="draw-order-options" class="draw-order">
-                <span>Draw order</span>
-                <select id="draw-order">
-                  <option value="test">Test order</option>
-                  <option value="shuffle">Shuffle</option>
-                </select>
-              </label>
-              <span id="draw-order-status" class="subtext" hidden></span>
-              <details id="challenge-panel" class="challenge-panel" hidden>
-                <summary class="btn"><span class="sticker sticker-challenge"><span>Add Challenge</span></span></summary>
-                <form id="challenge-form" class="row">
+              <div id="steve-energy" class="steve-stat" hidden>
+                <label for="steve-energy-meter">Energy</label>
+                <meter id="steve-energy-meter" min="0" max="1" value="0"></meter>
+                <span id="steve-energy-value" class="steve-stat-value" aria-hidden="true"></span>
+              </div>
+              <div id="steve-edge" class="steve-stat" hidden>
+                <label for="steve-edge-meter">Edge</label>
+                <meter id="steve-edge-meter" min="0" max="1" value="0"></meter>
+                <span id="steve-edge-value" class="steve-stat-value" aria-hidden="true"></span>
+              </div>
+            </div>
+            <section aria-labelledby="current-starter-title">
+              <div class="row starter-card-meta">
+                <h3 id="current-starter-title" class="field-label">Starter</h3>
+                <button class="btn quiet sm" data-open-starters type="button">Configure</button>
+              </div>
+              <p id="starter-configuration" class="subtext"></p>
+              <button id="starter-draw" class="btn primary" type="button" disabled>Draw</button>
+              <div class="starter-current" id="starter-current" hidden>
+                <div class="row starter-card-meta">
+                  <span id="starter-topic" class="activity-pill"></span>
+                  <span id="starter-progress" class="subtext"></span>
+                </div>
+                <p id="starter-question" aria-live="polite"></p>
+                <p id="activity-challenge" class="challenge" hidden></p>
+              </div>
+              <details id="starter-round-controls" hidden>
+                <summary>Round controls</summary>
+                <div class="row">
+                  <button id="starter-repeat" class="btn quiet sm" type="button">Repeat opener</button>
+                  <button id="starter-reset" class="btn quiet sm" type="button">Reset round</button>
+                  <button id="starter-end" class="btn quiet sm" type="button">End round</button>
+                </div>
+                <form id="challenge-form" class="row" hidden>
                   <input id="challenge-input" aria-label="Challenge" type="text" placeholder="Give Steve a twist…" maxlength="2000" required />
-                  <button class="btn" type="submit">Add</button>
+                  <button class="btn quiet sm" type="submit">Add challenge</button>
                 </form>
               </details>
-              <button id="activity-resend" class="btn quiet sm" type="button" title="Ask Steve to open again on this card" hidden><span aria-hidden="true">↻</span> Resend premise</button>
-              <button id="activity-reset" class="btn quiet sm" type="button" title="Start a fresh deck run without clearing chat" hidden>Reset deck</button>
-              <button id="activity-end" class="btn quiet" type="button" hidden><span class="sticker sticker-end"><span>End Round</span></span></button>
+              <p id="starter-error" class="error-msg" role="alert" hidden></p>
+            </section>
+            <div class="row">
+              <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Stage voice is deferred">Stage voice paused</button>
+              <button id="stop-cues" class="btn quiet sm" type="button" disabled>Stop cues</button>
             </div>
-            <div id="activity-error" class="error-msg" role="alert" hidden></div>
-            <button id="manage-premises" class="btn quiet sm" type="button" aria-haspopup="dialog" hidden>Manage cards</button>
           </div>
-        </section>
+        </aside>
 
         <section class="chat-panel" aria-labelledby="chat-title">
           <div class="chat-top">
@@ -77,7 +94,6 @@
             <div class="row">
               <button id="save-exchange" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
               <button id="bin-exchange" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
-              <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Enable Steve audio on /stage first (so StreamYard hears it)">Stage Voice: Off</button>
               <label id="thinking-options" class="thinking-switch" title="Give Steve more time before he replies">
                 <input id="toggle-thinking" type="checkbox" />
                 <span class="sticker sticker-thinking"><span>Thinking</span></span>
@@ -108,6 +124,44 @@
           </div>
         </section>
       </div>
+
+
+      <section id="starters-panel" class="settings starter-setup" aria-labelledby="starters-title" hidden>
+        <div class="reactions-header">
+          <h1 id="starters-title">Starters</h1>
+          <button class="btn quiet" data-open-chat type="button">Back to chat</button>
+        </div>
+        <div class="card stack">
+          <div class="row starter-card-meta">
+            <label><span class="field-label">Opening format</span>
+              <select id="starter-format">
+                <option value="conversation_starters">Ask a question</option>
+                <option value="premise_deck">Defend a position</option>
+              </select>
+            </label>
+            <button id="manage-premises" class="btn quiet sm" type="button" aria-haspopup="dialog"><span class="sticker sticker-manage-cards"><span>Manage cards</span></span></button>
+          </div>
+          <p class="subtext">Drawing in Chat gives Steve the first move.</p>
+          <section class="stack" id="starter-topic-panel" aria-label="Question topics">
+            <div class="row starter-card-meta">
+              <span id="starter-topic-count" class="subtext"></span>
+              <div class="row">
+                <button id="starter-all-topics" class="btn quiet sm" type="button">Select all</button>
+                <button id="starter-clear-topics" class="btn quiet sm" type="button">Clear topics</button>
+              </div>
+            </div>
+            <fieldset id="starter-topics" class="starter-topics" aria-label="Question topics"></fieldset>
+          </section>
+          <label id="draw-order-options" hidden>
+            <span class="field-label">Draw order</span>
+            <select id="draw-order"><option value="test">Test order</option><option value="shuffle">Shuffle</option></select>
+          </label>
+        </div>
+        <details class="settings-group" id="starter-history-panel" hidden>
+          <summary>Recent questions</summary>
+          <ol id="starter-history" class="settings-content starter-history"></ol>
+        </details>
+      </section>
 
       <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
         <div class="memory-hero">
@@ -173,6 +227,41 @@
               <div id="dreams-list" class="list-box memory-list"></div>
             </div>
           </section>
+        </div>
+      </section>
+
+      <section id="reactions-panel" class="settings" aria-labelledby="reactions-title" hidden>
+        <div class="reactions-header">
+          <h1 id="reactions-title">Reactions</h1>
+          <a class="btn quiet" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
+        </div>
+        <div class="card stack" id="reaction-browser">
+          <h2>Reaction browser</h2>
+          <div class="row reaction-fields">
+            <label><span class="field-label">Reaction family</span><select id="reaction-family"></select></label>
+            <div><div class="field-label"><label for="cue-intensity">Cue intensity</label> <output id="cue-intensity-value" for="cue-intensity">70%</output></div><input id="cue-intensity" type="range" min="10" max="100" value="70" /></div>
+          </div>
+          <div id="reaction-cues" class="reaction-cues"></div>
+          <div class="row">
+            <button id="test-cue" type="button" class="btn" disabled>Test cue on stage</button>
+            <button id="add-cue" type="button" class="btn quiet" disabled>Add to sequence</button>
+            <select id="cue-timing" aria-label="Sequence timing">
+              <option value="together">With previous cue</option>
+              <option value="after">After previous cue</option>
+            </select>
+          </div>
+          <ol id="cue-sequence" class="cue-sequence" aria-label="Cue sequence" hidden></ol>
+          <div class="row" id="sequence-actions" hidden>
+            <button id="play-cues" type="button" class="btn primary" disabled>Play sequence on stage</button>
+            <button id="clear-cues" type="button" class="btn quiet">Clear sequence</button>
+          </div>
+          <p id="cue-stage-status" class="subtext" role="status" aria-live="polite"></p>
+          <div><button id="stop-rehearsal" type="button" class="btn quiet" disabled>Stop playback</button></div>
+          <p id="cue-error" class="error-msg" role="alert" hidden></p>
+          <details>
+            <summary>Playback log</summary>
+            <div id="cue-receipts" class="list-box"></div>
+          </details>
         </div>
       </section>
 
@@ -248,6 +337,7 @@
             <div>
               <span class="field-label">Camera Preset</span>
               <div id="cam-buttons" class="row">
+                <button class="seg-btn" data-cam="face">Face</button>
                 <button class="seg-btn" data-cam="bust">Bust</button>
                 <button class="seg-btn" data-cam="waist">Waist</button>
                 <button class="seg-btn" data-cam="full">Full Body</button>
@@ -291,7 +381,7 @@
           <div class="settings-content stack">
             <div class="pills">
           <span class="pill">Stage tabs: <strong id="stage-count">0</strong></span>
-          <span class="pill">Active: <strong id="active-pose-label">neutral</strong></span>
+          <span class="pill">Base pose: <strong id="active-pose-label">neutral</strong></span>
           <span class="pill">Mood: <strong id="mood-pill">steady</strong></span>
           <span class="pill">STM: <strong id="pressure-pill">0%</strong></span>
             </div>
@@ -299,20 +389,20 @@
         <section class="stack">
           <div class="card">
             <h2>
-              <span>Organism Affect Trajectory</span>
+              <span>Ambient mood</span>
               <span id="affect-mood-label" class="subtext">steady</span>
             </h2>
             <div class="affect-grid">
               <div class="affect-box">
-                <div class="muted">Valence</div>
+                <div class="muted">Outlook</div>
                 <strong id="aff-valence">0.25</strong>
               </div>
               <div class="affect-box">
-                <div class="muted">Arousal</div>
+                <div class="muted">Energy</div>
                 <strong id="aff-arousal">0.35</strong>
               </div>
               <div class="affect-box">
-                <div class="muted">Irritation</div>
+                <div class="muted">Edge</div>
                 <strong id="aff-irritation">0.05</strong>
               </div>
             </div>
@@ -360,27 +450,28 @@
     <dialog id="premise-editor" class="premise-editor" aria-labelledby="premise-editor-title">
       <header class="premise-editor-header">
         <div>
-          <h2 id="premise-editor-title">Manage premise cards</h2>
-          <p class="subtext">Test order follows this list. Saved changes apply to the next round.</p>
+          <h2 id="premise-editor-title">Manage cards</h2>
+          <p id="premise-editor-help" class="subtext">Saved changes apply to the next round.</p>
         </div>
         <button id="premise-add" class="btn" type="button" disabled>Add card</button>
       </header>
       <div class="premise-editor-layout">
         <div class="stack">
           <input id="premise-search" type="text" aria-label="Find a card" placeholder="Find a card…" />
-          <div id="premise-list" class="premise-list" aria-label="Cards in test order"></div>
+          <div id="premise-list" class="premise-list" aria-label="Cards"></div>
           <p id="premise-count" class="subtext"></p>
         </div>
         <fieldset id="premise-fields" class="stack" disabled>
-          <label for="premise-text" class="premise-field-label">Premise</label>
+          <label for="premise-text" class="premise-field-label">Card text</label>
           <textarea id="premise-text" rows="4" maxlength="500"></textarea>
+          <label id="premise-topic-field" hidden><span class="field-label">Topic</span><select id="premise-topic"></select></label>
           <label class="toggle"><span>Include in deck</span><input id="premise-enabled" type="checkbox" /></label>
-          <div class="row">
+          <div class="row" id="premise-order-buttons">
             <button id="premise-first" class="btn sm" type="button">Move to first</button>
             <button id="premise-earlier" class="btn sm" type="button">Move up</button>
             <button id="premise-later" class="btn sm" type="button">Move down</button>
-            <button id="premise-remove-draft" class="btn quiet sm" type="button" hidden>Discard new card</button>
           </div>
+          <button id="premise-remove-draft" class="btn quiet sm" type="button" hidden>Delete card</button>
         </fieldset>
       </div>
       <footer class="premise-editor-footer">

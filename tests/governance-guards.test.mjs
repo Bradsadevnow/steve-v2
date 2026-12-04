@@ -10,6 +10,7 @@ function makeTempWorkspace() {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-guards-test-'));
   fs.cpSync(path.join(repo, 'server'), path.join(root, 'server'), { recursive: true });
+  fs.cpSync(path.join(repo, 'content/starters'), path.join(root, 'content/starters'), { recursive: true });
   fs.mkdirSync(path.join(root, 'public/js'), { recursive: true });
   fs.copyFileSync(path.join(repo, 'public/js/sse.js'), path.join(root, 'public/js/sse.js'));
   fs.copyFileSync(path.join(repo, 'package.json'), path.join(root, 'package.json'));
@@ -182,7 +183,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event) });
   assert.equal(turn.ok, true);
   assert.equal(turn.receipt.provider, 'OpenAI');
-  assert.equal(turn.receipt.model, 'gpt-5.4-mini-2026-03-17');
+  assert.equal(turn.receipt.model, 'gpt-5.6-terra');
   assert.deepEqual(turn.receipt.usage, fixtureUsage);
   assert.equal(turn.pose, modelReply.pose);
   assert.equal(turn.response, modelReply.response);

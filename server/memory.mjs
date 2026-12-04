@@ -75,6 +75,11 @@ export function initMemoryStore() {
       revision INTEGER NOT NULL,
       cards_json TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS starter_deck_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      revision INTEGER NOT NULL,
+      cards_json TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS training_exchanges (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id TEXT NOT NULL,

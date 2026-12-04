@@ -1,6 +1,8 @@
 # Steve's activities
 
-Open Conversation is the default. In the cockpit, switch to Premise Deck and draw a card to start a run. The card and shared chat appear side by side. End Round returns to Open Conversation and keeps chat history, memory, and mood. Switching tabs leaves the current run in place. Thinking is a saved preference independent of the activity and starts off by default. The stage's ON AIR sign is set dressing. Steve takes cues about broadcasting from the conversation.
+Open Conversation is the default. **Starters** sets up an opening format. **Chat** is where you draw, see the current card, and talk with Steve. Drawing gives Steve the first move. Typing directly sends your own message. End Round returns to Open Conversation and keeps chat history, memory, and mood. Switching tabs leaves the current run in place. Thinking is a saved preference independent of the activity and starts off by default. The stage's ON AIR sign is set dressing. Steve takes cues about broadcasting from the conversation.
+
+**Ask a question** brings over the SSP Question Deck's 270 built-in questions and adds 30 more across Governance, Space, and Conspiracy Theories. The starting mix also uses Easy Openers and Absurd & Funny. **Defend a position** uses the original debate cards and test or shuffle order. **Manage Cards** edits the selected format. Changes apply on a new round. Switch the format or topic selection, then draw to start with the new setup. Draws keep the card, topic where applicable, bank revision, and activity context in the source trail. Questions and fictional bits are conversation context. Stated real-life details still go through memory review.
 
 ## Adding an activity
 

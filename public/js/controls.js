@@ -1,4 +1,7 @@
 import { readSseEvents } from './sse.js';
+import { PerformanceControls } from './performance-controls.js';
+import { SteveSidebar } from './steve-sidebar.js';
+import { StarterControls } from './starter-controls.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -22,25 +25,8 @@ const pttBtn = document.getElementById('ptt-btn');
 const sendChatBtn = document.getElementById('send-chat-btn');
 const saveExchange = document.getElementById('save-exchange');
 const binExchange = document.getElementById('bin-exchange');
-const activityDraw = document.getElementById('activity-draw');
-const activityResend = document.getElementById('activity-resend');
-const steveOpensOption = document.getElementById('steve-opens-option');
-const steveOpens = document.getElementById('steve-opens');
-const drawFirstLabel = document.getElementById('draw-first-label');
-const drawNextLabel = document.getElementById('draw-next-label');
-const drawOrder = document.getElementById('draw-order');
-const drawOrderOptions = document.getElementById('draw-order-options');
-const drawOrderStatus = document.getElementById('draw-order-status');
-const activityEnd = document.getElementById('activity-end');
-const activityReset = document.getElementById('activity-reset');
 const activityLabel = document.getElementById('activity-label');
-const activityContext = document.getElementById('activity-context');
-const activityChallenge = document.getElementById('activity-challenge');
-const activityError = document.getElementById('activity-error');
-const managePremises = document.getElementById('manage-premises');
-const challengePanel = document.getElementById('challenge-panel');
-const challengeForm = document.getElementById('challenge-form');
-const challengeInput = document.getElementById('challenge-input');
+const starterError = document.getElementById('starter-error');
 let activityBusy = false;
 let clearBusy = false;
 const thinkingToggle = document.getElementById('toggle-thinking');
@@ -113,18 +99,10 @@ let previewFrame = null;
 
 function syncChatAvailability() {
   sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy;
-  activityResend.disabled = sendChatBtn.disabled;
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight;
   thinkingToggle.disabled = chatInFlight || preferencesBusy;
-  const deckAvailable = currentBrain?.activities?.some(def => def.id === 'premise_deck');
-  activityDraw.disabled = !deckAvailable || activityBusy || clearBusy || (opensOnDraw() && (chatInFlight || preferencesBusy));
-  activityEnd.disabled = activityReset.disabled = activityBusy || clearBusy;
-  steveOpens.disabled = activityBusy;
-}
-
-function opensOnDraw() {
-  return !steveOpensOption.hidden && steveOpens.checked;
+  starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy);
 }
 
 function flushPreview() {
@@ -155,14 +133,22 @@ function sendWs(payload) {
   }
 }
 
+const performanceControls = new PerformanceControls(document, sendWs);
+const steveSidebar = new SteveSidebar(document);
+const starterControls = new StarterControls(document, {
+  changeActivity,
+  ask: openingContextId => sendChat({ openingContextId }),
+});
+
 function triggerPose(poseId) {
   sendWs({ type: 'set_pose', pose: poseId, source: 'human' });
 }
 
 const workspace = document.getElementById('workspace');
 const conversation = document.getElementById('conversation');
-const deckPanel = document.getElementById('deck-panel');
+const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
+const reactionsPanel = document.getElementById('reactions-panel');
 const settingsPanel = document.getElementById('settings-panel');
 const stageSettings = document.getElementById('stage-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
@@ -170,10 +156,11 @@ const viewButtons = document.querySelectorAll('.view-btn');
 function showView(view) {
   const atBottom = conversation.hidden || isChatAtBottom();
   workspace.dataset.view = view;
-  conversation.hidden = view !== 'chat' && view !== 'deck';
+  conversation.hidden = view !== 'chat';
   memoryPanel.hidden = view !== 'memory';
+  reactionsPanel.hidden = view !== 'reactions';
   settingsPanel.hidden = view !== 'settings';
-  deckPanel.hidden = view !== 'deck';
+  startersPanel.hidden = view !== 'starters';
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
     button.classList.toggle('active', active);
@@ -184,6 +171,9 @@ function showView(view) {
 
 for (const button of viewButtons) {
   button.addEventListener('click', () => showView(button.dataset.view));
+}
+for (const button of document.querySelectorAll('[data-open-starters], [data-open-chat]')) {
+  button.addEventListener('click', () => showView(button.hasAttribute('data-open-starters') ? 'starters' : 'chat'));
 }
 
 function renderPoses() {
@@ -276,6 +266,7 @@ function renderHistory(items) {
 
 function renderState(state, clients) {
   currentState = state;
+
   if (clients) {
     stageCount.textContent = String(clients.stages ?? 0);
   }
@@ -558,44 +549,20 @@ function renderReceipts(items = []) {
 function renderActivity(brain) {
   const activity = brain.activity;
   if (!activity) return;
-  const inDeck = activity.activity_id === 'premise_deck';
-  const data = inDeck ? activity.context.data : null;
-  const hasCard = Boolean(data?.premise_id);
-  const deck = brain.activities?.find(def => def.id === 'premise_deck');
-  const supportsTestOrder = deck?.version >= 2;
-  managePremises.hidden = !(deck?.version >= 3);
-  steveOpensOption.hidden = !deck?.canOpen;
-  activityResend.hidden = !hasCard || !deck?.canOpen;
-  syncChatAvailability();
-  drawFirstLabel.hidden = hasCard;
-  drawNextLabel.hidden = !hasCard;
-  drawOrder.disabled = activityBusy;
-  drawOrderOptions.hidden = inDeck || !supportsTestOrder;
-  drawOrderStatus.hidden = !inDeck && supportsTestOrder;
-  drawOrderStatus.textContent = supportsTestOrder
-    ? (data?.draw_order === 'test' ? 'Test order' : 'Shuffle')
-    : 'Restart Steve to enable test order.';
-  activityEnd.hidden = !inDeck;
-  activityReset.hidden = !inDeck;
+  starterControls.render(brain);
   activityLabel.hidden = activity.activity_id === 'open_conversation';
-  activityLabel.textContent = activity.label;
-  activityLabel.title = inDeck && hasCard ? data.premise : activity.label;
-  activityContext.textContent = hasCard ? data.premise : 'Draw a card to give Steve something ridiculous to defend.';
-  activityChallenge.hidden = !data?.challenge;
-  activityChallenge.textContent = data?.challenge ? `Challenge: ${data.challenge}` : '';
-  challengePanel.hidden = !hasCard;
-  if (!hasCard) {
-    challengePanel.open = false;
-    challengeInput.value = '';
-  }
+  activityLabel.textContent = activity.activity_id === 'premise_deck' ? 'Defend a Position' : activity.label;
+  activityLabel.title = activity.context.data?.question || activity.context.data?.premise || activity.label;
+  syncChatAvailability();
 }
 
 async function changeActivity(...requests) {
   if (activityBusy || clearBusy || !currentBrain?.activity) return false;
+  const notice = starterError;
   activityBusy = true;
   syncChatAvailability();
-  activityError.textContent = '';
-  activityError.hidden = true;
+  notice.textContent = '';
+  notice.hidden = true;
   renderActivity(currentBrain);
   try {
     let activity = currentBrain.activity;
@@ -613,8 +580,8 @@ async function changeActivity(...requests) {
     }
     return activity;
   } catch (err) {
-    activityError.textContent = err.message || String(err);
-    activityError.hidden = false;
+    notice.textContent = err.message || String(err);
+    notice.hidden = false;
     return false;
   } finally {
     activityBusy = false;
@@ -650,21 +617,6 @@ async function clearChat(disposition) {
   }
 }
 
-async function drawPremise() {
-  const autoOpen = opensOnDraw();
-  if (autoOpen && (chatInFlight || preferencesBusy)) return;
-  const start = { activity_id: 'premise_deck', payload: { order: drawOrder.value } };
-  const draw = { action: 'draw' };
-  const inDeck = currentBrain?.activity?.activity_id === 'premise_deck';
-  const activity = await (inDeck ? changeActivity(draw) : changeActivity(start, draw));
-  if (activity) {
-    challengePanel.open = false;
-    challengeInput.value = '';
-    if (autoOpen) await sendChat({ openingContextId: activity.activity_context_id });
-    else if (!chatInFlight && workspace.dataset.view === 'deck') chatInput.focus();
-  }
-}
-
 async function setThinking() {
   const requested = thinkingToggle.checked;
   preferencesBusy = true;
@@ -689,13 +641,14 @@ async function setThinking() {
 
 function renderBrain(brain) {
   if (!brain) return;
+  steveSidebar.setBrain(brain);
   currentBrain = brain;
   renderActivity(brain);
 
   if (brain.llm) {
     thinkingToggle.checked = brain.llm.thinkingEnabled === true;
     liveModelStatus.hidden = brain.llm.liveProvider !== 'openai';
-    liveModelStatus.textContent = liveModelStatus.hidden ? '' : 'OpenAI handles live chat and stage voice. Unsloth handles Sleep.';
+    liveModelStatus.textContent = liveModelStatus.hidden ? '' : 'OpenAI handles live chat. Unsloth handles Sleep.';
   }
 
   if (brain.llm && !llmFormInitialized) {
@@ -751,7 +704,8 @@ function renderBrain(brain) {
 async function sendChat({ openingContextId } = {}) {
   if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
   const isOpening = openingContextId !== undefined;
-  const message = isOpening ? 'Steve opens the round.' : chatInput.value.trim();
+  const activity = currentBrain?.activity;
+  const message = isOpening ? activity?.context.data?.question || activity?.context.data?.premise || 'Steve opens the round.' : chatInput.value.trim();
   if (!message) return;
   const thinking = thinkingToggle.checked;
 
@@ -765,7 +719,7 @@ async function sendChat({ openingContextId } = {}) {
   thinkingPanel.hidden = !thinking || currentBrain?.llm?.liveProvider === 'openai';
   thinkingPanel.open = false;
   thinkingSummary.textContent = 'Steve is thinking…';
-  liveUserLabel.textContent = isOpening ? 'Premise Deck' : 'You';
+  liveUserLabel.textContent = isOpening ? activityLabel.textContent || 'Activity' : 'You';
   liveUser.textContent = message;
   liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
   chatLive.hidden = false;
@@ -965,21 +919,21 @@ async function testLlmConnection() {
 }
 
 const cockpitVoiceBtn = document.getElementById('cockpit-voice-button');
+let stageVoiceAvailable = false;
 let stageVoiceEnabled = false;
 let stageVoiceReady = false;
 
 function renderStageVoiceButton() {
-  cockpitVoiceBtn.disabled = !stageVoiceReady;
-  cockpitVoiceBtn.textContent = stageVoiceEnabled ? 'Stage Voice: On' : 'Stage Voice: Off';
+  cockpitVoiceBtn.disabled = !stageVoiceAvailable || !stageVoiceReady;
+  cockpitVoiceBtn.textContent = stageVoiceAvailable ? `Stage Voice: ${stageVoiceEnabled ? 'On' : 'Off'}` : 'Stage voice paused';
   cockpitVoiceBtn.classList.toggle('voice-enabled', stageVoiceEnabled);
   cockpitVoiceBtn.setAttribute('aria-pressed', String(stageVoiceEnabled));
-  cockpitVoiceBtn.title = stageVoiceReady
-    ? 'Mute or unmute Steve’s voice on /stage'
-    : 'Enable Steve audio on /stage first (so StreamYard hears it)';
+  if (!stageVoiceAvailable) cockpitVoiceBtn.title = 'Stage voice is deferred';
+  else cockpitVoiceBtn.title = stageVoiceReady ? 'Mute or unmute Steve’s voice on /stage' : 'Enable Steve audio on /stage first';
 }
 
 cockpitVoiceBtn.addEventListener('click', () => {
-  if (!stageVoiceReady) return;
+  if (!stageVoiceAvailable || !stageVoiceReady) return;
   sendWs({ type: 'stage_voice', enabled: !stageVoiceEnabled });
 });
 
@@ -1070,6 +1024,8 @@ function connectWebSocket() {
 
     if (msg.type === 'init') {
       poses = msg.poses || {};
+      performanceControls.setCatalog(msg.reactions);
+
       renderPoses();
       renderState(msg.state, msg.clients);
       renderBrain(msg.brain);
@@ -1087,9 +1043,21 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'stage_voice_state') {
+      stageVoiceAvailable = msg.available === true;
       stageVoiceEnabled = msg.enabled === true;
       stageVoiceReady = msg.stageReady === true;
       renderStageVoiceButton();
+      return;
+    }
+
+    if (msg.type === 'performance_state') {
+      performanceControls.setState(msg);
+
+      return;
+    }
+
+    if (msg.type === 'performance_error') {
+      performanceControls.showError(msg.error || 'Could not play cues.');
       return;
     }
 
@@ -1104,6 +1072,9 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
+    performanceControls.setState({ stageReady: false, activeId: null, receipts: [] });
+
+
     connDot.className = 'dot err';
     connText.textContent = 'Reconnecting…';
     stageVoiceEnabled = false;
@@ -1113,43 +1084,11 @@ function connectWebSocket() {
   });
 }
 
-const openerPreference = 'steve-premise-opener';
-try {
-  const saved = window.localStorage.getItem(openerPreference);
-  if (saved !== null) steveOpens.checked = saved === 'on';
-} catch { /* The toggle still works if this browser blocks storage. */ }
-
 pttBtn.addEventListener('click', () => togglePtt());
 sendChatBtn.addEventListener('click', () => sendChat());
 saveExchange.addEventListener('click', () => clearChat('saved_for_training'));
 binExchange.addEventListener('click', () => clearChat('binned'));
 thinkingToggle.addEventListener('change', setThinking);
-steveOpens.addEventListener('change', () => {
-  try { window.localStorage.setItem(openerPreference, steveOpens.checked ? 'on' : 'off'); } catch { /* Optional preference. */ }
-  syncChatAvailability();
-});
-activityDraw.addEventListener('click', drawPremise);
-activityResend.addEventListener('click', () => {
-  if (activityResend.hidden || activityResend.disabled) return;
-  const openingContextId = currentBrain?.activity?.activity_context_id;
-  if (openingContextId) return sendChat({ openingContextId });
-});
-activityEnd.addEventListener('click', () => changeActivity({ end: true }));
-activityReset.addEventListener('click', () => {
-  const activity = currentBrain?.activity;
-  if (activity?.activity_id !== 'premise_deck') return;
-  const order = activity.context.data?.draw_order;
-  return changeActivity({ activity_id: 'premise_deck', payload: { order } });
-});
-challengeForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  const text = challengeInput.value.trim();
-  if (text && await changeActivity({ action: 'challenge', payload: { text } })) {
-    challengePanel.open = false;
-    challengeInput.value = '';
-    if (!chatInFlight && workspace.dataset.view === 'deck') chatInput.focus();
-  }
-});
 chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();

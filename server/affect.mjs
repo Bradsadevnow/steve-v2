@@ -1,10 +1,11 @@
 import { getLatestAffectState, recordAffectEvent } from './memory.mjs';
 
-const BASELINE = {
+export const AFFECT_BASELINE = Object.freeze({
   valence: 0.25,
   arousal: 0.35,
   irritation: 0.05,
-};
+});
+const BASELINE = AFFECT_BASELINE;
 
 let affectState = { ...BASELINE };
 
