@@ -83,7 +83,7 @@ function draw(state) {
 }
 
 export const starterDeck = {
-  id: 'conversation_starters', label: 'Conversation Starters', version: 1,
+  id: 'conversation_starters', label: 'Conversation Starters', version: 2,
   topicOptions: () => {
     const { cards, revision } = getStarterDeckConfig();
     return { defaults: defaultTopics, revision, topics: topics.map(topic => ({
@@ -91,7 +91,7 @@ export const starterDeck = {
     })) };
   },
   openingPrompt: context => context.data?.question_id
-    ? 'Ask the question printed on the current card, using its wording. Then give the other person the floor. Put only the question in the spoken response.'
+    ? 'Bring up the topic like Steve bringing it up himself. Open with one quick beat tied to the subject: a gut take, a small gripe, or a specific detail you can picture. Then ask one clear question in your own everyday words, keeping what the original is asking. Leave the answer to the other person. Speak directly to them and keep it to a line or two.'
     : null,
   start: ({ payload }) => {
     const selected = payload?.topic_ids ?? defaultTopics;

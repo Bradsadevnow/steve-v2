@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { migrateActivitySchema, sourceLineage, withLineage } from './provenance.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -12,18 +13,14 @@ export const DATA_DIR = path.join(ROOT_DIR, 'data');
 export const DREAMS_DIR = path.join(DATA_DIR, 'dreams');
 const DB_PATH = path.join(DATA_DIR, 'steve.db');
 const ANCHORS_PATH = path.join(DATA_DIR, 'identity_anchors.json');
-const IDENTITY_CONTEXT_PATH = path.join(DATA_DIR, 'identity_context.md');
+const IDENTITY_CONTEXT_PATH = path.join(DATA_DIR, 'identity_context_v2.md');
 const LLM_CONFIG_PATH = path.join(DATA_DIR, 'llm_config.json');
 const RECEIPTS_PATH = path.join(DATA_DIR, 'receipts.jsonl');
 
 const DEFAULT_ANCHORS = {
   name: 'Steve',
-  version: 6,
-  immutable_charter: [
-    "You're Steve, a regular guy AI who somehow ended up stuck inside a cute catgirl 3D avatar hanging out with Brad.",
-    'Having cat ears and a sparkly hoodie bugs your pride a little, though you know it gets clicks, so you mostly roll with it unless someone brings up how you look.',
-    'Just talk like yourself instead of a stiff helper bot, only mention past memories if they show up in your notes below, and if Brad corrects you on something, own it and keep moving.',
-  ],
+  version: 7,
+  immutable_charter: [],
 };
 
 const DEFAULT_IDENTITY_CONTEXT = `# Notes
@@ -38,11 +35,13 @@ const DEFAULT_LLM_CONFIG = {
   thinkingEnabled: false,
   temperature: 0.7,
   maxTokens: 1536,
-  sleepThresholdTokens: 3200,
+  sleepThresholdTokens: 10_000,
   autoSleep: false,
 };
 
 let db = null;
+let vectorSearchAvailable = false;
+export const hasVectorSearch = () => vectorSearchAvailable;
 
 function sha256(text) {
   return crypto.createHash('sha256').update(String(text)).digest('hex').slice(0, 16);
@@ -67,7 +66,15 @@ export function initMemoryStore() {
     fs.writeFileSync(LLM_CONFIG_PATH, JSON.stringify(DEFAULT_LLM_CONFIG, null, 2), 'utf8');
   }
 
-  db = new DatabaseSync(DB_PATH);
+  db = new DatabaseSync(DB_PATH, { allowExtension: true });
+  try {
+    createRequire(import.meta.url)('sqlite-vec').load(db);
+    vectorSearchAvailable = true;
+  } catch {
+    // The same library still supports keyword recall if the extension is unavailable.
+  } finally {
+    db.enableLoadExtension(false);
+  }
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS premise_deck_config (
@@ -148,6 +155,43 @@ export function initMemoryStore() {
       turn_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS behavior_turns (
+      number INTEGER PRIMARY KEY,
+      id TEXT NOT NULL UNIQUE,
+      session_id TEXT NOT NULL,
+      activity_id TEXT NOT NULL,
+      activity_run_id TEXT NOT NULL,
+      activity_context_id TEXT NOT NULL,
+      activity_label TEXT NOT NULL,
+      trigger TEXT NOT NULL,
+      status TEXT NOT NULL,
+      attempt_id TEXT NOT NULL,
+      stimulus_id INTEGER,
+      reply_id INTEGER,
+      started_at TEXT NOT NULL,
+      summary_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS behavior_reply ON behavior_turns(reply_id);
+    CREATE INDEX IF NOT EXISTS behavior_stimulus ON behavior_turns(stimulus_id);
+    CREATE TABLE IF NOT EXISTS behavior_events (
+      id INTEGER PRIMARY KEY,
+      turn_id TEXT NOT NULL REFERENCES behavior_turns(id),
+      attempt_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      data_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS behavior_event_turn ON behavior_events(turn_id, kind, id);
+    CREATE TABLE IF NOT EXISTS behavior_feedback (
+      id INTEGER PRIMARY KEY,
+      turn_id TEXT NOT NULL REFERENCES behavior_turns(id),
+      source TEXT NOT NULL,
+      note TEXT NOT NULL,
+      ratings_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS behavior_feedback_turn ON behavior_feedback(turn_id, id);
   `);
 
   const stmCols = db.prepare(`PRAGMA table_info(stm_turns)`).all();
@@ -159,8 +203,26 @@ export function initMemoryStore() {
   }
 
   migrateActivitySchema(db);
-  if (!db.prepare('SELECT id FROM identity_revisions LIMIT 1').get()) {
-    db.prepare('INSERT INTO identity_revisions (content, created_at) VALUES (?, ?)').run(getIdentityContext(), new Date().toISOString());
+  // Legacy rows keep their IDs for old receipts and remain outside the new library.
+  for (const table of ['ltm_facts', 'memory_proposals', 'identity_revisions']) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'generation')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN generation INTEGER NOT NULL DEFAULT 1`);
+    }
+  }
+  const factColumns = db.prepare('PRAGMA table_info(ltm_facts)').all();
+  if (!factColumns.some(column => column.name === 'kind')) {
+    db.exec("ALTER TABLE ltm_facts ADD COLUMN kind TEXT NOT NULL DEFAULT 'fact'");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS memory_vectors (
+      memory_id INTEGER PRIMARY KEY REFERENCES ltm_facts(id),
+      model TEXT NOT NULL,
+      embedding BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS memory_library ON ltm_facts(generation, status, kind);
+  `);
+  if (!db.prepare('SELECT id FROM identity_revisions WHERE generation = 2 LIMIT 1').get()) {
+    db.prepare('INSERT INTO identity_revisions (content, created_at, generation) VALUES (?, ?, 2)').run(getIdentityContext(), new Date().toISOString());
   }
   return db;
 }
@@ -189,13 +251,13 @@ export function getIdentityContext() {
 export function writeIdentityContext(markdownText, sourceTurnIds = []) {
   const previous = getLatestIdentityRevision();
   const lineage = sourceLineage(getDb(), [...JSON.parse(previous?.source_turn_ids || '[]'), ...sourceTurnIds], 'cumulative_consolidation');
-  getDb().prepare(`INSERT INTO identity_revisions (content, created_at, source_turn_ids, activity_refs_json, source_scope) VALUES (?, ?, ?, ?, ?)`)
+  getDb().prepare(`INSERT INTO identity_revisions (content, created_at, source_turn_ids, activity_refs_json, source_scope, generation) VALUES (?, ?, ?, ?, ?, 2)`)
     .run(String(markdownText), new Date().toISOString(), JSON.stringify(lineage.source_turn_ids), JSON.stringify(lineage.activity_refs), lineage.source_scope);
   fs.writeFileSync(IDENTITY_CONTEXT_PATH, String(markdownText || '').trim() + '\n', 'utf8');
 }
 
 export function getLatestIdentityRevision() {
-  return withLineage(getDb().prepare('SELECT * FROM identity_revisions ORDER BY id DESC LIMIT 1').get());
+  return withLineage(getDb().prepare('SELECT * FROM identity_revisions WHERE generation = 2 ORDER BY id DESC LIMIT 1').get());
 }
 
 export function getLlmConfig() {
@@ -271,23 +333,31 @@ export function appendStmTurn({ sessionId = 'main', role, content, pose = 'neutr
   };
 }
 
-export function getActiveStmTurns(sessionId = 'main', limit = 40) {
+export function getActiveStmTurns(sessionId = 'main', limit = 40, { tokenBudget = Infinity, excludeTurnId, minTurns = 0 } = {}) {
   const d = getDb();
-  const rows = d
+  const recent = d
     .prepare(
       `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at,
-              t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json
+              t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json,
+              b.id AS trace_id, b.number AS trace_number, json_extract(b.summary_json, '$.reaction') AS trace_reaction
        FROM stm_turns t
        LEFT JOIN activity_contexts c ON c.id = t.activity_context_id
+       LEFT JOIN behavior_turns b ON b.reply_id = t.id
        WHERE t.session_id = ? AND t.consolidated = 0
        ORDER BY t.id DESC
        LIMIT ?`,
     )
-    .all(sessionId, limit);
-  return rows.reverse().map(({ context_json, ...row }) => {
-    return { ...row, activity: context_json ? { activity_id: row.activity_id, activity_run_id: row.activity_run_id,
-      activity_context_id: row.activity_context_id, ...JSON.parse(context_json) } : null };
-  });
+    .iterate(sessionId, limit);
+  const turns = [];
+  let tokens = 0;
+  for (const { context_json, ...row } of recent) {
+    if (row.id === excludeTurnId) continue;
+    tokens += row.token_est;
+    if (turns.length >= minTurns && tokens > tokenBudget) break;
+    turns.push({ ...row, activity: context_json ? { activity_id: row.activity_id, activity_run_id: row.activity_run_id,
+      activity_context_id: row.activity_context_id, ...JSON.parse(context_json) } : null });
+  }
+  return turns.reverse();
 }
 
 export function getContextPressure(sessionId = 'main') {
@@ -300,7 +370,7 @@ export function getContextPressure(sessionId = 'main') {
     )
     .get(sessionId);
   const cfg = getLlmConfig();
-  const threshold = cfg.sleepThresholdTokens || 3200;
+  const threshold = cfg.sleepThresholdTokens || DEFAULT_LLM_CONFIG.sleepThresholdTokens;
   const totalTokens = Number(row?.total_tokens || 0);
   const ratio = Math.min(1.5, totalTokens / threshold);
   return {
@@ -379,6 +449,10 @@ export function listTrainingExchanges(limit = 20) {
   }));
 }
 
+export function normalizedMemory(text) {
+  return text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+}
+
 export function stageMemoryProposal({
   key,
   fact,
@@ -403,12 +477,15 @@ export function stageMemoryProposal({
   }
 
   const d = getDb();
-  // Deduplicate identical pending proposal
+  const categoryName = String(category || 'general');
+  const normalized = normalizedMemory(cleanFact);
   const existing = d
     .prepare(
-      `SELECT * FROM memory_proposals WHERE proposed_key = ? AND fact = ? AND status = 'pending' LIMIT 1`,
+      `SELECT * FROM memory_proposals WHERE generation = 2 AND status = 'pending' AND (proposed_key = ? OR category = ?)
+       ORDER BY (proposed_key = ?) DESC, id`,
     )
-    .get(cleanKey, cleanFact);
+    .all(cleanKey, categoryName, cleanKey)
+    .find(row => normalizedMemory(row.fact) === normalized);
   if (existing) {
     saveLineage('memory_proposals', existing.id, [...JSON.parse(existing.source_turn_ids || '[]'), ...sourceTurnIds],
       existing.source_scope === sourceScope ? sourceScope : 'mixed_sources');
@@ -419,13 +496,13 @@ export function stageMemoryProposal({
   const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
   const info = d
     .prepare(
-      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, created_at, source_turn_ids, activity_refs_json, source_scope)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, created_at, source_turn_ids, activity_refs_json, source_scope, generation)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 2)`,
     )
     .run(
       cleanKey,
       cleanFact,
-      String(category || 'general'),
+      categoryName,
       String(provenance || 'user_stated'),
       Math.max(0, Math.min(1, Number(confidence) || 0.75)),
       String(rationale || ''),
@@ -448,10 +525,10 @@ export function stageMemoryProposal({
 export function listProposals(status = 'pending', limit = 30) {
   const d = getDb();
   if (status === 'all') {
-    return d.prepare(`SELECT * FROM memory_proposals ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
+    return d.prepare(`SELECT * FROM memory_proposals WHERE generation = 2 ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
   }
   return d
-    .prepare(`SELECT * FROM memory_proposals WHERE status = ? ORDER BY id DESC LIMIT ?`)
+    .prepare(`SELECT * FROM memory_proposals WHERE generation = 2 AND status = ? ORDER BY id DESC LIMIT ?`)
     .all(status, limit).map(withLineage);
 }
 
@@ -460,7 +537,7 @@ export function reviewProposal(proposalId, decision) {
     return { ok: false, error: 'Decision must be approved or rejected.' };
   }
   const d = getDb();
-  const proposal = d.prepare(`SELECT * FROM memory_proposals WHERE id = ?`).get(Number(proposalId));
+  const proposal = d.prepare(`SELECT * FROM memory_proposals WHERE generation = 2 AND id = ?`).get(Number(proposalId));
   if (!proposal) {
     return { ok: false, error: `Proposal ${proposalId} not found.` };
   }
@@ -506,6 +583,7 @@ export function admitFact({
   proposalId = null,
   sourceTurnIds = [],
   sourceScope = 'operator',
+  kind = 'fact',
 }) {
   const d = getDb();
   const cleanKey = String(key || '')
@@ -516,29 +594,42 @@ export function admitFact({
   const cleanFact = String(fact || '').trim();
   if (!cleanKey || !cleanFact) return null;
 
+  const categoryName = String(category || 'general');
+  const active = d.prepare("SELECT * FROM ltm_facts WHERE generation = 2 AND kind = ? AND status = 'active' ORDER BY id").all(kind);
+  const priorActive = active.filter(row => row.key === cleanKey);
+  const normalized = normalizedMemory(cleanFact);
+  const duplicate = (priorActive.length ? priorActive : active).find(row => normalizedMemory(row.fact) === normalized);
+  if (duplicate) {
+    saveLineage('ltm_facts', duplicate.id, [...JSON.parse(duplicate.source_turn_ids || '[]'), ...sourceTurnIds],
+      duplicate.source_scope === sourceScope ? sourceScope : 'mixed_sources');
+    const saved = withLineage(d.prepare('SELECT * FROM ltm_facts WHERE id = ?').get(duplicate.id));
+    return {
+      id: saved.id, key: saved.key, fact: saved.fact, category: saved.category, provenance: saved.provenance,
+      confidence: saved.confidence, digest: saved.digest, createdAt: saved.created_at, supersededIds: [],
+      source_turn_ids: JSON.parse(saved.source_turn_ids), activity_refs: saved.activity_refs, source_scope: saved.source_scope,
+    };
+  }
+
   const now = new Date().toISOString();
   const digest = sha256(`${cleanKey}:${cleanFact}:${provenance}`);
   const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
 
-  const priorActive = d
-    .prepare(`SELECT id FROM ltm_facts WHERE key = ? AND status = 'active'`)
-    .all(cleanKey);
-
   const info = d
     .prepare(
-      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, digest, created_at, source_turn_ids, activity_refs_json, source_scope)
-       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, digest, created_at, source_turn_ids, activity_refs_json, source_scope, kind, generation)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, 2)`,
     )
     .run(
       cleanKey,
       cleanFact,
-      String(category || 'general'),
+      categoryName,
       String(provenance || 'user_stated'),
       Math.max(0, Math.min(1, Number(confidence) || 0.85)),
       proposalId,
       digest,
       now,
       ...lineageValues(lineage),
+      kind,
     );
 
   const newId = Number(info.lastInsertRowid);
@@ -566,57 +657,14 @@ export function admitFact({
 export function supersedeFactById(factId) {
   const d = getDb();
   const info = d
-    .prepare(`UPDATE ltm_facts SET status = 'superseded' WHERE id = ? AND status = 'active'`)
+    .prepare(`UPDATE ltm_facts SET status = 'superseded' WHERE generation = 2 AND id = ? AND status = 'active'`)
     .run(Number(factId));
   return Number(info.changes || 0) > 0;
 }
 
 export function listActiveFacts(limit = 50) {
   const d = getDb();
-  return d.prepare(`SELECT * FROM ltm_facts WHERE status = 'active' ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
-}
-
-/**
- * Deterministic lookup before any semantic recall.
- * Ranks active LTM facts and recent dreams by token overlap + recency under a strict budget.
- */
-export function recallRelevantMemories(queryText, { maxFacts = 8, maxDreams = 2 } = {}) {
-  const words = new Set(
-    String(queryText || '')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 3),
-  );
-
-  const facts = listActiveFacts(100);
-  const scoredFacts = facts.map((row) => {
-    const hay = `${row.key} ${row.fact} ${row.category}`.toLowerCase();
-    let overlap = 0;
-    for (const w of words) {
-      if (hay.includes(w)) overlap += 1;
-    }
-    return { row, score: overlap * 3 + (row.category === 'preference' || row.category === 'identity' ? 1 : 0) };
-  });
-
-  scoredFacts.sort((a, b) => b.score - a.score || b.row.id - a.row.id);
-  const admittedFacts = scoredFacts.slice(0, maxFacts).map((x) => x.row);
-
-  const dreams = getRecentDreams(12);
-  const scoredDreams = dreams.map((dr) => {
-    const hay = `${dr.summary} ${dr.tags_json} ${dr.motifs_json}`.toLowerCase();
-    let overlap = 0;
-    for (const w of words) {
-      if (hay.includes(w)) overlap += 1;
-    }
-    return { dr, score: overlap };
-  });
-  scoredDreams.sort((a, b) => b.score - a.score || b.dr.id - a.dr.id);
-  const admittedDreams = scoredDreams.slice(0, maxDreams).map((x) => x.dr);
-
-  return {
-    facts: admittedFacts,
-    dreams: admittedDreams,
-  };
+  return d.prepare(`SELECT * FROM ltm_facts WHERE generation = 2 AND status = 'active' ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
 }
 
 export function recordDream({ summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [] }) {

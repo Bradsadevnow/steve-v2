@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { scheduleCues } from './reactions.mjs';
 
-export function createStagePerformance({ getStages, publish }) {
+export function createStagePerformance({ getStages, publish, onPlayback }) {
   const receipts = [];
   let active = null;
 
@@ -23,6 +23,14 @@ export function createStagePerformance({ getStages, publish }) {
     active = null;
   }
 
+  function recordPlayback(performance) {
+    if (!performance.trace) return;
+    const { receipt, trace, firstPlayedMs } = performance;
+    const finished = receipt.cues.every(cue => !['queued', 'playing'].includes(cue.status));
+    onPlayback?.(trace, { id: receipt.id, status: receipt.reason ? 'stopped' : finished ? 'completed' : 'accepted', reason: receipt.reason,
+      firstPlayedMs, cues: receipt.cues });
+  }
+
   function stop(reason = 'Stopped by operator', publishState = true) {
     if (!active) return;
     for (const cue of active.receipt.cues) {
@@ -30,12 +38,13 @@ export function createStagePerformance({ getStages, publish }) {
       else if (cue.status === 'queued') cue.status = 'skipped';
     }
     active.receipt.reason = reason;
+    recordPlayback(active);
     send(active.stages, { type: 'performance_stop', id: active.id });
     finish();
     if (publishState) notify();
   }
 
-  function play(requested) {
+  function play(requested, trace = null) {
     const cues = scheduleCues(requested);
     const stages = getStages();
     if (!stages.length) throw new Error('Open Steve’s stage to test cues.');
@@ -53,7 +62,8 @@ export function createStagePerformance({ getStages, publish }) {
     const duration = Math.max(...cues.map(cue => cue.startMs + cue.durationMs));
     const timer = setTimeout(() => stop('Stage did not confirm playback in time'), duration + 2500);
     timer.unref();
-    active = { id, receipt, stages, timer, reporter: stages[0] };
+    active = { id, receipt, stages, timer, reporter: stages[0], trace, startedAt: trace?.committedAt ?? performance.now(), firstPlayedMs: null };
+    recordPlayback(active);
     send(stages, { type: 'performance_play', id, cues });
     notify();
     return id;
@@ -64,11 +74,13 @@ export function createStagePerformance({ getStages, publish }) {
     const cue = active.receipt.cues.find(item => item.index === event.index);
     if (cue?.status === 'queued' && (event.status === 'playing' || event.status === 'skipped')) {
       cue.status = event.status;
+      if (event.status === 'playing') active.firstPlayedMs ??= Math.round(performance.now() - active.startedAt);
     } else if (cue?.status === 'playing' && event.status === 'played') {
       cue.status = event.status;
     } else {
       return;
     }
+    recordPlayback(active);
     if (active.receipt.cues.every(item => !['queued', 'playing'].includes(item.status))) finish();
     notify();
   }

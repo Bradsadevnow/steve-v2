@@ -6,6 +6,8 @@ import { readSseEvents } from '../public/js/sse.js';
 import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { StarterControls } from '../public/js/starter-controls.js';
+import { BehaviorControls } from '../public/js/behavior-controls.js';
+import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
 // test conversation to the user's real memory. This does not test layout.
@@ -26,6 +28,41 @@ class Element {
   focus() {}
 }
 
+test('stage Mood demo changes only the preview and restores the latest live affect', () => {
+  class DemoElement extends Element {
+    get valueAsNumber() { return Number(this.value); }
+    show() { this.open = true; }
+    close() { this.open = false; }
+  }
+  const document = new Element();
+  const elements = new Map();
+  document.getElementById = id => {
+    if (!elements.has(id)) elements.set(id, new DemoElement());
+    return elements.get(id);
+  };
+  const events = [];
+  const demo = new StageMoodDemo(document, {
+    applyMood: mood => events.push(mood),
+    enterPreview: () => events.push('neutral'),
+    exitPreview: () => events.push('restore pose'),
+  });
+  const baseline = { valence: 0.25, arousal: 0.35, irritation: 0.05 };
+  demo.setLiveMood({ ...baseline, baseline });
+  document.getElementById('stage-mood-toggle').listeners.click();
+  const arousal = document.getElementById('demo-arousal');
+  arousal.value = '1';
+  arousal.listeners.input();
+  assert.equal(events.at(-1).arousal, 1);
+  const live = { ...baseline, baseline, irritation: 0.8 };
+  demo.setLiveMood(live);
+  assert.equal(events.at(-1).irritation, baseline.irritation);
+  document.getElementById('stage-mood-baseline').listeners.click();
+  assert.equal(events.at(-1).arousal, baseline.arousal);
+  document.getElementById('stage-mood-live').listeners.click();
+  assert.deepEqual(events.slice(-2), ['restore pose', live]);
+  assert.equal(demo.active, false);
+});
+
 test('cockpit streams previews and thinking, keeps controls consistent, and handles interruption', async () => {
   const elements = new Map();
   const el = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
@@ -41,12 +78,13 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, console, setTimeout, WebSocket: Socket,
+    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, console, setTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
     async fetch(url, options) {
+      if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
       const body = JSON.parse(options.body);
       if (url === '/api/llm/config') {
         brain = { ...brain, llm: { ...brain.llm, ...body } };
@@ -62,7 +100,11 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
         activityCalls.push(body);
         const id = body.end ? 'open_conversation' : body.activity_id || brain.activity.activity_id;
         const data = body.action ? { ...brain.activity.context.data } : { draw_order: body.payload?.order };
-        if (body.action === 'draw' || body.payload?.draw) Object.assign(data, { premise_id: 'test-card', premise: 'All coffee mugs should have names.' });
+        if (body.action === 'draw' || body.payload?.draw) {
+          Object.assign(data, id === 'conversation_starters'
+            ? { question_id: 'question-card', question: 'What chore would you give a robot?' }
+            : { premise_id: 'test-card', premise: 'All coffee mugs should have names.' });
+        }
         if (body.action === 'challenge') data.challenge = body.payload.text;
         brain = { ...brain, activity: { activity_id: id, activity_context_id: `context-${activityCalls.length}`,
           label: brain.activities.find(d => d.id === id).label, context: { data } } };
@@ -77,10 +119,10 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   ctx.renderBrain({ ...brain, affect: { mood: 'irritated', valence: -0.3, arousal: 0.62, irritation: 0.8 } });
   assert.equal(el('steve-mood').textContent, 'Irritated');
   assert.equal(el('steve-affect').hidden, false);
-  assert.equal(el('steve-outlook-meter').value, -0.3);
-  assert.equal(el('steve-outlook-value').textContent, '-0.30');
-  assert.equal(el('steve-energy-meter').value, 0.62);
-  assert.equal(el('steve-edge-meter').value, 0.8);
+  assert.equal(el('steve-valence-meter').value, -0.3);
+  assert.equal(el('steve-valence-value').textContent, '-0.30');
+  assert.equal(el('steve-arousal-meter').value, 0.62);
+  assert.equal(el('steve-irritation-meter').value, 0.8);
   el('steve-sidebar-toggle').listeners.click();
   assert.equal(el('steve-sidebar-toggle')['aria-expanded'], 'true');
   ctx.renderBrain(brain);
@@ -109,7 +151,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('memory-panel').hidden, false);
   assert.equal(el('settings-panel').hidden, true);
   assert.equal(el('conversation').hidden, true);
-  assert.equal(el('identity-preview').value, 'Fixture identity notes');
+  assert.equal(el('identity-dossier').children[0].children[1].textContent, 'Fixture identity notes');
   ctx.showView('settings');
   assert.equal(el('memory-panel').hidden, true);
   assert.equal(el('settings-panel').hidden, false);
@@ -130,9 +172,9 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   ctx.renderBrain(brain); // websocket update arriving before the final HTTP event
   assert.equal(el('chat-live').hidden, false);
   assert.equal(el('steve-affect').hidden, false);
-  assert.equal(el('steve-outlook-meter').value, 0.53);
-  assert.equal(el('steve-energy-value').textContent, '0.41');
-  assert.equal(el('steve-edge-value').textContent, '0.05');
+  assert.equal(el('steve-valence-meter').value, 0.53);
+  assert.equal(el('steve-arousal-value').textContent, '0.41');
+  assert.equal(el('steve-irritation-value').textContent, '0.05');
   emit('done', { ok: true, pose: 'happy', gateDecision: 'ACCEPT', receipt: { finishReason: 'stop' }, brain });
   controller.close(); await pending;
   assert.equal(el('chat-input').value, '');
@@ -206,9 +248,66 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(activityCalls.at(-1).payload.order, 'test');
   assert.equal(el('starter-current').hidden, true);
   assert.equal(chatCalls, 4, 'deck reset waits for a draw');
+
+  el('starter-format').value = 'conversation_starters';
+  el('starter-format').listeners.change();
+  const questionOpening = el('starter-draw').listeners.click();
+  await paint();
+  assert.equal(chatCalls, 5);
+  assert.equal(el('live-user-bubble').hidden, true);
+  assert.equal(el('live-user').textContent, '');
+  assert.equal(el('starter-question').hidden, true);
+  brain = { ...brain, stmTurns: [
+    { role: 'system', activity: brain.activity, content: 'What chore would you give a robot?' },
+    { role: 'system', activity: brain.activity, content: 'Internal opener instructions.' },
+    { role: 'assistant', activity: brain.activity, content: 'I’m handing it the wet socks. What job are you giving your robot?' },
+  ] };
+  emit('done', { ok: true, brain });
+  controller.close();
+  await questionOpening;
+  assert.equal(el('chat-log').children.length, 1, 'only Steve’s opener appears as dialogue');
+  assert.match(el('chat-log').children[0].children[1].textContent, /handing it the wet socks/);
 });
 
-test('Starters draws and asks Steve to open the exact card', async () => {
+test('Behavior keeps a draft on its turn and drills into the heatmap count', async (t) => {
+  const elements = new Map();
+  const el = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const replies = [
+    { id: 'third', number: 3, status: 'committed', activity_id: 'premise', activity_label: 'Defend a position', reaction: 'amused', intensity: 4, ratings: { appraisal: 'worked' }, playback: { cues: [{ status: 'interrupted' }] } },
+    { id: 'second', number: 2, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'amused', intensity: 4, ratings: {} },
+    { id: 'first', number: 1, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'happy', intensity: 2, ratings: {} },
+  ];
+  const saved = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options) {
+      saved.push({ url, ...JSON.parse(options.body) });
+      return Response.json({ number: 2 });
+    }
+    return Response.json({ turns: replies, families: [{ id: 'amused', label: 'Amused' }, { id: 'happy', label: 'Happy' }] });
+  });
+  const controls = new BehaviorControls({ getElementById: el, createElement: () => new Element() }, () => {});
+  await controls.load();
+  const amusedFour = el('behavior-heatmap').children[1].children[0].children[4].children[0];
+  assert.equal(amusedFour.textContent, '2');
+  amusedFour.listeners.click();
+  assert.equal(el('behavior-turn-list').children.length, 2);
+  el('behavior-activity').value = 'premise';
+  el('behavior-filters').listeners.change({ target: { id: 'behavior-activity' } });
+  assert.equal(el('behavior-turn-list').children.length, 1);
+  assert.match(el('behavior-playback').textContent, /1 interrupted/);
+
+  controls.observeTurn(replies[1]);
+  el('behavior-note-text').value = 'For the second reply';
+  controls.observeTurn(replies[0]);
+  await controls.saveFeedback();
+  assert.deepEqual(saved, [{ url: '/api/behavior/second/feedback', note: 'For the second reply', ratings: {} }]);
+  assert.match(el('behavior-note-target').textContent, /Turn #3/);
+});
+
+test('Starters sends the drawn card to Steve while keeping its raw text in history', async () => {
   const elements = new Map();
   const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
   const commands = [];
@@ -229,9 +328,11 @@ test('Starters draws and asks Steve to open the exact card', async () => {
     remaining_count: 9, topic_ids: ['space'] };
   ui.render({ activities: [definition], activity: { activity_id: 'conversation_starters', activity_run_id: 'run', activity_context_id: 'card',
     context: { data: card } }, starterDraws: [card] });
-  assert.equal(get('starter-question').textContent, 'A space question?');
+  assert.equal(get('starter-question').hidden, true);
+  assert.equal(get('starter-question').textContent, '');
   assert.equal(get('starter-progress').textContent, '1 of 10 drawn');
   assert.equal(get('starter-history').children.length, 1);
+  assert.match(get('starter-history').children[0].textContent, /A space question\?/);
   get('starter-repeat').listeners.click();
   assert.deepEqual(requests, ['card', 'card']);
 });

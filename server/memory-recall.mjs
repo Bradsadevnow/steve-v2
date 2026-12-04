@@ -1,0 +1,160 @@
+import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, normalizedMemory } from './memory.mjs';
+import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
+
+const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use want was were what when where which who why will with would you your'.split(' '));
+
+function terms(text) {
+  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word => !STOP_WORDS.has(word)) || []);
+}
+
+function tracesForMemory() {
+  return getDb().prepare(`SELECT s.id, s.created_at, s.clear_disposition, b.id AS trace_id, b.number,
+      json_extract(b.summary_json, '$.reaction') AS primary_reaction,
+      json_extract(b.summary_json, '$.secondaryReaction') AS secondary_reaction,
+      json_extract(b.summary_json, '$.searchKeywords') AS search_keywords
+    FROM stm_turns s JOIN json_each(?) source ON source.value = s.id
+    LEFT JOIN behavior_turns b ON b.status = 'committed' AND (b.stimulus_id = s.id OR b.reply_id = s.id)
+    ORDER BY s.id`);
+}
+
+function recentlyRecalled() {
+  const previous = getDb().prepare(`SELECT b.number, json_extract(b.summary_json, '$.recallRefs') AS refs
+    FROM behavior_turns b WHERE b.status = 'committed' ORDER BY b.number DESC LIMIT 5`).all();
+  const recent = new Map();
+  for (const [age, turn] of previous.entries()) {
+    for (const ref of JSON.parse(turn.refs || '[]')) {
+      if (!recent.has(ref.id)) recent.set(ref.id, { age, turn: turn.number });
+    }
+  }
+  return recent;
+}
+
+function describeMemory(row, traceQuery, recent) {
+  const evidence = traceQuery.all(row.source_turn_ids || '[]');
+  const usable = evidence.filter(source => !['binned', 'interrupted'].includes(source.clear_disposition));
+  const sourceTraces = [...new Map(usable.filter(source => source.trace_id).map(source => [source.trace_id, source])).values()];
+  const cleanTags = sourceTraces.flatMap(source => [source.primary_reaction, source.secondary_reaction]).filter(Boolean);
+  const keywords = sourceTraces.flatMap(source => JSON.parse(source.search_keywords || '[]'));
+  const last = recent.get(row.id);
+  return {
+    ...row, reactions: [...new Set(cleanTags)], keywords: [...new Set(keywords)], date: usable.at(-1)?.created_at || row.created_at,
+    sources: sourceTraces.map(source => ({ id: source.trace_id, number: source.number })),
+    recallEligible: !evidence.length || usable.length > 0,
+    lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (5 - last.age) / 5 : 0,
+  };
+}
+
+export function listMemoryLibrary() {
+  const traceQuery = tracesForMemory();
+  const recent = recentlyRecalled();
+  return listActiveFacts(-1).map(row => describeMemory(row, traceQuery, recent));
+}
+
+export function keepEpisode(turnId, title, summary) {
+  if (typeof title !== 'string' || typeof summary !== 'string' || !title.trim() || !summary.trim() || title.length > 80 || summary.length > 1200) {
+    throw new Error('Enter an episode title and a summary of up to 1,200 characters.');
+  }
+  const db = getDb();
+  const row = db.prepare(`SELECT b.stimulus_id, b.reply_id FROM behavior_turns b
+    JOIN stm_turns stimulus ON stimulus.id = b.stimulus_id JOIN stm_turns reply ON reply.id = b.reply_id
+    WHERE b.id = ? AND b.status = 'committed'
+      AND COALESCE(stimulus.clear_disposition, '') NOT IN ('binned', 'interrupted')
+      AND COALESCE(reply.clear_disposition, '') NOT IN ('binned', 'interrupted')`).get(String(turnId));
+  if (!row) throw new Error('Choose a committed turn with its exchange still available.');
+  return admitFact({ key: `episode_${turnId}`, fact: summary, category: title.trim(), kind: 'episode',
+    provenance: 'operator_confirmed', confidence: 1, sourceTurnIds: [row.stimulus_id, row.reply_id] });
+}
+
+function memoryText(row) {
+  const label = row.kind === 'episode' ? row.category : row.key.replaceAll('_', ' ');
+  return `${label}. ${row.fact}`;
+}
+
+let indexing = false;
+
+export async function refreshMemoryIndex() {
+  if (indexing || !hasVectorSearch()) return;
+  indexing = true;
+  try {
+    const db = getDb();
+    const missing = db.prepare(`SELECT f.* FROM ltm_facts f LEFT JOIN memory_vectors v ON v.memory_id = f.id AND v.model = ?
+      WHERE f.generation = 2 AND f.status = 'active' AND v.memory_id IS NULL ORDER BY f.id`);
+    const insert = db.prepare(`INSERT INTO memory_vectors (memory_id, model, embedding) VALUES (?, ?, ?)
+      ON CONFLICT(memory_id) DO UPDATE SET model = excluded.model, embedding = excluded.embedding`);
+    while (true) {
+      const memory = missing.get(EMBEDDING_VERSION);
+      if (!memory) return;
+      const vector = await embedMemoryText(memoryText(memory));
+      if (!vector) return;
+      insert.run(memory.id, EMBEDDING_VERSION, vector);
+    }
+  } finally {
+    indexing = false;
+  }
+}
+
+export async function prepareMemoryQuery(queryText) {
+  if (!hasVectorSearch() || !getDb().prepare(`SELECT 1 FROM memory_vectors v JOIN ltm_facts f ON f.id = v.memory_id
+      WHERE f.generation = 2 AND f.status = 'active' AND v.model = ? LIMIT 1`).get(EMBEDDING_VERSION)) return null;
+  return embedMemoryText(queryText.slice(0, 1200));
+}
+
+export function searchMemories(queryText, appraisal, vector = null) {
+  const query = terms(queryText);
+  const keywords = terms((appraisal.keywords || []).join(' '));
+  const distances = vector && hasVectorSearch() ? new Map(getDb().prepare(`SELECT v.memory_id,
+      vec_distance_cosine(v.embedding, ?) AS distance FROM memory_vectors v
+      JOIN ltm_facts f ON f.id = v.memory_id WHERE f.generation = 2 AND f.status = 'active' AND v.model = ?`)
+    .all(vector, EMBEDDING_VERSION).map(row => [row.memory_id, row.distance])) : new Map();
+  const candidates = [];
+  for (const memory of listMemoryLibrary()) {
+    if (!memory.recallEligible) continue;
+    const words = [...terms(memoryText(memory))];
+    const matches = words.filter(word => query.has(word)).length;
+    const keywordMatches = words.filter(word => keywords.has(word)).length;
+    const distance = distances.get(memory.id);
+    const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
+    if (!matches && !keywordMatches && !(similarity >= 0.42)) continue;
+    candidates.push({ memory, matches, keywordMatches, similarity,
+      score: Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3 - memory.recentlyUsed * 1.25 });
+  }
+  candidates.sort((a, b) => b.score - a.score || b.memory.date.localeCompare(a.memory.date) || b.memory.id - a.memory.id);
+
+  const included = new Set();
+  const sourceTurns = new Set();
+  const texts = new Set();
+  let remainingTokens = 600;
+  function pick(bucket, max, accepts) {
+    const picked = [];
+    for (const preferVariety of [true, false]) {
+      for (const item of candidates) {
+        if (picked.length >= max) break;
+        const { memory } = item;
+        if (included.has(memory.id) || !accepts(memory)) continue;
+        if (preferVariety && memory.sources.some(turn => sourceTurns.has(turn.id))) continue;
+        const text = normalizedMemory(memory.fact);
+        const tokens = estimateTokens(memory.fact) + 24;
+        if (texts.has(text) || tokens > remainingTokens) continue;
+        picked.push({ ...item, bucket });
+        remainingTokens -= tokens;
+        included.add(memory.id);
+        texts.add(text);
+        for (const turn of memory.sources) sourceTurns.add(turn.id);
+      }
+    }
+    return picked;
+  }
+
+  const second = appraisal.secondaryReaction ? pick('secondary', 3, memory => memory.reactions.includes(appraisal.secondaryReaction)) : [];
+  const primary = appraisal.reaction ? pick('primary', 7, memory => memory.reactions.includes(appraisal.reaction)) : [];
+  const context = pick('context', 7 - primary.length, memory => !appraisal.reaction || !memory.reactions.length);
+  const selected = [...primary, ...second, ...context];
+  return {
+    candidates: candidates.length, memories: selected.map(item => item.memory),
+    strategy: distances.size ? 'hybrid' : 'keywords',
+    details: selected.map(({ memory, bucket, matches, keywordMatches, similarity }) => ({
+      id: memory.id, kind: memory.kind, bucket, matches, keywordMatches,
+      similarity: similarity === null ? null : Number(similarity.toFixed(3)), injected: true,
+    })),
+  };
+}

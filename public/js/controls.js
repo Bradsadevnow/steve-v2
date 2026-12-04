@@ -2,6 +2,7 @@ import { readSseEvents } from './sse.js';
 import { PerformanceControls } from './performance-controls.js';
 import { SteveSidebar } from './steve-sidebar.js';
 import { StarterControls } from './starter-controls.js';
+import { BehaviorControls } from './behavior-controls.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -34,6 +35,7 @@ const thinkingPanel = document.getElementById('thinking-panel');
 const thinkingSummary = document.getElementById('thinking-summary');
 const thinkingText = document.getElementById('thinking-text');
 const chatLive = document.getElementById('chat-live');
+const liveUserBubble = document.getElementById('live-user-bubble');
 const liveUser = document.getElementById('live-user');
 const liveUserLabel = document.getElementById('live-user-label');
 const liveLabel = document.getElementById('live-label');
@@ -57,7 +59,7 @@ const toggleVfx = document.getElementById('toggle-vfx');
 const toggleCaption = document.getElementById('toggle-caption');
 const toggleChatOverlay = document.getElementById('toggle-chat-overlay');
 
-// Memory & Dream
+// Memory and identity
 const pressureDetail = document.getElementById('pressure-detail');
 const pressureFill = document.getElementById('pressure-fill');
 const sleepStatus = document.getElementById('sleep-status');
@@ -70,9 +72,13 @@ const factsList = document.getElementById('facts-list');
 const factKeyInput = document.getElementById('fact-key-input');
 const factValInput = document.getElementById('fact-val-input');
 const addFactBtn = document.getElementById('add-fact-btn');
-const dreamsList = document.getElementById('dreams-list');
 const identityDossier = document.getElementById('identity-dossier');
-const identityPreview = document.getElementById('identity-preview');
+const identityAnchors = document.getElementById('identity-anchors');
+const memoryFilters = document.getElementById('memory-filters');
+const memoryStatus = document.getElementById('memory-status');
+const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activity', 'kind'].map(key => [key, document.getElementById(`memory-${key}`)]));
+let library = [];
+let libraryRequest = 0;
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
@@ -102,6 +108,7 @@ function syncChatAvailability() {
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight;
   thinkingToggle.disabled = chatInFlight || preferencesBusy;
+  sleepBtn.disabled = chatInFlight || Boolean(currentBrain?.sleepRunning);
   starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy);
 }
 
@@ -149,6 +156,8 @@ const conversation = document.getElementById('conversation');
 const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
+const behaviorPanel = document.getElementById('behavior-panel');
+const behavior = new BehaviorControls(document, () => showView('chat'));
 const settingsPanel = document.getElementById('settings-panel');
 const stageSettings = document.getElementById('stage-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
@@ -159,6 +168,8 @@ function showView(view) {
   conversation.hidden = view !== 'chat';
   memoryPanel.hidden = view !== 'memory';
   reactionsPanel.hidden = view !== 'reactions';
+  behaviorPanel.hidden = view !== 'behavior';
+  behavior.setVisible(view === 'behavior');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
   for (const button of viewButtons) {
@@ -167,7 +178,11 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(active));
   }
   if (atBottom && !conversation.hidden) scrollToLatest();
+  if (view === 'memory') reloadMemory();
 }
+
+memoryFilters.addEventListener('input', renderMemoryLibrary);
+memoryFilters.addEventListener('submit', event => event.preventDefault());
 
 for (const button of viewButtons) {
   button.addEventListener('click', () => showView(button.dataset.view));
@@ -295,7 +310,9 @@ function renderState(state, clients) {
 function renderChat(turns = []) {
   const atBottom = isChatAtBottom();
   chatLog.innerHTML = '';
-  if (!turns.length) {
+  const visibleTurns = turns.filter(turn => !(turn.role === 'system'
+    && turn.activity?.activity_id === 'conversation_starters' && turn.activity.context?.data?.question_id));
+  if (!visibleTurns.length) {
     const empty = document.createElement('div');
     empty.className = 'chat-empty';
     empty.textContent = 'Say hey to Steve.';
@@ -303,7 +320,7 @@ function renderChat(turns = []) {
     return;
   }
 
-  for (const t of turns) {
+  for (const t of visibleTurns) {
     const bubble = document.createElement('div');
     const isEvent = t.role === 'system';
     bubble.className = `chat-bubble ${isEvent ? 'event' : t.role === 'assistant' ? 'assistant' : 'user'}`;
@@ -317,6 +334,15 @@ function renderChat(turns = []) {
     const ts = document.createElement('span');
     ts.textContent = t.created_at ? new Date(t.created_at).toLocaleTimeString() : '';
     head.append(who, ts);
+    if (t.role === 'assistant' && t.trace_id) {
+      const inspect = document.createElement('button');
+      inspect.type = 'button';
+      inspect.className = 'turn-inspect';
+      inspect.textContent = t.trace_reaction || 'Turn details';
+      inspect.setAttribute('aria-label', `Inspect turn ${t.trace_number}${t.trace_reaction ? `, ${t.trace_reaction}` : ''}`);
+      inspect.addEventListener('click', () => behavior.openDetail(t.trace_id));
+      head.append(inspect);
+    }
 
     const body = document.createElement('div');
     body.className = 'chat-body';
@@ -387,77 +413,115 @@ function renderProposals(items = []) {
   }
 }
 
-function renderFacts(items = []) {
-  factsCount.textContent = `${items.length} active`;
+function memoryLabel(value) {
+  return String(value).replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
+}
+
+async function reloadMemory() {
+  const version = ++libraryRequest;
+  try {
+    const response = await fetch('/api/memory/library');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not open the memory library.');
+    if (version !== libraryRequest) return;
+    library = data.memories;
+    factsCount.textContent = `${library.length} saved`;
+    for (const [key, options] of [
+      ['reaction', [...new Set(library.flatMap(item => item.reactions))].sort().map(id => [id, memoryLabel(id)])],
+      ['activity', [...new Set(library.flatMap(item => item.activity_refs.map(ref => ref.activity_id)))].sort().map(id => [id, memoryActivityLabel(id)])],
+    ]) {
+      const control = libraryFilter[key];
+      const selected = control.value;
+      control.innerHTML = '';
+      for (const [id, label] of [['', 'All'], ...options]) {
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = label;
+        control.append(option);
+      }
+      control.value = options.some(([id]) => id === selected) ? selected : '';
+    }
+    renderMemoryLibrary();
+  } catch (error) {
+    if (version === libraryRequest) memoryStatus.textContent = error.message;
+  }
+}
+
+function memoryActivityLabel(id) {
+  return currentBrain?.activities?.find(activity => activity.id === id)?.label || memoryLabel(id);
+}
+
+function renderMemoryLibrary() {
+  const filters = Object.fromEntries(Object.entries(libraryFilter).map(([key, field]) => [key, field.value]));
+  const words = filters.search.toLowerCase().trim().split(/\s+/u);
+  const items = library.filter(item => {
+    const searchable = [item.fact, item.key.replaceAll('_', ' '), item.category, ...item.keywords].join(' ').toLowerCase();
+    return words.every(word => searchable.includes(word))
+      && (!filters.date || new Date(item.date).toLocaleDateString('sv-SE') === filters.date)
+      && (!filters.reaction || item.reactions.includes(filters.reaction))
+      && (!filters.activity || item.activity_refs.some(ref => ref.activity_id === filters.activity))
+      && (!filters.kind || item.kind === filters.kind);
+  });
   factsList.innerHTML = '';
+  memoryStatus.textContent = items.length ? `${items.length} matching ${items.length === 1 ? 'memory' : 'memories'}` : '';
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'memory-empty';
-    empty.textContent = '◈ No admitted long-term facts yet.';
+    empty.textContent = library.length ? 'No memories match these filters.' : 'Add a fact here or keep an episode from a turn’s details.';
     factsList.appendChild(empty);
     return;
   }
 
   for (const f of items) {
-    const row = document.createElement('div');
-    row.className = 'item-row memory-item fact-item';
-
-    const top = document.createElement('div');
-    top.className = 'item-top';
-    const left = document.createElement('span');
-    left.className = 'row';
-    const keyEl = document.createElement('span');
-    keyEl.className = 'memory-key-badge memory-key-badge--cyan';
-    keyEl.textContent = f.key;
-    const meta = document.createElement('span');
-    meta.className = 'memory-meta-tag';
-    meta.textContent = `#${f.id} · ${f.provenance}`;
-    left.append(keyEl, meta);
-
-    const supBtn = document.createElement('button');
-    supBtn.className = 'btn sm quiet';
-    supBtn.textContent = 'Supersede';
-    supBtn.addEventListener('click', () => supersedeFact(f.id));
-
-    top.append(left, supBtn);
-
+    const row = document.createElement('details');
+    row.className = 'memory-record';
+    const heading = document.createElement('summary');
+    heading.textContent = `${f.kind === 'episode' ? f.category : memoryLabel(f.key)} · ${memoryLabel(f.kind)}`;
     const body = document.createElement('div');
     body.className = 'memory-item-body';
     body.textContent = f.fact;
+    row.append(heading, body);
+    for (const line of [
+      [new Date(f.date).toLocaleDateString(), ...f.reactions.map(memoryLabel), ...new Set(f.activity_refs.map(ref => memoryActivityLabel(ref.activity_id)))].join(' · '),
+      f.keywords.length ? `Search phrases · ${f.keywords.join(', ')}` : '',
+      f.lastRecalledTurn ? `Recently recalled on turn #${f.lastRecalledTurn}` : '',
+      f.recallEligible ? '' : 'Source exchange was binned. This memory is out of recall.',
+    ].filter(Boolean)) {
+      const meta = document.createElement('p');
+      meta.className = 'subtext memory-record-meta';
+      meta.textContent = line;
+      row.append(meta);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    for (const source of f.sources) {
+      const open = document.createElement('button');
+      open.className = 'btn sm quiet';
+      open.textContent = `Source #${source.number}`;
+      open.addEventListener('click', () => behavior.openDetail(source.id));
+      actions.append(open);
+    }
+    if (f.kind === 'fact') {
+      const correct = document.createElement('button');
+      correct.className = 'btn sm quiet';
+      correct.textContent = 'Correct';
+      correct.addEventListener('click', () => {
+        document.getElementById('memory-fact-editor').open = true;
+        factKeyInput.value = f.key;
+        factValInput.value = f.fact;
+        factValInput.focus();
+      });
+      actions.append(correct);
+    }
 
-    row.append(top, body);
+    const supBtn = document.createElement('button');
+    supBtn.className = 'btn sm quiet';
+    supBtn.textContent = 'Retire';
+    supBtn.addEventListener('click', () => supersedeFact(f.id));
+
+    actions.append(supBtn);
+    row.append(actions);
     factsList.appendChild(row);
-  }
-}
-
-function renderDreams(items = []) {
-  dreamsList.innerHTML = '';
-  if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'memory-empty';
-    empty.textContent = '✧ No sleep/dream consolidations recorded yet.';
-    dreamsList.appendChild(empty);
-    return;
-  }
-
-  for (const d of items) {
-    const row = document.createElement('div');
-    row.className = 'item-row memory-item dream-item';
-    const top = document.createElement('div');
-    top.className = 'item-top';
-    const title = document.createElement('span');
-    title.className = 'memory-key-badge memory-key-badge--violet';
-    title.textContent = d.dream_file;
-    const count = document.createElement('span');
-    count.className = 'memory-meta-tag';
-    count.textContent = `${d.turn_count} turns`;
-    top.append(title, count);
-
-    const sum = document.createElement('div');
-    sum.className = 'memory-item-body';
-    sum.textContent = d.summary;
-    row.append(top, sum);
-    dreamsList.appendChild(row);
   }
 }
 
@@ -465,16 +529,16 @@ function renderIdentityDossier(markdown = '') {
   if (!identityDossier) return;
   identityDossier.innerHTML = '';
   const raw = String(markdown || '').trim();
-  if (!raw) {
+  if (!raw || raw.endsWith('- No sleep-cycle notes yet.')) {
     const empty = document.createElement('div');
     empty.className = 'memory-empty';
-    empty.textContent = '◈ No identity notes loaded yet.';
+    empty.textContent = 'No learned notes yet.';
     identityDossier.appendChild(empty);
     return;
   }
 
   const sections = [];
-  let current = { heading: 'Core Identity', lines: [] };
+  let current = { heading: 'Notes', lines: [] };
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -641,6 +705,8 @@ async function setThinking() {
 
 function renderBrain(brain) {
   if (!brain) return;
+  const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
+  if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   currentBrain = brain;
   renderActivity(brain);
@@ -655,7 +721,7 @@ function renderBrain(brain) {
     llmFormInitialized = true;
     llmBaseUrl.value = brain.llm.baseUrl || 'http://127.0.0.1:8888/v1';
     llmModel.value = brain.llm.model || '';
-    llmThreshold.value = String(brain.llm.sleepThresholdTokens || 3200);
+    llmThreshold.value = String(brain.llm.sleepThresholdTokens || llmThreshold.defaultValue);
     toggleAutoSleep.checked = Boolean(brain.llm.autoSleep);
     if (brain.llm.hasApiKey) {
       llmApiKey.placeholder = `Saved (${brain.llm.apiKeyMasked})`;
@@ -677,7 +743,7 @@ function renderBrain(brain) {
     pressureFill.classList.toggle('warn', Boolean(brain.pressure.sleepRecommended));
   }
 
-  sleepBtn.disabled = Boolean(brain.sleepRunning);
+  sleepBtn.disabled = chatInFlight || Boolean(brain.sleepRunning);
   sleepStatus.textContent = brain.sleepRunning
     ? 'Consolidating…'
     : brain.pressure?.sleepRecommended
@@ -694,10 +760,16 @@ function renderBrain(brain) {
     thinkingPanel.hidden = !thinkingDraft;
   }
   renderProposals(brain.proposals || []);
-  renderFacts(brain.facts || []);
-  renderDreams(brain.dreams || []);
+  if (workspace.dataset.view === 'memory') reloadMemory();
   renderReceipts(brain.receipts || []);
-  identityPreview.value = brain.identityContext || '';
+  identityAnchors.innerHTML = '';
+  const pinned = brain.identityAnchors || [];
+  document.getElementById('identity-pinned').hidden = !pinned.length;
+  for (const line of pinned) {
+    const item = document.createElement('li');
+    item.textContent = line;
+    identityAnchors.append(item);
+  }
   renderIdentityDossier(brain.identityContext || '');
 }
 
@@ -705,8 +777,9 @@ async function sendChat({ openingContextId } = {}) {
   if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
   const isOpening = openingContextId !== undefined;
   const activity = currentBrain?.activity;
-  const message = isOpening ? activity?.context.data?.question || activity?.context.data?.premise || 'Steve opens the round.' : chatInput.value.trim();
-  if (!message) return;
+  const questionOpening = isOpening && activity?.activity_id === 'conversation_starters';
+  const message = isOpening ? activity?.context.data?.premise || 'Steve opens the round.' : chatInput.value.trim();
+  if (!isOpening && !message) return;
   const thinking = thinkingToggle.checked;
 
   chatError.textContent = '';
@@ -720,7 +793,8 @@ async function sendChat({ openingContextId } = {}) {
   thinkingPanel.open = false;
   thinkingSummary.textContent = 'Steve is thinking…';
   liveUserLabel.textContent = isOpening ? activityLabel.textContent || 'Activity' : 'You';
-  liveUser.textContent = message;
+  liveUserBubble.hidden = questionOpening;
+  liveUser.textContent = questionOpening ? '' : message;
   liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
   chatLive.hidden = false;
   chatLive.setAttribute('aria-busy', 'true');
@@ -743,7 +817,9 @@ async function sendChat({ openingContextId } = {}) {
     if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
       for await (const event of readSseEvents(res.body)) {
         const update = JSON.parse(event.data);
-        if (event.event === 'thinking') {
+        if (event.event === 'turn_started') {
+          behavior.observeTurn(update);
+        } else if (event.event === 'thinking') {
           thinkingDraft += update.delta || '';
           thinkingPanel.hidden = false;
           schedulePreview();
@@ -841,7 +917,7 @@ async function runSleepNow() {
   } catch (err) {
     sleepStatus.textContent = String(err);
   } finally {
-    sleepBtn.disabled = false;
+    syncChatAvailability();
   }
 }
 
@@ -849,7 +925,7 @@ async function saveLlmSettings(statusText = 'Saved') {
   const patch = {
     baseUrl: llmBaseUrl.value.trim(),
     model: llmModel.value.trim(),
-    sleepThresholdTokens: Number(llmThreshold.value) || 3200,
+    sleepThresholdTokens: Number(llmThreshold.value) || Number(llmThreshold.defaultValue),
     autoSleep: toggleAutoSleep.checked,
   };
   if (llmApiKey.value.trim()) {
@@ -1039,6 +1115,11 @@ function connectWebSocket() {
 
     if (msg.type === 'brain_update') {
       renderBrain(msg.brain);
+      return;
+    }
+
+    if (msg.type === 'behavior_update') {
+      behavior.updated(msg);
       return;
     }
 

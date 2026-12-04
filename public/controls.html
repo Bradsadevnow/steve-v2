@@ -20,6 +20,7 @@
             <span class="sticker sticker-memory"><span>Memory &amp; Identity</span></span>
             <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
           </button>
+          <button type="button" class="view-btn" data-view="behavior" aria-pressed="false" aria-controls="behavior-panel"><span class="sticker sticker-behavior"><span>Behavior</span></span></button>
           <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
         </nav>
         <span class="connection" role="status"><span id="conn-dot" class="dot"></span><span id="conn-text">Connecting…</span></span>
@@ -33,20 +34,20 @@
           <div id="steve-sidebar-body" class="steve-sidebar-body">
             <h2 id="steve-sidebar-title">Steve <span id="steve-mood" class="pill">Connecting…</span></h2>
             <div id="steve-affect" class="steve-affect" role="group" aria-label="Ambient mood" hidden>
-              <div id="steve-outlook" class="steve-stat" hidden>
-                <label for="steve-outlook-meter">Outlook</label>
-                <meter id="steve-outlook-meter" min="-1" max="1" value="0"></meter>
-                <span id="steve-outlook-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-valence" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></span>
+                <meter id="steve-valence-meter" aria-labelledby="steve-valence-label" min="-1" max="1" value="0"></meter>
+                <span id="steve-valence-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
-              <div id="steve-energy" class="steve-stat" hidden>
-                <label for="steve-energy-meter">Energy</label>
-                <meter id="steve-energy-meter" min="0" max="1" value="0"></meter>
-                <span id="steve-energy-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-arousal" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></span>
+                <meter id="steve-arousal-meter" aria-labelledby="steve-arousal-label" min="0" max="1" value="0"></meter>
+                <span id="steve-arousal-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
-              <div id="steve-edge" class="steve-stat" hidden>
-                <label for="steve-edge-meter">Edge</label>
-                <meter id="steve-edge-meter" min="0" max="1" value="0"></meter>
-                <span id="steve-edge-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-irritation" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></span>
+                <meter id="steve-irritation-meter" aria-labelledby="steve-irritation-label" min="0" max="1" value="0"></meter>
+                <span id="steve-irritation-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
             </div>
             <section aria-labelledby="current-starter-title">
@@ -105,11 +106,35 @@
               <div class="chat-empty">Say hey to Steve.</div>
             </div>
             <div id="chat-live" class="chat-live" hidden aria-busy="false">
-              <div class="chat-bubble user"><div id="live-user-label" class="chat-head">You</div><div id="live-user" class="chat-body"></div></div>
+              <div id="live-user-bubble" class="chat-bubble user"><div id="live-user-label" class="chat-head">You</div><div id="live-user" class="chat-body"></div></div>
               <div class="chat-bubble assistant"><div class="chat-head" id="live-label">Steve · replying…</div><div id="live-dialogue" class="chat-body"></div></div>
             </div>
           </div>
           <div class="composer">
+            <details id="chat-memory-tools" class="rehearsal-notes">
+              <summary>Memory tools <span id="pressure-detail" class="subtext">0 / 10000 tok</span></summary>
+              <div class="behavior-note-form">
+                <div class="meter-bar"><div id="pressure-fill" class="meter-fill"></div></div>
+                <div class="row">
+                  <button id="sleep-btn" class="btn quiet sm" type="button">Run Sleep</button>
+                  <span id="sleep-status" class="subtext" role="status"></span>
+                </div>
+              </div>
+            </details>
+            <details id="rehearsal-notes" class="rehearsal-notes">
+              <summary>Rehearsal notes <span id="behavior-note-target" class="subtext"></span> <span id="behavior-quick-status" class="subtext" role="status"></span></summary>
+              <form id="behavior-note-form" class="behavior-note-form">
+                <label for="behavior-note-text">Private note</label>
+                <textarea id="behavior-note-text" rows="2" maxlength="4000"></textarea>
+                <div id="behavior-rating-fields" class="behavior-rating-fields"></div>
+                <div class="row">
+                  <button id="behavior-note-save" class="btn primary sm" type="submit" disabled>Save feedback</button>
+                  <button id="behavior-pin" class="btn quiet sm" type="button" disabled>Pin for Stream Deck</button>
+                  <button id="behavior-note-latest" class="btn quiet sm" type="button">Use latest</button>
+                  <span id="behavior-note-status" class="subtext" role="status"></span>
+                </div>
+              </form>
+            </details>
             <details id="thinking-panel" class="thinking-panel" hidden>
               <summary id="thinking-summary">Steve’s thinking</summary>
               <div id="thinking-text"></div>
@@ -166,65 +191,49 @@
       <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
         <div class="memory-hero">
           <div class="memory-hero-copy">
-            <span class="memory-hero-kicker">✦ Steve’s Brain</span>
             <h1 id="memory-title">Memory &amp; Identity</h1>
-            <p class="subtext">Curated long-term facts, identity dossier, and sleep/dream consolidations.</p>
           </div>
           <div class="memory-hero-stats">
             <span id="proposal-count" class="memory-stat-pill">0 pending</span>
             <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 active</span>
-            <span id="pressure-detail" class="memory-stat-pill memory-stat-pill--violet">0 / 3200 tok</span>
           </div>
         </div>
-        <div class="settings-columns">
+        <div class="settings-columns memory-library-layout">
           <section class="stack" aria-label="Memory">
-            <div class="card memory-card memory-card--proposals">
-              <h2>
-                <span>✦ Pending proposals</span>
-                <span class="subtext">Needs review</span>
-              </h2>
-              <div id="proposals-list" class="list-box memory-list"></div>
-            </div>
             <div class="card memory-card memory-card--facts">
-              <h2>
-                <span>◈ Saved facts</span>
-                <span class="subtext">Long-term memory</span>
-              </h2>
-              <div class="row memory-fact-row">
-                <input id="fact-key-input" type="text" placeholder="Key (e.g. host_name)" aria-label="Fact key" />
-                <input id="fact-val-input" type="text" placeholder="Fact to remember" aria-label="Fact to remember" />
-                <button id="add-fact-btn" class="btn sm primary" type="button">Admit</button>
-              </div>
+              <h2>Memory library</h2>
+              <form id="memory-filters" class="behavior-filters" aria-label="Memory filters">
+                <label class="memory-search">Search <input id="memory-search" type="search" placeholder="Keywords or memory text" /></label>
+                <label>Day <input id="memory-date" type="date" /></label>
+                <label>Reaction <select id="memory-reaction"><option value="">All</option></select></label>
+                <label>Activity <select id="memory-activity"><option value="">All</option></select></label>
+                <label>Type <select id="memory-kind"><option value="">All</option><option value="fact">Facts</option><option value="episode">Episodes</option></select></label>
+              </form>
+              <details id="memory-fact-editor">
+                <summary>Add or correct a fact</summary>
+                <div class="row memory-fact-row">
+                  <input id="fact-key-input" type="text" maxlength="64" placeholder="Key" aria-label="Fact key" />
+                  <input id="fact-val-input" type="text" maxlength="1200" placeholder="Fact to remember" aria-label="Fact to remember" />
+                  <button id="add-fact-btn" class="btn sm primary" type="button">Save fact</button>
+                </div>
+              </details>
+              <p id="memory-status" class="subtext" role="status"></p>
               <div id="facts-list" class="list-box memory-list"></div>
             </div>
+            <details class="card memory-card memory-card--proposals">
+              <summary>Pending proposals</summary>
+              <div id="proposals-list" class="list-box memory-list"></div>
+            </details>
           </section>
-          <section class="stack" aria-label="Identity and dreams">
+          <section class="stack" aria-label="Identity">
             <div class="card memory-card memory-card--identity">
-              <h2>
-                <span><label for="identity-preview">◈ Steve’s identity notes</label></span>
-                <span class="subtext">Character dossier</span>
-              </h2>
+              <h2>Steve’s identity</h2>
+              <details id="identity-pinned" hidden>
+                <summary>Pinned notes</summary>
+                <ul id="identity-anchors"></ul>
+              </details>
+              <h3>Learned notes</h3>
               <div id="identity-dossier" class="identity-dossier list-box"></div>
-              <textarea id="identity-preview" class="mono" readonly hidden></textarea>
-            </div>
-            <div class="card memory-card memory-card--sleep">
-              <h2>
-                <span>☾ Sleep cycle</span>
-                <span id="sleep-status" class="subtext">Idle</span>
-              </h2>
-              <div class="meter-bar memory-meter" style="margin-bottom: 12px;">
-                <div id="pressure-fill" class="meter-fill"></div>
-              </div>
-              <div class="row" style="justify-content: flex-end;">
-                <button id="sleep-btn" class="btn primary" type="button">Run Sleep / Dream Cycle</button>
-              </div>
-            </div>
-            <div class="card memory-card memory-card--dreams">
-              <h2>
-                <span>✧ Dream journal</span>
-                <span class="subtext">Recent consolidations</span>
-              </h2>
-              <div id="dreams-list" class="list-box memory-list"></div>
             </div>
           </section>
         </div>
@@ -265,6 +274,55 @@
         </div>
       </section>
 
+      <section id="behavior-panel" class="settings behavior-panel" aria-labelledby="behavior-title" hidden>
+        <header class="behavior-heading">
+          <h1 id="behavior-title">Behavior</h1>
+          <button id="behavior-refresh" class="btn quiet sm" type="button">Refresh</button>
+        </header>
+        <form id="behavior-filters" class="behavior-filters" aria-label="Turn filters">
+          <label>From <input id="behavior-from" type="date" /></label>
+          <label>Through <input id="behavior-through" type="date" /></label>
+          <label>Activity <select id="behavior-activity"><option value="">All</option></select></label>
+          <label>Model <select id="behavior-model"><option value="">All</option></select></label>
+          <label>Prompt <select id="behavior-prompt"><option value="">All</option></select></label>
+          <label>Run <select id="behavior-run"><option value="">All</option></select></label>
+          <label>Thinking <select id="behavior-think"><option value="">All</option><option value="true">On</option><option value="false">Off</option></select></label>
+        </form>
+        <p id="behavior-status" role="status" class="subtext"></p>
+        <div id="behavior-metrics" class="behavior-metrics"></div>
+        <div class="behavior-grid">
+          <section class="card">
+            <h2>Reaction intensity</h2>
+            <div class="behavior-scroll"><table id="behavior-heatmap" class="behavior-heatmap"></table></div>
+          </section>
+          <section class="card">
+            <h2>Mood and playback</h2>
+            <div id="behavior-mood"></div>
+            <div id="behavior-playback" class="behavior-counts"></div>
+          </section>
+        </div>
+        <section class="card">
+          <div class="behavior-heading"><h2 id="behavior-turns-title" tabindex="-1">Turns</h2><button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button></div>
+          <div id="behavior-turn-list" class="behavior-turn-list"></div>
+          <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+        </section>
+      </section>
+
+      <dialog id="behavior-detail" class="premise-editor behavior-detail" aria-labelledby="behavior-detail-title">
+        <header class="premise-editor-header"><h2 id="behavior-detail-title">Turn details</h2><button id="behavior-close" class="btn quiet sm" type="button">Close</button></header>
+        <div id="behavior-detail-body" class="behavior-detail-body"></div>
+        <details id="behavior-episode" class="behavior-episode" hidden>
+          <summary>Keep an episode</summary>
+          <form id="behavior-episode-form" class="behavior-note-form">
+            <label>Title <input id="behavior-episode-title" required maxlength="80" /></label>
+            <label>What should Steve remember? <textarea id="behavior-episode-summary" required maxlength="1200" rows="2"></textarea></label>
+            <button id="behavior-episode-save" class="btn primary sm" type="submit">Save episode</button>
+            <span id="behavior-episode-status" class="subtext" role="status"></span>
+          </form>
+        </details>
+        <footer class="premise-editor-footer"><button id="behavior-note-on-turn" class="btn primary sm" type="button" disabled>Note on this turn</button></footer>
+      </dialog>
+
       <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
         <h1 id="settings-title">Settings</h1>
         <details class="settings-group">
@@ -294,9 +352,9 @@
                   <label class="field-label" for="llm-model">Model ID</label>
                   <input id="llm-model" type="text" placeholder="Auto-detect on Test" />
                 </div>
-                <div style="width: 110px;">
-                  <label class="field-label" for="llm-threshold">Sleep Tokens</label>
-                  <input id="llm-threshold" type="number" min="400" max="32000" value="3200" />
+                <div style="width: 155px;">
+                  <label class="field-label" for="llm-threshold">Conversation tokens</label>
+                  <input id="llm-threshold" type="number" min="400" max="32000" value="10000" />
                 </div>
               </div>
               <div id="detected-models-row" class="row" style="display: none;"></div>
@@ -394,15 +452,15 @@
             </h2>
             <div class="affect-grid">
               <div class="affect-box">
-                <div class="muted">Outlook</div>
+                <div class="affect-help"><button id="diag-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></div>
                 <strong id="aff-valence">0.25</strong>
               </div>
               <div class="affect-box">
-                <div class="muted">Energy</div>
+                <div class="affect-help"><button id="diag-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></div>
                 <strong id="aff-arousal">0.35</strong>
               </div>
               <div class="affect-box">
-                <div class="muted">Edge</div>
+                <div class="affect-help"><button id="diag-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></div>
                 <strong id="aff-irritation">0.05</strong>
               </div>
             </div>

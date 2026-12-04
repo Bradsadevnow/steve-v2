@@ -300,3 +300,18 @@ The stage now reads the existing affect values for ambient movement. **Settings 
 The current **Chat** sidebar shows Steve’s mood, live Outlook, Energy, and Edge, and starter controls. On narrow screens the Steve button opens the meters and controls. The full reaction catalog lives in the **Reactions** tab.
 
 An isolated GPT‑5.4 mini rehearsal on December 3, 2026 used three fictional turns. Agreement produced Happy with a satisfied nod and small smile. An absurd escalation produced Amused with a side-eye and held-back laugh. Contradictory rules produced Confused with a puzzled tilt and open palm. Chrome confirmed all six cues played and the sidebar showed the matching appraisals. The additional appraisal took 0.73–2.16 seconds in these three samples. The rehearsal replayed recorded model output into a separate instance. Automatic appraisal, emotion-aware recall, and audio-synced cues are later phases in the regular conversation.
+
+### Live turn integration · December 4, 2026
+
+- Chat keeps Outlook, Energy, and Edge in Steve’s sidebar. The stage uses these same numbers to shape ambient motion. Tap the reaction on a reply to inspect the turn and use **Rehearsal notes** to save a private note or any of the five ratings. A draft stays on its original turn while newer replies arrive.
+- The **Behavior** view uses recorded turns. It shows the eight-family intensity heatmap, mood history, playback outcomes, recall feedback, repeated cue and memory references, validation decisions, timing, and tokens. Recent results are capped at 500 turns per date range.
+- The live model appraises first. Relevance uses word overlap with a bounded reaction bonus for memories with matching source turns. The system merges exact normalized duplicate facts and their source references on admission. Semantic deduplication and consolidation tuning are deferred.
+- In two isolated Terra turns, appraisal took 1.94–2.56 seconds and used 281–368 tokens. First dialogue arrived in 2.57–3.83 seconds. A simulated stage confirmed two Amused cues as played. A manual stop marked the next turn’s Nervous cue interrupted and its queued cue skipped. A pinned appraisal rating remained on the earlier turn after binning the exchange.
+- Quick rating URLs are `/api/behavior/quick-feedback?rating=worked` and `/api/behavior/quick-feedback?rating=needs_work`. They use the pinned turn or the latest committed turn at press time. The cockpit confirms the turn number. Voice remains off and the stage overlay is out of this pass.
+
+### Memory library and two-reaction recall
+
+- The appraisal now asks for two distinct reaction families and two concrete search phrases. The primary still shapes mood and available expressions. The secondary reserves up to three of the ten recall slots. Relevance, source variety, and recent reuse affect which records fill the slots.
+- Recall searches approved facts and operator-kept episodes with local MiniLM embeddings and SQLite. Dream content stays out of retrieval. Memories keep their source turns and activity lineage. Keyword recall remains available while the local index loads or if the extension is unavailable.
+- Open a reply’s turn details to keep an episode. Memory & Identity lists facts and episodes by day, reaction, keyword, activity, or type. Chat → Memory tools houses Sleep and the context meter.
+- The new store starts empty. Legacy facts and proposals are left out of the active library. Learned identity starts blank and the old pinned charter was cleared at the operator’s request.

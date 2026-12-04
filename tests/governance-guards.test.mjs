@@ -157,11 +157,19 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   memory.saveLlmConfig({ baseUrl: 'http://127.0.0.1:8888/v1', model: 'fixture-gemma', apiKey: 'fixture-local-key' });
   const cloud = 'https://api.openai.com/v1/chat/completions';
   const local = 'http://127.0.0.1:8888/v1/chat/completions';
-  const modelReply = { response: 'A tomato is just a salad with a PR team.', pose: 'happy' };
+  const modelReply = { response: 'A tomato is just a salad with a PR team.', pose: 'happy',
+    cues: [{ id: 'subtle_smirk', intensity: 0.5 }, { id: 'unregistered' }] };
   const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
   const requests = [];
+  const appraisals = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
+    if (body.messages[0].content.startsWith('Appraise how Steve')) {
+      appraisals.push(body);
+      const content = JSON.stringify({ reaction: 'amused', secondary_reaction: 'curious', intensity: 4,
+        situation: 'Mock absurdity', keywords: ['tomato dinner', 'salad marketing'] });
+      return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { total_tokens: 280 } });
+    }
     requests.push({ url, body, authorization: options.headers.Authorization });
     if (url === local) {
       const consolidation = JSON.stringify({ dream_summary: 'A mock tomato debate.', memory_proposals: [] });
@@ -180,7 +188,9 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   });
 
   const progress = [];
-  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event) });
+  const played = [];
+  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event),
+    playPerformance: (cues, trace) => played.push({ cues, trace }) });
   assert.equal(turn.ok, true);
   assert.equal(turn.receipt.provider, 'OpenAI');
   assert.equal(turn.receipt.model, 'gpt-5.6-terra');
@@ -195,11 +205,42 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.equal(requests[0].body.enable_thinking, undefined);
   assert.equal(requests[0].body.temperature, undefined);
   assert.equal(requests[0].body.max_completion_tokens, 2400);
+  assert.match(requests[0].body.messages[0].content, /Immediate reaction: amused, 4\/5/);
+  assert.equal(appraisals[0].reasoning_effort, 'none');
+  assert.equal(played[0].trace.id, turn.traceId);
+  assert.deepEqual(played[0].cues.map(cue => cue.id), ['subtle_smirk']);
+  const events = memory.getDb().prepare('SELECT kind, data_json FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
+  assert.deepEqual(events.map(event => event.kind), ['stimulus', 'appraisal', 'recall', 'composition', 'gate', 'commit']);
+  assert.equal(JSON.parse(events[4].data_json).rejectedCues.length, 1);
+  assert.equal(JSON.parse(events[1].data_json).secondaryReaction, 'curious');
+  assert.deepEqual(JSON.parse(events[2].data_json).keywords, ['tomato dinner', 'salad marketing']);
 
   const quick = await runGovernedTurn({ message: 'One more.', thinking: false });
   assert.equal(quick.ok, true);
   assert.equal(requests[1].body.reasoning_effort, 'none');
   assert.equal(requests[1].body.stream, false);
+
+  const tagged = memory.admitFact({ key: 'tomato', fact: 'Tomato makes Steve laugh.', sourceTurnIds: [turn.assistantTurn.id] });
+  const contextual = memory.admitFact({ key: 'salad', fact: 'Tomato salad makes dinner.', sourceScope: 'operator' });
+  const duplicate = memory.admitFact({ key: 'second_tomato', fact: ' TOMATO   makes Steve laugh. ', sourceTurnIds: [quick.assistantTurn.id] });
+  assert.equal(duplicate.id, tagged.id);
+  assert.deepEqual(duplicate.source_turn_ids, [turn.assistantTurn.id, quick.assistantTurn.id]);
+  const { searchMemories } = await import(pathToFileURL(path.join(root, 'server/memory-recall.mjs')).href);
+  assert.deepEqual(searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' }).details, []);
+  const ranked = searchMemories('Tomato salad dinner', { reaction: 'amused', secondaryReaction: 'curious' });
+  assert.deepEqual(ranked.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'secondary'], [contextual.id, 'context']]);
+  const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
+  for (let i = 0; i < 12; i++) {
+    memory.admitFact({ key: `tomato_${i}`, fact: `Tomato debate alternative ${i}.`, sourceTurnIds: [turn.assistantTurn.id] });
+  }
+  const full = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'curious' });
+  assert.equal(full.details.filter(entry => entry.bucket === 'primary').length, 7);
+  assert.equal(full.details.filter(entry => entry.bucket === 'secondary').length, 3);
+  assert.equal(new Set(full.details.map(entry => entry.id)).size, 10);
+  assert.ok(full.details.every(entry => entry.id !== excluded.id));
+  const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
+  assert.equal(sparse.details.length, 7);
+  assert.ok(sparse.details.every(entry => entry.bucket === 'primary'));
 
   const sleep = await runSleepCycle();
   assert.equal(sleep.ok, true);
@@ -208,6 +249,29 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.equal(requests[2].body.model, 'fixture-gemma');
   assert.match(requests[2].body.messages[1].content, /Defend tomatoes\./);
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'data/llm_config.json'), 'utf8'), /fixture-cloud-key/);
+  const remembered = await runGovernedTurn({ message: 'Take up the tomato debate again.' });
+  const recallPrompt = requests.at(-1).body.messages[0].content;
+  assert.match(recallPrompt, /Recalled memories/);
+  assert.doesNotMatch(recallPrompt, /Buy new ski boots|Recent dreams|A mock tomato debate|stuck inside|catgirl/);
+  assert.ok(remembered.receipt.recalledFactIds.length);
+
+  assert.equal(memory.getContextPressure().thresholdTokens, 10_000);
+  const earlyLine = 'The callback is a rubber duck in charge of the elevator.';
+  for (let i = 0; i < 16; i++) {
+    memory.appendStmTurn({ role: 'user', content: i === 0 ? earlyLine : `Elevator report ${i}. ${'Floors. '.repeat(34)}` });
+    memory.appendStmTurn({ role: 'assistant', content: `Report received ${i}.` });
+  }
+  const followup = 'Do you remember who runs the elevator?';
+  await runGovernedTurn({ message: followup });
+  assert.ok(requests.at(-1).body.messages.length > 25);
+  assert.ok(requests.at(-1).body.messages.some(message => message.content === earlyLine));
+  assert.equal(requests.at(-1).body.messages.at(-1).content, followup);
+
+  memory.saveLlmConfig({ sleepThresholdTokens: 400 });
+  const oversized = 'Elevator diary. '.repeat(110);
+  await runGovernedTurn({ message: oversized });
+  assert.equal(requests.at(-1).body.messages.length, 2);
+  assert.equal(requests.at(-1).body.messages.at(-1).content, oversized.trim());
 });
 
 test('shared history keeps full legacy conversations together', async (t) => {

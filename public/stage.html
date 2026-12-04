@@ -94,6 +94,32 @@
       #stage-voice-button.voice-enabled { opacity: 0; }
       #stage-voice-button.voice-enabled:hover, #stage-voice-button:focus-visible { opacity: 1; }
 
+      #stage-mood-toggle {
+        position: fixed; top: 84px; right: 14px; padding: 6px 12px;
+        border: 1px solid #8f759f; border-radius: 999px; background: #181022;
+        color: inherit; font: inherit; font-size: 12px; cursor: pointer;
+        transition: opacity 160ms ease;
+      }
+      @media (hover: hover) {
+        #stage-mood-toggle:not(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 0; }
+      }
+      #stage-mood-demo {
+        position: fixed; inset: 14px auto auto 14px; margin: 0;
+        width: min(300px, calc(100% - 28px)); padding: 14px;
+        border: 1px solid #8f759f; border-radius: 12px; background: #21162ded;
+        color: inherit; box-shadow: 0 8px 28px #0006; font-size: 13px;
+      }
+      #stage-mood-demo h2 { font-size: 16px; margin: 0; }
+      #stage-mood-demo p { margin: 7px 0; color: #dbcce5; }
+      #stage-mood-demo label { display: grid; grid-template-columns: 61px minmax(0, 1fr) 40px; gap: 8px; align-items: center; margin: 9px 0; }
+      #stage-mood-demo input { width: 100%; margin: 0; accent-color: #ff9dd8; }
+      #stage-mood-demo output { text-align: right; font-variant-numeric: tabular-nums; }
+      #stage-mood-demo .demo-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+      #stage-mood-demo button {
+        padding: 5px 8px; color: inherit; background: #392344; border: 1px solid #8f759f;
+        border-radius: 7px; font: inherit; cursor: pointer;
+      }
+
       .dot {
         width: 8px;
         height: 8px;
@@ -206,6 +232,19 @@
     <div id="chat-overlay"></div>
     <div id="caption-bar"></div>
     <button id="stage-voice-button" type="button" aria-pressed="false" disabled hidden>Enable Steve audio</button>
+    <button id="stage-mood-toggle" type="button" aria-expanded="false" aria-controls="stage-mood-demo" aria-keyshortcuts="M" title="Mood demo (M)" disabled>Mood demo</button>
+    <dialog id="stage-mood-demo" aria-labelledby="stage-mood-title">
+      <h2 id="stage-mood-title">Mood demo</h2>
+      <p>Neutral idle preview on this stage tab.</p>
+      <label>Valence <input id="demo-valence" aria-label="Valence" type="range" min="-1" max="1" step="0.01" /><output id="demo-valence-value" aria-hidden="true"></output></label>
+      <label>Arousal <input id="demo-arousal" aria-label="Arousal" type="range" min="0" max="1" step="0.01" /><output id="demo-arousal-value" aria-hidden="true"></output></label>
+      <label>Irritation <input id="demo-irritation" aria-label="Irritation" type="range" min="0" max="1" step="0.01" /><output id="demo-irritation-value" aria-hidden="true"></output></label>
+      <p id="stage-mood-help">Select a slider to see what it controls.</p>
+      <div class="demo-actions">
+        <button id="stage-mood-baseline" type="button">Reset baseline</button>
+        <button id="stage-mood-live" type="button">Return to live</button>
+      </div>
+    </dialog>
     <audio id="stage-voice-audio" preload="none" hidden></audio>
 
     <script type="module" src="/js/stage.js"></script>

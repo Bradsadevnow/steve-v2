@@ -10,6 +10,7 @@ import {
   clearActiveExchange,
   getActiveStmTurns,
   getContextPressure,
+  getIdentityAnchors,
   getIdentityContext,
   getLatestIdentityRevision,
   getPublicLlmConfig,
@@ -33,9 +34,18 @@ import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs'
 import { createStageSpeech } from './speech.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
+import { getBehaviorDetail, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
+import { keepEpisode, listMemoryLibrary, refreshMemoryIndex } from './memory-recall.mjs';
 
 initMemoryStore();
 initAffect();
+recoverBehaviorTurns();
+
+function updateMemoryIndex() {
+  refreshMemoryIndex().catch(error => console.warn('Memory indexing:', error.message));
+}
+
+updateMemoryIndex();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -113,8 +123,19 @@ const stagePerformance = createStagePerformance({
     const message = JSON.stringify(payload);
     for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(message);
   },
+  onPlayback(trace, outcome) {
+    recordBehaviorEvent(trace, 'performance', outcome);
+    broadcastBehavior(trace.id);
+  },
 });
 let chatsInProgress = 0;
+let manualStageRevision = 0;
+let feedbackTarget = null;
+
+function broadcastBehavior(id, quickRating = null) {
+  const event = JSON.stringify({ type: 'behavior_update', id, feedbackTarget, quickRating });
+  for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(event);
+}
 
 function recordHistory(entry) {
   state.history.unshift({
@@ -166,6 +187,8 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
   const poseDef = POSES[poseId];
   const previousPose = state.activePose;
   const interrupted = impulseTimer !== null;
+
+  if (source !== 'ai' && source !== 'lifecycle-return') manualStageRevision++;
 
   if (source !== 'lifecycle-return') stagePerformance.stop(source === 'ai' ? 'Replaced by a chat pose' : 'Manual pose override');
 
@@ -285,6 +308,7 @@ function sendJson(res, statusCode, data) {
 function getBrainSnapshot() {
   const openAi = getOpenAiConfig();
   const activity = getCurrentActivity();
+  const pressure = getContextPressure('main');
   return {
     activity,
     ...(activity.activity_id === 'conversation_starters' ? { starterDraws: listStarterDraws(activity) } : {}),
@@ -295,12 +319,13 @@ function getBrainSnapshot() {
       mood: getAffectMoodLabel(),
       baseline: AFFECT_BASELINE,
     },
-    pressure: getContextPressure('main'),
-    stmTurns: getActiveStmTurns('main', 24),
+    pressure,
+    stmTurns: getActiveStmTurns('main', -1, { tokenBudget: pressure.thresholdTokens, minTurns: 24 }),
     proposals: listProposals('pending', 25),
     facts: listActiveFacts(40),
     dreams: getRecentDreams(8),
     identityContext: getIdentityContext(),
+    identityAnchors: getIdentityAnchors().immutable_charter,
     identityRevision: getLatestIdentityRevision(),
     receipts: getRecentReceipts(15),
     sleepRunning: isSleepRunning(),
@@ -328,9 +353,13 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   return raw ? JSON.parse(raw) : {};
 }
 
+function isLocalRequest(req) {
+  return ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress)
+    && !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+}
+
 function isLocalDeckRequest(req) {
-  const loopback = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
-  return loopback && !req.headers.origin && !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+  return isLocalRequest(req) && !req.headers.origin;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -371,14 +400,77 @@ const server = http.createServer(async (req, res) => {
         stop: reqUrl.searchParams.get('stop') === '1',
       };
       if (command.stop === true) {
+        manualStageRevision++;
         stagePerformance.stop();
         return sendJson(res, 200, { ok: true });
       }
       const id = stagePerformance.play(command.cues ?? [{ id: command.cue, intensity: command.intensity }]);
+      manualStageRevision++;
       return sendJson(res, 200, { ok: true, id });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
+  }
+  if (pathname.startsWith('/api/behavior')) {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Behavioral records are available locally.' });
+    }
+    try {
+      if (req.method === 'GET' && pathname === '/api/behavior') {
+        return sendJson(res, 200, { ok: true, ...listBehaviorTurns({ from: reqUrl.searchParams.get('from'), to: reqUrl.searchParams.get('to') }), feedbackTarget });
+      }
+      if (req.method === 'POST' && pathname === '/api/behavior/pin') {
+        const { id } = await readJsonBody(req);
+        const detail = id === null ? null : getBehaviorDetail(id);
+        if (id !== null && !detail) return sendJson(res, 404, { ok: false, error: 'Turn not found.' });
+        feedbackTarget = detail ? { id: detail.turn.id, number: detail.turn.number } : null;
+        broadcastBehavior(id);
+        return sendJson(res, 200, { ok: true, feedbackTarget });
+      }
+      if (req.method === 'GET' && pathname === '/api/behavior/quick-feedback') {
+        if (!isLocalDeckRequest(req)) return sendJson(res, 403, { ok: false, error: 'Stream Deck ratings are local only.' });
+        const target = feedbackTarget || latestCommittedBehaviorTurn();
+        const rating = reqUrl.searchParams.get('rating');
+        if (rating !== 'worked' && rating !== 'needs_work') throw new Error('Choose Fit or Miss.');
+        if (!target) throw new Error('There are no committed turns to rate.');
+        const saved = saveBehaviorFeedback(target.id, { ratings: { appraisal: rating } }, 'stream_deck');
+        broadcastBehavior(target.id, { number: saved.number, rating });
+        return sendJson(res, 200, { ok: true, ...saved });
+      }
+      const behaviorId = /^\/api\/behavior\/([a-f0-9-]{36})(\/feedback)?$/.exec(pathname);
+      if (behaviorId && req.method === 'GET' && !behaviorId[2]) {
+        const detail = getBehaviorDetail(behaviorId[1]);
+        return sendJson(res, detail ? 200 : 404, detail ? { ok: true, ...detail, feedbackTarget } : { ok: false, error: 'Turn not found.' });
+      }
+      if (behaviorId && req.method === 'POST' && behaviorId[2]) {
+        const saved = saveBehaviorFeedback(behaviorId[1], await readJsonBody(req));
+        broadcastBehavior(behaviorId[1]);
+        return sendJson(res, 200, { ok: true, ...saved });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Behavior route not found.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
+  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes') {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
+    }
+    if (req.method === 'GET' && pathname === '/api/memory/library') {
+      return sendJson(res, 200, { ok: true, memories: listMemoryLibrary() });
+    }
+    if (req.method === 'POST' && pathname === '/api/memory/episodes') {
+      try {
+        const { turnId, title, summary } = await readJsonBody(req);
+        const memory = keepEpisode(turnId, title, summary);
+        updateMemoryIndex();
+        broadcastBrain();
+        return sendJson(res, 200, { ok: true, memory });
+      } catch (error) {
+        return sendJson(res, 400, { ok: false, error: error.message });
+      }
+    }
+    return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
   }
   if (req.method === 'GET' && pathname === '/api/state') {
     return sendJson(res, 200, {
@@ -449,6 +541,7 @@ const server = http.createServer(async (req, res) => {
     res.on('close', disconnected);
     try {
       const body = await readJsonBody(req);
+      if (chatsInProgress) return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish his current reply.' });
       streaming = body.stream === true;
       if (streaming) {
         res.writeHead(200, {
@@ -460,14 +553,36 @@ const server = http.createServer(async (req, res) => {
       }
       chatsInProgress++;
       turnStarted = true;
+      const stageRevision = manualStageRevision;
       const result = await runGovernedTurn({
         message: body.message,
         openingContextId: body.opening_context_id,
+        retryId: body.retry_id,
         speaker: body.speaker || 'Brad',
         thinking: body.thinking,
         signal: controller.signal,
         onProgress: streaming ? (event) => sendEvent(event.type, event) : undefined,
-        applyPoseFn: applyPose,
+        applyPoseFn: (pose, options, trace) => {
+          const overridden = stageRevision !== manualStageRevision;
+          if (!overridden) applyPose(pose, options);
+          else {
+            state.lastResponse = options.response;
+            broadcast({ type: 'state_update', reason: 'stage_settings', state });
+          }
+          recordBehaviorEvent(trace, 'stage_pose', { status: overridden ? 'overridden' : 'applied', pose, activePose: state.activePose });
+        },
+        playPerformance: (cues, trace) => {
+          if (cues.length) {
+            try {
+              if (stageRevision !== manualStageRevision) throw new Error('Manual stage control took priority.');
+              stagePerformance.play(cues, trace);
+            } catch (error) {
+              recordBehaviorEvent(trace, 'performance', { status: 'skipped', reason: error.message,
+                cues: cues.map(cue => ({ ...cue, label: cue.id, status: 'skipped' })) });
+            }
+          }
+          broadcastBehavior(trace.id);
+        },
         onBrainUpdate: broadcastBrain,
       });
       if (result.ok && result.response) stageSpeech.say(result.response);
@@ -519,6 +634,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (req.method === 'POST' && pathname === '/api/sleep') {
+    if (chatsInProgress) return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish replying before running Sleep.' });
     const result = await runSleepCycle({ trigger: 'manual' });
     broadcastBrain();
     return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
@@ -547,6 +663,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req);
       const result = reviewProposal(body.id, body.decision);
+      if (result.admittedFact) updateMemoryIndex();
       broadcastBrain();
       return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
     } catch {
@@ -564,6 +681,7 @@ const server = http.createServer(async (req, res) => {
         confidence: 1.0,
       });
       if (!fact) return sendJson(res, 400, { ok: false, error: 'Both key and fact are required.' });
+      updateMemoryIndex();
       broadcastBrain();
       return sendJson(res, 200, { ok: true, fact, brain: getBrainSnapshot() });
     } catch {
@@ -650,6 +768,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'performance_play' && ws.role === 'controls') {
       try {
         stagePerformance.play(msg.cues);
+        manualStageRevision++;
       } catch (error) {
         ws.send(JSON.stringify({ type: 'performance_error', error: error.message }));
       }
@@ -657,6 +776,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'performance_stop' && ws.role === 'controls') {
+      manualStageRevision++;
       stagePerformance.stop();
       return;
     }

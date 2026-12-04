@@ -55,6 +55,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const speechRequests = [];
   let abortedModel = false;
   let releaseReply;
+  let abortRequests = 0;
   let sleepProposalSources = {};
   const model = http.createServer(async (req, res) => {
     let input = '';
@@ -84,7 +85,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     const emit = data => res.write(`data: ${JSON.stringify(data)}\n\n`);
     if (body.enable_thinking) emit({ choices: [{ delta: { reasoning_content: 'Explore a stream idea.' } }] });
     emit({ choices: [{ delta: { content: response.slice(0, 24) } }] });
-    if (text.includes('abort-case')) {
+    if (text.includes('abort-case') && abortRequests++ === 0) {
       res.on('close', () => { abortedModel = true; });
       return;
     }
@@ -139,7 +140,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.ok(stream.filter(e => e.event === 'dialogue').every(e => !e.data.text.includes('"pose"')));
   const collab = await chat({ thinking: true });
   assert.equal(requests.at(-1).enable_thinking, true);
-  assert.equal(collab[0].event, 'thinking');
+  assert.equal(collab[0].event, 'turn_started');
+  assert.equal(collab[1].event, 'thinking');
   assert.equal(collab.at(-1).data.receipt.promptVersion, openChatPromptVersion);
   assert.equal(collab.at(-1).data.receipt.reasoningText, 'Explore a stream idea.');
   assert.ok(collab.at(-1).data.brain.stmTurns.every(x => !x.content.includes('Explore a stream idea.')));
@@ -277,7 +279,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   await post('/api/pose', { pose: 'neutral' });
   const controller = new AbortController();
   const pending = await post('/api/chat', { message: 'abort-case', mode: 'stream', stream: true }, controller.signal);
+  let retryId;
   for await (const event of readSseEvents(pending.body)) {
+    if (event.event === 'turn_started') retryId = JSON.parse(event.data).id;
     if (event.event === 'dialogue') { controller.abort(); break; }
   }
   for (let i = 0; i < 40 && !abortedModel; i++) await delay(25);
@@ -285,7 +289,18 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const state = (await (await fetch(base + '/api/state')).json()).state;
   assert.equal(state.activePose, 'neutral');
   const brain = (await (await fetch(base + '/api/brain')).json()).brain;
-  assert.equal(brain.stmTurns.at(-1).role, 'user', 'no partial assistant turn may be committed');
+  assert.ok(!brain.stmTurns.some(turn => turn.content === 'abort-case'), 'cancelled input must not carry into the next turn');
+  const behaviorDetail = async id => (await fetch(base + '/api/behavior/' + id)).json();
+  const cancelled = await behaviorDetail(retryId);
+  assert.equal(cancelled.turn.status, 'cancelled');
+  assert.deepEqual(cancelled.dialogue, []);
+  const retry = await chat({ retry_id: retryId });
+  assert.equal(retry[0].data.id, retryId);
+  assert.equal(retry.at(-1).data.ok, true);
+  const retried = await behaviorDetail(retryId);
+  assert.equal(retried.turn.status, 'committed');
+  assert.equal(new Set(retried.events.map(event => event.attempt_id)).size, 2);
+  assert.equal(retried.events.filter(event => event.kind === 'commit').length, 1);
   const empty = await chat({ message: '   ', mode: 'stream' });
   assert.equal(empty.at(-1).data.ok, false);
 
@@ -306,6 +321,19 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(exchanges[0].turns.at(-1).generation.promptVersion, archiveMe.receipt.promptVersion);
 
   const binMe = await (await post('/api/chat', { message: 'This should never reach training.' })).json();
+  const delayed = await (await post(`/api/behavior/${archiveMe.traceId}/feedback`, { note: 'This note belongs to the earlier turn.', ratings: { expression: 'worked' } })).json();
+  assert.equal(delayed.feedback.turn_id, archiveMe.traceId);
+  await post('/api/behavior/pin', { id: binMe.traceId });
+  const deckRating = await (await fetch(base + '/api/behavior/quick-feedback?rating=needs_work')).json();
+  assert.equal(deckRating.feedback.turn_id, binMe.traceId);
+  assert.equal(deckRating.feedback.source, 'stream_deck');
+  const episode = await (await post('/api/memory/episodes', { turnId: binMe.traceId, title: 'Fixture episode', summary: 'Tried a fictional setup.' })).json();
+  assert.equal(episode.ok, true);
+  const { memories } = await (await fetch(base + '/api/memory/library')).json();
+  const source = memories.find(memory => memory.id === episode.memory.id);
+  assert.equal(source.kind, 'episode');
+  assert.equal(source.sources[0].id, binMe.traceId);
+  assert.equal(source.activity_refs[0].activity_id, 'premise_deck');
   assert.ok(!requests.at(-1).messages.some(message => message.content === 'Keep this for training.'));
   const staleClear = await post('/api/chat/clear', { disposition: 'binned', expected_turn_id: archiveMe.assistantTurn.id });
   assert.equal(staleClear.status, 409);
@@ -313,6 +341,14 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(binned.ok, true);
   assert.equal(binned.archiveId, null);
   assert.equal(binned.brain.stmTurns.length, 0);
+  const binnedBehavior = await behaviorDetail(binMe.traceId);
+  assert.deepEqual(binnedBehavior.dialogue, []);
+  assert.equal(binnedBehavior.feedback[0].ratings.appraisal, 'needs_work');
+  const afterBinning = await (await fetch(base + '/api/memory/library')).json();
+  assert.equal(afterBinning.memories.find(memory => memory.id === episode.memory.id).recallEligible, false);
+  const ledger = await (await fetch(base + '/api/behavior')).json();
+  assert.equal(ledger.families.length, 8);
+  assert.equal(ledger.turns.find(turn => turn.id === binMe.traceId).ratings.appraisal, 'needs_work');
   const { exchanges: afterBin } = await (await fetch(base + '/api/training-exchanges')).json();
   assert.deepEqual(afterBin, exchanges);
   await post('/api/chat', { message: 'Now we start fresh.' });
@@ -414,7 +450,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(steveAsks.userTurn.role, 'system');
   assert.deepEqual(steveAsks.stagedProposals, []);
   assert.ok(requests.at(-1).messages[0].content.includes(firstCardData.question));
-  assert.match(requests.at(-1).messages.at(-1).content, /Ask the question printed on the current card/);
+  assert.match(requests.at(-1).messages.at(-1).content, /one quick beat tied to the subject/);
+  assert.match(requests.at(-1).messages.at(-1).content, /one clear question in your own everyday words/);
   const hostAnswers = (await chat({ message: 'I save the old ticket stubs from each planetarium visit.' })).at(-1).data;
   assert.equal(hostAnswers.userTurn.role, 'user');
   assert.equal(hostAnswers.receipt.activity_context_id, firstQuestion.activity.activity_context_id);

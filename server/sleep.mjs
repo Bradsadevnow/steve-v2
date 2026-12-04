@@ -25,7 +25,7 @@ export function isSleepRunning() {
  * Out-of-band Sleep / Dream Consolidation Cycle:
  * 1. Collect unconsolidated STM turns
  * 2. Extract candidate facts into MemoryProposalQueue (never writing LTM directly)
- * 3. Evolve identity_context.md while keeping immutable anchors intact
+ * 3. Evolve learned identity notes while keeping immutable anchors intact
  * 4. Write a compressed DreamArtifact (dreams/*.md + SQLite index)
  * 5. Mark STM turns consolidated and reset affect trajectory
  */
@@ -88,8 +88,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
             '',
             '- Only propose facts directly grounded in what the user said or confirmed; never promote Steve’s own jokes or guesses as facts.',
             '- Cite the exact user turn IDs supporting each proposal. Activity premises, assigned positions, and invented examples are temporary context, not real beliefs or facts. Preserve that distinction in dreams and identity notes too.',
-            '- Keep Steve’s core identity intact in `identity_update`:',
-            ...anchors.immutable_charter.map((line) => `  - ${line}`),
+            '- In identity_update, record stable patterns supported by the exchange. A single fictional bit does not establish a lasting trait. Leave the notes alone when the conversation adds no evidence.',
+            ...anchors.immutable_charter.map((line) => `- Preserve this pinned identity note: ${line}`),
           ].join('\n'),
         },
         {

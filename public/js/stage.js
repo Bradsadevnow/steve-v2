@@ -1,5 +1,6 @@
 import { SteveStageRuntime } from '/js/vrm-runtime.js';
 import { StageVoice } from '/js/stage-voice.js';
+import { StageMoodDemo } from '/js/stage-mood-demo.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -51,6 +52,15 @@ function applyBackground(bg) {
 
 let latestStmTurns = [];
 let showChatOverlay = false;
+let liveStageState = null;
+const moodDemo = new StageMoodDemo(document, {
+  applyMood: mood => runtime.setAffect(mood),
+  enterPreview: () => {
+    runtime.applyStageSettings({ idleMotion: true });
+    runtime.setPose('neutral', true);
+  },
+  exitPreview: () => applyState(liveStageState, 'demo_return'),
+});
 
 function renderChatOverlay() {
   const dialogueTurns = latestStmTurns.filter(t => t.role !== 'system');
@@ -77,14 +87,15 @@ function renderChatOverlay() {
 
 function applyState(state, reason = 'init') {
   if (!state) return;
+  liveStageState = state;
   if (state.stage) {
     applyBackground(state.stage.background);
-    runtime.applyStageSettings(state.stage);
+    runtime.applyStageSettings(moodDemo.active ? { ...state.stage, idleMotion: true } : state.stage);
     showChatOverlay = Boolean(state.stage.showChatOverlay);
     renderChatOverlay();
   }
-  if (state.activePose && reason !== 'stage_settings') {
-    runtime.setPose(state.activePose, reason === 'init', { hasResponse: Boolean(state.lastResponse) });
+  if (state.activePose && reason !== 'stage_settings' && !moodDemo.active) {
+    runtime.setPose(state.activePose, reason === 'init' || reason === 'demo_return', { hasResponse: Boolean(state.lastResponse) });
   }
 
   const showCaption = Boolean(state.stage?.showCaption && state.lastResponse);
@@ -129,7 +140,7 @@ function connectWebSocket() {
 
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
-      runtime.setAffect(msg.brain?.affect);
+      if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
       applyState(msg.state, 'init');
       if (avatarLoaded) {
@@ -139,7 +150,7 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'brain_update') {
-      runtime.setAffect(msg.brain?.affect);
+      if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
       renderChatOverlay();
       return;

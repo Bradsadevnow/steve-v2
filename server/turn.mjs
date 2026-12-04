@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
 import { getModelFacingCatalog, isValidPoseId } from './poses.mjs';
 import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
@@ -8,26 +9,30 @@ import {
   appendStmTurn,
   getActiveStmTurns,
   getContextPressure,
+  getDb,
   getIdentityAnchors,
   getIdentityContext,
   getLlmConfig,
-  recallRelevantMemories,
   stageMemoryProposal,
 } from './memory.mjs';
-import { applyAffectShift, getAffectMoodLabel, getAffectState } from './affect.mjs';
+import { applyAffectShift, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getCurrentActivity } from './activities.mjs';
 import { activityRef } from './provenance.mjs';
 import { getActivityDefinition } from './activity-registry.mjs';
+import { appraiseTurn, appraisalCues, governedCues, shapeAffect } from './appraisal.mjs';
+import { beginBehaviorTurn, commitBehaviorTurn, interruptBehaviorTurn, linkBehaviorStimulus, recordBehaviorEvent } from './behavior.mjs';
+import { prepareMemoryQuery, searchMemories } from './memory-recall.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 1; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 4; // Bump when the arrangement or message formatting changes.
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels. Use "memory_nominations" only for real lasting facts.',
   '{',
   '  "response": "",',
   '  "pose": "<pose_id>",',
   '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
+  '  "cues": [],',
   '  "memory_nominations": []',
   '}',
 ].join('\n');
@@ -63,18 +68,14 @@ function describeHostByRole(text) {
   return text.replace(/\bBrad(?:ley)?\b/gi, 'your conversation partner');
 }
 
-function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts }) {
+function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts, appraisal, availableCues }) {
   const identityParagraph = describeHostByRole(anchors.immutable_charter.join(' '));
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
-  const factLines =
-    recalled.facts.length > 0
-      ? recalled.facts.map((f) => `- [sources: ${activitySources(f)}] ${describeHostByRole(f.fact)}`).join('\n')
-      : '- None yet.';
-  const dreamLines =
-    recalled.dreams.length > 0
-      ? recalled.dreams.map((d) => `- [${d.created_at.slice(0, 10)}; sources: ${activitySources(d)}] ${describeHostByRole(d.summary)}`).join('\n')
-      : null;
+  const memoryLines = recalled.memories.length
+    ? recalled.memories.map(memory =>
+      `- [${memory.kind === 'episode' ? 'past episode' : 'confirmed fact'}; sources: ${activitySources(memory)}] ${describeHostByRole(memory.fact)}`).join('\n')
+    : '- None relevant.';
 
   const trimmedNotes = describeHostByRole(identityContext.trim());
   const hasRealNotes = trimmedNotes && !trimmedNotes.endsWith('- No sleep-cycle notes yet.');
@@ -88,13 +89,13 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
   ].join('\n');
 
   const sections = [
-    identityParagraph,
+    ...(identityParagraph ? [identityParagraph] : []),
     ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
-    `Remembered facts:\n${factLines}`,
-    ...(dreamLines ? [`Recent dreams:\n${dreamLines}`] : []),
+    `Recalled memories (background only. An episode may come from a fictional activity):\n${memoryLines}`,
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
     `Poses:\n${catalogLines}`,
+    ...(availableCues.length ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5. Keep the dialogue separate from the physical performance. Optionally select up to three cues from this family. Use {"id":"cue_id","intensity":0.6,"startMs":0} for each cue. Intensity and startMs may be omitted for defaults. Keep a cue restrained when it fits the beat.\n${availableCues.map(cue => `- ${cue.id} (${cue.intensity.min}–${cue.intensity.max}): ${cue.description}`).join('\n')}`] : []),
     activityInstructions,
     CONVERSATION_CONTRACT,
     RESPONSE_CONTRACT,
@@ -118,14 +119,17 @@ export async function runGovernedTurn({
   speaker = 'Brad',
   sessionId = 'main',
   applyPoseFn,
+  playPerformance,
   onBrainUpdate,
   onProgress,
   thinking,
   signal,
+  retryId,
 }) {
+  const isRetry = retryId !== undefined;
   const isOpening = openingContextId !== undefined;
   const operatorText = String(message || '').trim();
-  if (!isOpening && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
+  if (!isRetry && !isOpening && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
   signal?.throwIfAborted();
   const activity = getCurrentActivity(sessionId);
   if (isOpening && openingContextId !== activity.activity_context_id) {
@@ -134,7 +138,20 @@ export async function runGovernedTurn({
   const openingPrompt = isOpening ? getActivityDefinition(activity.activity_id).openingPrompt?.(activity.context) : null;
   if (isOpening && !openingPrompt) return { ok: false, error: 'Draw a card before asking Steve to open.' };
 
-  const userText = openingPrompt || operatorText;
+  const trace = beginBehaviorTurn({ activity, sessionId, retryId, trigger: isOpening ? 'activity_opening' : 'message' });
+  const started = performance.now();
+  try {
+    onProgress?.({ type: 'turn_started', id: trace.id, number: trace.number });
+    return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
+      applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, signal });
+  } catch (error) {
+    interruptBehaviorTurn(trace, Boolean(signal?.aborted), signal?.aborted ? 'Reply was interrupted.' : 'Turn failed before commit.');
+    throw error;
+  }
+}
+
+async function runAttempt({ trace, started, activity, sessionId, speaker, userText, applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, signal }) {
+  const isOpening = trace.trigger === 'activity_opening';
 
   const cfg = getLlmConfig();
   const openAi = getOpenAiConfig();
@@ -142,22 +159,46 @@ export async function runGovernedTurn({
   const enableThinking = typeof thinking === 'boolean' ? thinking : cfg.thinkingEnabled === true;
 
   // 1. Record user turn in STM
-  const userTurn = appendStmTurn({
-    sessionId,
-    role: isOpening ? 'system' : 'user',
-    activity,
-    content: userText,
-  });
+  const db = getDb();
+  let userTurn;
+  if (trace.stimulusId) {
+    userTurn = getActiveStmTurns(sessionId, -1).find(turn => turn.id === trace.stimulusId);
+  } else {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      userTurn = appendStmTurn({ sessionId, role: isOpening ? 'system' : 'user', activity, content: userText });
+      linkBehaviorStimulus(trace, userTurn.id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
 
   // 2. Deterministic context & memory assembly
   const anchors = getIdentityAnchors();
   const identityContext = getIdentityContext();
-  const recalled = recallRelevantMemories(userText, { maxFacts: 8, maxDreams: 2 });
-  const activeStm = getActiveStmTurns(sessionId, 24).filter(turn => turn.content.trim());
+  const currentTokens = userTurn.token_est ?? userTurn.tokenEst;
+  const history = getActiveStmTurns(sessionId, -1, {
+    tokenBudget: Math.max(0, cfg.sleepThresholdTokens - currentTokens),
+    excludeTurnId: userTurn.id,
+  });
+  const activeStm = [...history, userTurn].filter(turn => turn.content.trim());
   const activeMessages = buildConversationHistory(activeStm);
   const affectBefore = getAffectState();
   const moodLabel = getAffectMoodLabel();
   const catalog = getModelFacingCatalog();
+  const queryText = activity.activity_id === 'open_conversation' ? userText : `${userText} ${activity.context.summary}`;
+  const vectorPending = Promise.race([prepareMemoryQuery(queryText).catch(() => null), wait(400, null, { ref: false })]);
+  const appraisalPending = appraiseTurn({ openAi, activity, history: activeMessages.slice(0, -1), text: userText, signal });
+  const [appraisal, vector] = await Promise.all([appraisalPending, vectorPending]);
+  signal?.throwIfAborted();
+  recordBehaviorEvent(trace, 'appraisal', appraisal);
+  const recalled = searchMemories(queryText, appraisal, vector);
+  recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy,
+    primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
+    selected: recalled.details });
+  const availableCues = appraisalCues(appraisal);
 
   const { systemPrompt, promptVersion } = buildSystemPrompt({
     anchors,
@@ -167,6 +208,8 @@ export async function runGovernedTurn({
     moodLabel,
     catalog,
     activity,
+    appraisal,
+    availableCues,
     historyContexts: describeEarlierActivities(activeStm, activity.activity_context_id),
   });
 
@@ -179,6 +222,8 @@ export async function runGovernedTurn({
   let llmError = null;
   let reasoningText = '';
   let finishReason = null;
+  let firstTextMs = null;
+  const compositionStarted = performance.now();
 
   try {
     const turnMaxTokens = Math.max(cfg.maxTokens || 1536, enableThinking ? 2400 : 1536);
@@ -196,6 +241,7 @@ export async function runGovernedTurn({
           streamedContent += contentDelta;
           const text = extractDialoguePreview(streamedContent);
           if (text && text !== lastPreview) {
+            firstTextMs ??= Math.round(performance.now() - started);
             lastPreview = text;
             onProgress({ type: 'dialogue', text });
           }
@@ -213,6 +259,9 @@ export async function runGovernedTurn({
     llmError = err.message || String(err);
   }
   signal?.throwIfAborted();
+  const composition = { model: modelUsed || openAi?.chatModel || cfg.model || '', usage, promptVersion, enableThinking,
+    firstTextMs, durationMs: Math.round(performance.now() - compositionStarted), finishReason, failed: Boolean(llmError) };
+  recordBehaviorEvent(trace, 'composition', composition);
 
   // 4. Single deterministic governance gate
   let gateDecision = 'ACCEPT';
@@ -222,6 +271,7 @@ export async function runGovernedTurn({
   let finalResponse = '';
   let affectShift = { valence: 0, arousal: 0, irritation: 0 };
   let rawNominations = [];
+  let performanceProposal = { cues: [], rejected: [] };
 
   if (llmError) {
     gateDecision = 'DENY';
@@ -272,6 +322,7 @@ export async function runGovernedTurn({
           (n) => n && typeof n === 'object' && typeof n.key === 'string' && typeof n.fact === 'string'
         );
       }
+      if (rawTextChoice) performanceProposal = governedCues(p.cues, availableCues);
     } else if (extracted.malformedEnvelope) {
       gateDecision = 'FALLBACK';
       gateReason = 'Malformed JSON envelope rejected before dialogue output.';
@@ -292,44 +343,68 @@ export async function runGovernedTurn({
     }
   }
 
+  recordBehaviorEvent(trace, 'gate', { decision: gateDecision, reason: gateReason,
+    proposedPose: typeof proposedPose === 'string' ? proposedPose.slice(0, 64) : null,
+    acceptedPose: committedPose, requestedShift: affectShift, cues: performanceProposal.cues,
+    rejectedCues: performanceProposal.rejected });
+
   // Stage memory nominations into proposal queue (never direct LTM commit)
+  let assistantTurn, affectAfter, summary;
   const stagedProposals = [];
-  for (const nom of isOpening ? [] : rawNominations.slice(0, 4)) {
-    const staged = stageMemoryProposal({
-      key: nom?.key,
-      fact: nom?.fact,
-      category: nom?.category || 'general',
-      provenance: 'user_stated',
-      confidence: nom?.confidence ?? 0.75,
-      rationale: `Nominated during turn #${userTurn.id}`,
-      sourceTurnIds: [userTurn.id],
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const nom of isOpening ? [] : rawNominations.slice(0, 4)) {
+      const staged = stageMemoryProposal({
+        key: nom?.key,
+        fact: nom?.fact,
+        category: nom?.category || 'general',
+        provenance: 'user_stated',
+        confidence: nom?.confidence ?? 0.75,
+        rationale: `Nominated during turn #${userTurn.id}`,
+        sourceTurnIds: [userTurn.id],
+      });
+      if (staged) stagedProposals.push(staged);
+    }
+
+    assistantTurn = appendStmTurn({
+      sessionId,
+      role: 'assistant',
+      content: finalResponse,
+      pose: committedPose,
+      activity,
+      rawOutput: rawModelOutput,
     });
-    if (staged) stagedProposals.push(staged);
+
+    const affectAtCommit = { ...getAffectState(), mood: getAffectMoodLabel() };
+    affectAfter = gateDecision === 'DENY' ? getAffectState()
+      : applyAffectShift(shapeAffect(affectShift, appraisal), 'interaction_modulation', { sourceTurnIds: [userTurn.id, assistantTurn.id] });
+    summary = { ...composition, reaction: appraisal.reaction || null, intensity: appraisal.intensity ?? null, appraisalUsage: appraisal.usage,
+      secondaryReaction: appraisal.secondaryReaction ?? null, searchKeywords: appraisal.keywords || [],
+      gateDecision, rejectedCues: performanceProposal.rejected.length, recallCount: recalled.details.length, recallRefs: recalled.details,
+      affectBefore: affectAtCommit, affectAfter: { ...affectAfter, mood: getAffectMoodLabel() }, commitMs: Math.round(performance.now() - started) };
+    commitBehaviorTurn(trace, assistantTurn.id, summary);
+    db.exec('COMMIT');
+    trace.committedAt = performance.now();
+  } catch (error) {
+    db.exec('ROLLBACK');
+    initAffect();
+    throw error;
   }
-
-  const assistantTurn = appendStmTurn({
-    sessionId,
-    role: 'assistant',
-    content: finalResponse,
-    pose: committedPose,
-    activity,
-    rawOutput: rawModelOutput,
-  });
-
-  const affectAfter = applyAffectShift(affectShift, 'interaction_modulation', { sourceTurnIds: [userTurn.id, assistantTurn.id] });
 
   // Drive Steve's stage runtime through the single pose authority
   if (typeof applyPoseFn === 'function') {
     applyPoseFn(committedPose, {
       response: finalResponse,
       source: 'ai',
-    });
+    }, trace);
   }
+  playPerformance?.(performanceProposal.cues, trace);
 
   const pressure = getContextPressure(sessionId);
 
   const receipt = {
     kind: 'chat_turn',
+    traceId: trace.id,
     promptVersion,
     ...(isOpening ? { trigger: 'activity_opening' } : {}),
     ...activityRef(activity),
@@ -343,8 +418,8 @@ export async function runGovernedTurn({
     provider,
     model: modelUsed,
     usage,
-    recalledFactIds: recalled.facts.map((f) => f.id),
-    recalledDreamIds: recalled.dreams.map((d) => d.id),
+    recalledFactIds: recalled.details.filter(item => item.kind === 'fact').map(item => item.id),
+    recalledEpisodeIds: recalled.details.filter(item => item.kind === 'episode').map(item => item.id),
     proposedPose,
     committedPose,
     gateDecision,
@@ -382,5 +457,6 @@ export async function runGovernedTurn({
     affect: affectAfter,
     pressure,
     receipt,
+    traceId: trace.id,
   };
 }

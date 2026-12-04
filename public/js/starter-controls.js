@@ -147,7 +147,9 @@ export class StarterControls {
     get('starter-current').hidden = !this.card;
     get('starter-topic').textContent = this.data?.topic_label || 'Defend a position';
     get('starter-progress').textContent = this.data?.deck_size ? this.data.draw_number + ' of ' + this.data.deck_size + ' drawn' : '';
-    get('starter-question').textContent = this.card || '';
+    const question = get('starter-question');
+    question.textContent = this.data?.premise || '';
+    question.hidden = !this.data?.premise;
     get('activity-challenge').textContent = this.data?.challenge || '';
     get('activity-challenge').hidden = !this.data?.challenge;
 
