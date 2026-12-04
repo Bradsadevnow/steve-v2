@@ -80,7 +80,7 @@ function applyState(state, reason = 'init') {
     renderChatOverlay();
   }
   if (state.activePose && reason !== 'stage_settings') {
-    runtime.setPose(state.activePose, reason === 'init');
+    runtime.setPose(state.activePose, reason === 'init', { hasResponse: Boolean(state.lastResponse) });
   }
 
   const showCaption = Boolean(state.stage?.showCaption && state.lastResponse);

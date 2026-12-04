@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { getModelFacingCatalog, isValidPoseId } from './poses.mjs';
-import { callUnslothChat, extractJsonProposal } from './llm.mjs';
+import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import {
   appendReceipt,
@@ -137,6 +137,8 @@ export async function runGovernedTurn({
   const userText = openingPrompt || operatorText;
 
   const cfg = getLlmConfig();
+  const openAi = getOpenAiConfig();
+  const provider = openAi ? 'OpenAI' : 'Unsloth';
   const enableThinking = typeof thinking === 'boolean' ? thinking : cfg.thinkingEnabled === true;
 
   // 1. Record user turn in STM
@@ -170,7 +172,7 @@ export async function runGovernedTurn({
 
   const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
 
-  // 3. Model proposal (Unsloth Gemma)
+  // 3. Model proposal
   let rawModelOutput = '';
   let modelUsed = '';
   let usage = {};
@@ -182,7 +184,7 @@ export async function runGovernedTurn({
     const turnMaxTokens = Math.max(cfg.maxTokens || 1536, enableThinking ? 2400 : 1536);
     let streamedContent = '';
     let lastPreview = '';
-    const completion = await callUnslothChat({
+    const options = {
       messages,
       maxTokens: turnMaxTokens,
       enableThinking,
@@ -199,7 +201,8 @@ export async function runGovernedTurn({
           }
         }
       } : undefined,
-    });
+    };
+    const completion = openAi ? await callOpenAiChat(options, openAi) : await callUnslothChat(options);
     rawModelOutput = completion.content;
     reasoningText = completion.reasoning || '';
     finishReason = completion.finishReason;
@@ -223,7 +226,7 @@ export async function runGovernedTurn({
   if (llmError) {
     gateDecision = 'DENY';
     gateReason = `LLM call failed: ${llmError}`;
-    finalResponse = `(Steve couldn't reach Gemma at Unsloth: ${llmError})`;
+    finalResponse = `(Steve's ${provider} request failed: ${llmError})`;
     committedPose = 'confused';
   } else {
     const extracted = extractJsonProposal(rawModelOutput);
@@ -337,6 +340,7 @@ export async function runGovernedTurn({
     turnIds: [userTurn.id, assistantTurn.id],
     speaker: isOpening ? activity.label : speaker,
     userMessage: userText,
+    provider,
     model: modelUsed,
     usage,
     recalledFactIds: recalled.facts.map((f) => f.id),

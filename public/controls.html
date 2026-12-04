@@ -77,8 +77,7 @@
             <div class="row">
               <button id="save-exchange" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
               <button id="bin-exchange" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
-              <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled>Enable Steve audio</button>
-              <audio id="cockpit-voice-audio" preload="none" hidden></audio>
+              <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Enable Steve audio on /stage first (so StreamYard hears it)">Stage Voice: Off</button>
               <label id="thinking-options" class="thinking-switch" title="Give Steve more time before he replies">
                 <input id="toggle-thinking" type="checkbox" />
                 <span class="sticker sticker-thinking"><span>Thinking</span></span>
@@ -110,51 +109,68 @@
         </section>
       </div>
 
-      <section id="memory-panel" class="settings" aria-labelledby="memory-title" hidden>
-        <h1 id="memory-title">Memory &amp; Identity</h1>
+      <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
+        <div class="memory-hero">
+          <div class="memory-hero-copy">
+            <span class="memory-hero-kicker">✦ Steve’s Brain</span>
+            <h1 id="memory-title">Memory &amp; Identity</h1>
+            <p class="subtext">Curated long-term facts, identity dossier, and sleep/dream consolidations.</p>
+          </div>
+          <div class="memory-hero-stats">
+            <span id="proposal-count" class="memory-stat-pill">0 pending</span>
+            <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 active</span>
+            <span id="pressure-detail" class="memory-stat-pill memory-stat-pill--violet">0 / 3200 tok</span>
+          </div>
+        </div>
         <div class="settings-columns">
           <section class="stack" aria-label="Memory">
-            <div class="card">
+            <div class="card memory-card memory-card--proposals">
               <h2>
-                <span>Pending proposals</span>
-                <span id="proposal-count" class="subtext">0 pending</span>
+                <span>✦ Pending proposals</span>
+                <span class="subtext">Needs review</span>
               </h2>
-              <div id="proposals-list" class="list-box"></div>
+              <div id="proposals-list" class="list-box memory-list"></div>
             </div>
-            <div class="card">
+            <div class="card memory-card memory-card--facts">
               <h2>
-                <span>Saved facts</span>
-                <span id="facts-count" class="subtext">0 active</span>
+                <span>◈ Saved facts</span>
+                <span class="subtext">Long-term memory</span>
               </h2>
               <div class="row memory-fact-row">
                 <input id="fact-key-input" type="text" placeholder="Key (e.g. host_name)" aria-label="Fact key" />
                 <input id="fact-val-input" type="text" placeholder="Fact to remember" aria-label="Fact to remember" />
                 <button id="add-fact-btn" class="btn sm primary" type="button">Admit</button>
               </div>
-              <div id="facts-list" class="list-box"></div>
+              <div id="facts-list" class="list-box memory-list"></div>
             </div>
           </section>
           <section class="stack" aria-label="Identity and dreams">
-            <div class="card">
-              <h2><label for="identity-preview">Steve’s identity notes</label></h2>
-              <textarea id="identity-preview" class="mono" readonly></textarea>
-            </div>
-            <div class="card">
+            <div class="card memory-card memory-card--identity">
               <h2>
-                <span>Sleep cycle</span>
-                <span id="pressure-detail" class="subtext">0 / 3200 tok</span>
+                <span><label for="identity-preview">◈ Steve’s identity notes</label></span>
+                <span class="subtext">Character dossier</span>
               </h2>
-              <div class="meter-bar" style="margin-bottom: 10px;">
+              <div id="identity-dossier" class="identity-dossier list-box"></div>
+              <textarea id="identity-preview" class="mono" readonly hidden></textarea>
+            </div>
+            <div class="card memory-card memory-card--sleep">
+              <h2>
+                <span>☾ Sleep cycle</span>
+                <span id="sleep-status" class="subtext">Idle</span>
+              </h2>
+              <div class="meter-bar memory-meter" style="margin-bottom: 12px;">
                 <div id="pressure-fill" class="meter-fill"></div>
               </div>
-              <div class="row" style="justify-content: space-between;">
-                <span id="sleep-status" class="subtext">Idle</span>
+              <div class="row" style="justify-content: flex-end;">
                 <button id="sleep-btn" class="btn primary" type="button">Run Sleep / Dream Cycle</button>
               </div>
             </div>
-            <div class="card">
-              <h2>Dream journal</h2>
-              <div id="dreams-list" class="list-box"></div>
+            <div class="card memory-card memory-card--dreams">
+              <h2>
+                <span>✧ Dream journal</span>
+                <span class="subtext">Recent consolidations</span>
+              </h2>
+              <div id="dreams-list" class="list-box memory-list"></div>
             </div>
           </section>
         </div>
@@ -169,6 +185,7 @@
               <label class="field-label" for="speaker-input">Display name</label>
               <input id="speaker-input" type="text" value="Brad" placeholder="Speaker" />
             </div>
+            <p id="live-model-status" class="subtext" hidden></p>
           <div class="card">
             <h2>
               <span>Unsloth Model Endpoint</span>

@@ -24,7 +24,7 @@ import {
   supersedeFactById,
 } from './memory.mjs';
 import { getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
-import { fetchUnslothModels } from './llm.mjs';
+import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { runGovernedTurn } from './turn.mjs';
 import { getCurrentActivity, changeActivity, listActivities } from './activities.mjs';
@@ -86,8 +86,17 @@ const state = {
 };
 
 let impulseTimer = null;
+const impulseReturnStack = [];
 const clients = new Set();
-const stageSpeech = createStageSpeech();
+const stageSpeech = createStageSpeech({
+  onState(payload) {
+    for (const client of wss.clients) {
+      if (client.readyState === 1 && client.role === 'controls') {
+        client.send(JSON.stringify(payload));
+      }
+    }
+  },
+});
 let chatsInProgress = 0;
 
 function recordHistory(entry) {
@@ -149,11 +158,16 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
   state.updatedAt = new Date().toISOString();
 
   if (poseDef.lifecycle === 'sticky') {
+    impulseReturnStack.length = 0;
     state.stickyPose = poseId;
     state.revertAt = null;
   } else {
     const durationMs = poseDef.durationMs ?? 2400;
-    const returnPose = state.stickyPose || 'neutral';
+    if (source !== 'lifecycle-return' && previousPose && previousPose !== poseId) {
+      impulseReturnStack.push(previousPose);
+      if (impulseReturnStack.length > 6) impulseReturnStack.shift();
+    }
+    const returnPose = impulseReturnStack.length > 0 ? impulseReturnStack.pop() : (state.stickyPose || 'neutral');
     state.revertAt = Date.now() + durationMs;
     impulseTimer = setTimeout(() => {
       impulseTimer = null;
@@ -251,10 +265,11 @@ function sendJson(res, statusCode, data) {
 }
 
 function getBrainSnapshot() {
+  const openAi = getOpenAiConfig();
   return {
     activity: getCurrentActivity(),
     activities: listActivities(),
-    llm: getPublicLlmConfig(),
+    llm: { ...getPublicLlmConfig(), liveProvider: openAi ? 'openai' : 'unsloth' },
     affect: {
       ...getAffectState(),
       mood: getAffectMoodLabel(),
@@ -322,6 +337,13 @@ const server = http.createServer(async (req, res) => {
       state,
       clients: getClientCounts(),
     });
+  }
+  if (req.method === 'GET' && pathname === '/api/pose') {
+    const result = applyPose(reqUrl.searchParams.get('pose'), {
+      response: reqUrl.searchParams.get('response') ?? '',
+      source: reqUrl.searchParams.get('source') || 'api',
+    });
+    return sendJson(res, result.ok ? 200 : 400, result);
   }
   if (req.method === 'POST' && pathname === '/api/pose') {
     try {
@@ -557,11 +579,18 @@ wss.on('connection', (ws) => {
     if (msg.type === 'hello') {
       ws.role = ['stage', 'controls', 'agent'].includes(msg.role) ? msg.role : 'unknown';
       broadcast({ type: 'presence', state });
+      if (ws.role === 'controls') {
+        ws.send(JSON.stringify(stageSpeech.getState()));
+      }
       return;
     }
 
-    if (msg.type === 'stage_voice' && (ws.role === 'stage' || ws.role === 'controls')) {
-      stageSpeech.setEnabled(ws, msg.enabled === true);
+    if (msg.type === 'stage_voice') {
+      if (ws.role === 'stage') {
+        stageSpeech.setEnabled(ws, msg.enabled === true);
+      } else if (ws.role === 'controls') {
+        stageSpeech.setMuted(msg.enabled !== true);
+      }
       return;
     }
 

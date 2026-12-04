@@ -1,5 +1,4 @@
 import { readSseEvents } from './sse.js';
-import { StageVoice } from './stage-voice.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -56,6 +55,7 @@ const liveDialogue = document.getElementById('live-dialogue');
 
 // Stage & LLM
 const llmStatus = document.getElementById('llm-status');
+const liveModelStatus = document.getElementById('live-model-status');
 const llmBaseUrl = document.getElementById('llm-base-url');
 const llmApiKey = document.getElementById('llm-api-key');
 const llmModel = document.getElementById('llm-model');
@@ -85,6 +85,7 @@ const factKeyInput = document.getElementById('fact-key-input');
 const factValInput = document.getElementById('fact-val-input');
 const addFactBtn = document.getElementById('add-fact-btn');
 const dreamsList = document.getElementById('dreams-list');
+const identityDossier = document.getElementById('identity-dossier');
 const identityPreview = document.getElementById('identity-preview');
 
 // Affect & Receipts
@@ -346,37 +347,39 @@ function renderProposals(items = []) {
   proposalsList.innerHTML = '';
   if (!items.length) {
     const empty = document.createElement('div');
-    empty.className = 'muted';
-    empty.textContent = 'No pending memory proposals.';
+    empty.className = 'memory-empty';
+    empty.textContent = '✦ All caught up — no pending memory proposals.';
     proposalsList.appendChild(empty);
     return;
   }
 
   for (const p of items) {
     const row = document.createElement('div');
-    row.className = 'item-row';
+    row.className = 'item-row memory-item proposal-item';
 
     const top = document.createElement('div');
     top.className = 'item-top';
-    const key = document.createElement('strong');
+    const key = document.createElement('span');
+    key.className = 'memory-key-badge memory-key-badge--pink';
     key.textContent = p.proposed_key;
     const prov = document.createElement('span');
-    prov.className = 'muted';
+    prov.className = 'memory-meta-tag';
     prov.textContent = `${p.category} · ${p.provenance}`;
     top.append(key, prov);
 
     const fact = document.createElement('div');
+    fact.className = 'memory-item-body';
     fact.textContent = p.fact;
 
     const actions = document.createElement('div');
-    actions.className = 'row';
+    actions.className = 'row memory-item-actions';
     const approveBtn = document.createElement('button');
     approveBtn.className = 'btn sm primary';
     approveBtn.textContent = 'Approve';
     approveBtn.addEventListener('click', () => reviewProposal(p.id, 'approved'));
 
     const rejectBtn = document.createElement('button');
-    rejectBtn.className = 'btn sm';
+    rejectBtn.className = 'btn sm quiet';
     rejectBtn.textContent = 'Reject';
     rejectBtn.addEventListener('click', () => reviewProposal(p.id, 'rejected'));
 
@@ -384,7 +387,7 @@ function renderProposals(items = []) {
     row.append(top, fact);
     if (p.rationale) {
       const rat = document.createElement('div');
-      rat.className = 'muted';
+      rat.className = 'memory-rationale';
       rat.textContent = `Why: ${p.rationale}`;
       row.append(rat);
     }
@@ -398,34 +401,37 @@ function renderFacts(items = []) {
   factsList.innerHTML = '';
   if (!items.length) {
     const empty = document.createElement('div');
-    empty.className = 'muted';
-    empty.textContent = 'No admitted LTM facts yet.';
+    empty.className = 'memory-empty';
+    empty.textContent = '◈ No admitted long-term facts yet.';
     factsList.appendChild(empty);
     return;
   }
 
   for (const f of items) {
     const row = document.createElement('div');
-    row.className = 'item-row';
+    row.className = 'item-row memory-item fact-item';
 
     const top = document.createElement('div');
     top.className = 'item-top';
     const left = document.createElement('span');
-    const keyEl = document.createElement('strong');
-    keyEl.textContent = `#${f.id} ${f.key}`;
+    left.className = 'row';
+    const keyEl = document.createElement('span');
+    keyEl.className = 'memory-key-badge memory-key-badge--cyan';
+    keyEl.textContent = f.key;
     const meta = document.createElement('span');
-    meta.className = 'muted';
-    meta.textContent = ` · ${f.provenance}`;
+    meta.className = 'memory-meta-tag';
+    meta.textContent = `#${f.id} · ${f.provenance}`;
     left.append(keyEl, meta);
 
     const supBtn = document.createElement('button');
-    supBtn.className = 'btn sm';
+    supBtn.className = 'btn sm quiet';
     supBtn.textContent = 'Supersede';
     supBtn.addEventListener('click', () => supersedeFact(f.id));
 
     top.append(left, supBtn);
 
     const body = document.createElement('div');
+    body.className = 'memory-item-body';
     body.textContent = f.fact;
 
     row.append(top, body);
@@ -437,28 +443,74 @@ function renderDreams(items = []) {
   dreamsList.innerHTML = '';
   if (!items.length) {
     const empty = document.createElement('div');
-    empty.className = 'muted';
-    empty.textContent = 'No sleep/dream consolidations recorded yet.';
+    empty.className = 'memory-empty';
+    empty.textContent = '✧ No sleep/dream consolidations recorded yet.';
     dreamsList.appendChild(empty);
     return;
   }
 
   for (const d of items) {
     const row = document.createElement('div');
-    row.className = 'item-row';
+    row.className = 'item-row memory-item dream-item';
     const top = document.createElement('div');
     top.className = 'item-top';
-    const title = document.createElement('strong');
+    const title = document.createElement('span');
+    title.className = 'memory-key-badge memory-key-badge--violet';
     title.textContent = d.dream_file;
     const count = document.createElement('span');
-    count.className = 'muted';
+    count.className = 'memory-meta-tag';
     count.textContent = `${d.turn_count} turns`;
     top.append(title, count);
 
     const sum = document.createElement('div');
+    sum.className = 'memory-item-body';
     sum.textContent = d.summary;
     row.append(top, sum);
     dreamsList.appendChild(row);
+  }
+}
+
+function renderIdentityDossier(markdown = '') {
+  if (!identityDossier) return;
+  identityDossier.innerHTML = '';
+  const raw = String(markdown || '').trim();
+  if (!raw) {
+    const empty = document.createElement('div');
+    empty.className = 'memory-empty';
+    empty.textContent = '◈ No identity notes loaded yet.';
+    identityDossier.appendChild(empty);
+    return;
+  }
+
+  const sections = [];
+  let current = { heading: 'Core Identity', lines: [] };
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
+    if (headingMatch) {
+      if (current.lines.length) sections.push(current);
+      current = { heading: headingMatch[1], lines: [] };
+    } else {
+      current.lines.push(trimmed.replace(/^[-*]\s+/, ''));
+    }
+  }
+  if (current.lines.length) sections.push(current);
+
+  for (const sec of sections) {
+    const card = document.createElement('div');
+    card.className = 'identity-section';
+    const h = document.createElement('div');
+    h.className = 'identity-section-title';
+    h.textContent = sec.heading;
+    card.appendChild(h);
+    for (const item of sec.lines) {
+      const p = document.createElement('div');
+      p.className = 'identity-line';
+      p.textContent = item;
+      card.appendChild(p);
+    }
+    identityDossier.appendChild(card);
   }
 }
 
@@ -642,6 +694,8 @@ function renderBrain(brain) {
 
   if (brain.llm) {
     thinkingToggle.checked = brain.llm.thinkingEnabled === true;
+    liveModelStatus.hidden = brain.llm.liveProvider !== 'openai';
+    liveModelStatus.textContent = liveModelStatus.hidden ? '' : 'OpenAI handles live chat and stage voice. Unsloth handles Sleep.';
   }
 
   if (brain.llm && !llmFormInitialized) {
@@ -691,6 +745,7 @@ function renderBrain(brain) {
   renderDreams(brain.dreams || []);
   renderReceipts(brain.receipts || []);
   identityPreview.value = brain.identityContext || '';
+  renderIdentityDossier(brain.identityContext || '');
 }
 
 async function sendChat({ openingContextId } = {}) {
@@ -707,7 +762,7 @@ async function sendChat({ openingContextId } = {}) {
   thinkingDraft = '';
   dialogueDraft = '';
   flushPreview();
-  thinkingPanel.hidden = !thinking;
+  thinkingPanel.hidden = !thinking || currentBrain?.llm?.liveProvider === 'openai';
   thinkingPanel.open = false;
   thinkingSummary.textContent = 'Steve is thinking…';
   liveUserLabel.textContent = isOpening ? 'Premise Deck' : 'You';
@@ -909,15 +964,24 @@ async function testLlmConnection() {
   }
 }
 
-const cockpitVoice = new StageVoice(
-  document.getElementById('cockpit-voice-button'),
-  document.getElementById('cockpit-voice-audio'),
-  (message, kind) => {
-    if (kind === 'error') chatError.textContent = message;
-    else chatStatus.textContent = message;
-  },
-  enabled => sendWs({ type: 'stage_voice', enabled }),
-);
+const cockpitVoiceBtn = document.getElementById('cockpit-voice-button');
+let stageVoiceEnabled = false;
+let stageVoiceReady = false;
+
+function renderStageVoiceButton() {
+  cockpitVoiceBtn.disabled = !stageVoiceReady;
+  cockpitVoiceBtn.textContent = stageVoiceEnabled ? 'Stage Voice: On' : 'Stage Voice: Off';
+  cockpitVoiceBtn.classList.toggle('voice-enabled', stageVoiceEnabled);
+  cockpitVoiceBtn.setAttribute('aria-pressed', String(stageVoiceEnabled));
+  cockpitVoiceBtn.title = stageVoiceReady
+    ? 'Mute or unmute Steve’s voice on /stage'
+    : 'Enable Steve audio on /stage first (so StreamYard hears it)';
+}
+
+cockpitVoiceBtn.addEventListener('click', () => {
+  if (!stageVoiceReady) return;
+  sendWs({ type: 'stage_voice', enabled: !stageVoiceEnabled });
+});
 
 const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
 let pttRecognition = null;
@@ -994,7 +1058,6 @@ function connectWebSocket() {
     connDot.className = 'dot ok';
     connText.textContent = 'Connected';
     sendWs({ type: 'hello', role: 'controls' });
-    cockpitVoice.setConnected(true);
   });
 
   ws.addEventListener('message', (event) => {
@@ -1024,22 +1087,9 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'stage_voice_state') {
-      cockpitVoice.setEnabled(msg.enabled === true);
-      return;
-    }
-
-    if (msg.type === 'stage_voice_audio') {
-      cockpitVoice.enqueue(msg.url);
-      return;
-    }
-
-    if (msg.type === 'stage_voice_clear') {
-      cockpitVoice.clear();
-      return;
-    }
-
-    if (msg.type === 'stage_voice_error') {
-      chatError.textContent = msg.error || 'Could not generate Steve’s voice.';
+      stageVoiceEnabled = msg.enabled === true;
+      stageVoiceReady = msg.stageReady === true;
+      renderStageVoiceButton();
       return;
     }
 
@@ -1056,7 +1106,9 @@ function connectWebSocket() {
   ws.addEventListener('close', () => {
     connDot.className = 'dot err';
     connText.textContent = 'Reconnecting…';
-    cockpitVoice.setConnected(false);
+    stageVoiceEnabled = false;
+    stageVoiceReady = false;
+    renderStageVoiceButton();
     setTimeout(connectWebSocket, 1500);
   });
 }

@@ -33,7 +33,7 @@ const DEFAULT_IDENTITY_CONTEXT = `# Notes
 
 const DEFAULT_LLM_CONFIG = {
   baseUrl: 'http://127.0.0.1:8888/v1',
-  apiKey: process.env.UNSLOTH_API_KEY || process.env.OPENAI_API_KEY || '',
+  apiKey: process.env.UNSLOTH_API_KEY || '',
   model: '',
   thinkingEnabled: false,
   temperature: 0.7,

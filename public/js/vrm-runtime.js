@@ -183,8 +183,35 @@ export class SteveStageRuntime {
         fillColor: new THREE.Color(0xf5d0fe), fillInt: 0.85,
         rimColor: new THREE.Color(0xff70d9), rimInt: 1.5,
       },
+      happy: {
+        keyColor: new THREE.Color(0xfff5e6), keyInt: 2.1,
+        fillColor: new THREE.Color(0xfde68a), fillInt: 0.88,
+        rimColor: new THREE.Color(0xff70d9), rimInt: 1.75,
+      },
+      thinking: {
+        keyColor: new THREE.Color(0xf0f4ff), keyInt: 1.55,
+        fillColor: new THREE.Color(0xa5f3fc), fillInt: 0.7,
+        rimColor: new THREE.Color(0x38bdf8), rimInt: 1.55,
+      },
+      confused: {
+        keyColor: new THREE.Color(0xfefce8), keyInt: 1.65,
+        fillColor: new THREE.Color(0x99f6e4), fillInt: 0.72,
+        rimColor: new THREE.Color(0x2dd4bf), rimInt: 1.5,
+      },
+      excited: {
+        keyColor: new THREE.Color(0xfff0fa), keyInt: 2.15,
+        fillColor: new THREE.Color(0xf0abfc), fillInt: 0.9,
+        rimColor: new THREE.Color(0xe879f9), rimInt: 1.8,
+      },
+      speaking: {
+        keyColor: new THREE.Color(0xfff6f9), keyInt: 1.85,
+        fillColor: new THREE.Color(0xe9d5ff), fillInt: 0.78,
+        rimColor: new THREE.Color(0xc084fc), rimInt: 1.2,
+      },
     };
     this.cameraFlair = { shakeTime: 0, shakeDuration: 0.4, shakeAmp: 0, fovOffset: 0, zoomOffset: 0, currentZoom: 0 };
+    this.talkingBlend = 0;
+    this.fallbackTalkingUntil = 0;
   }
 
   async loadAvatar(url = '/assets/Steve.vrm') {
@@ -369,6 +396,21 @@ export class SteveStageRuntime {
       this.cameraFlair.shakeTime = 0.36;
       this.cameraFlair.shakeAmp = 0.011;
       this.cameraFlair.fovOffset = -2.2;
+    } else if (poseId === 'excited') {
+      this.cameraFlair.shakeDuration = 0.4;
+      this.cameraFlair.shakeTime = 0.4;
+      this.cameraFlair.shakeAmp = 0.012;
+      this.cameraFlair.fovOffset = -2.6;
+    } else if (poseId === 'happy') {
+      this.cameraFlair.shakeDuration = 0.25;
+      this.cameraFlair.shakeTime = 0.25;
+      this.cameraFlair.shakeAmp = 0.008;
+      this.cameraFlair.fovOffset = -2.4;
+    } else if (poseId === 'confused') {
+      this.cameraFlair.shakeDuration = 0.28;
+      this.cameraFlair.shakeTime = 0.28;
+      this.cameraFlair.shakeAmp = 0.007;
+      this.cameraFlair.fovOffset = 1.8;
     }
   }
 
@@ -386,8 +428,8 @@ export class SteveStageRuntime {
 
     if (this.cameraFlair && this.baseCameraFov) {
       const f = this.cameraFlair;
-      const annoyedFov = this.activePoseId === 'annoyed' ? -2.2 : 0;
-      f.fovOffset = THREE.MathUtils.lerp(f.fovOffset, annoyedFov, dampFactor(dt, 160));
+      const steadyFov = this.activePoseId === 'annoyed' ? -2.2 : this.activePoseId === 'thinking' ? -1.4 : 0;
+      f.fovOffset = THREE.MathUtils.lerp(f.fovOffset, steadyFov, dampFactor(dt, 160));
       const nextFov = this.baseCameraFov + f.fovOffset;
       if (Math.abs(this.camera.fov - nextFov) > 0.01) {
         this.camera.fov = nextFov;
@@ -458,12 +500,13 @@ export class SteveStageRuntime {
     }
   }
 
-  async setPose(poseId, immediate = false) {
+  async setPose(poseId, immediate = false, { hasResponse = false } = {}) {
     if (!this.poses[poseId]) return;
 
     const reqSeq = ++this.poseRequestSeq;
     this.activePoseId = poseId;
     this.poseEnteredAt = this.elapsed;
+    this.fallbackTalkingUntil = !immediate && hasResponse ? this.elapsed + 2.2 : 0;
     const poseDef = this.poses[poseId];
     this.vfx.setPose(poseId, poseDef.effects || {}, !immediate && poseDef.lifecycle === 'impulse');
     if (!immediate) this.triggerCameraFlair(poseId);
@@ -551,6 +594,12 @@ export class SteveStageRuntime {
     const motion = poseDef.motion || {};
     const voiceLevel = this.readVoiceLevel?.();
     this.voiceMouth = THREE.MathUtils.lerp(this.voiceMouth || 0, voiceLevel ?? 0, dampFactor(dt, 95));
+    const isSpeaking = voiceLevel !== null || this.elapsed < (this.fallbackTalkingUntil || 0);
+    this.talkingBlend = THREE.MathUtils.lerp(
+      this.talkingBlend || 0,
+      isSpeaking ? 1 : 0,
+      dampFactor(dt, isSpeaking ? 130 : 280),
+    );
 
     for (const key of EXPRESSION_KEYS) {
       let goal = targetExp[key] ?? 0;
@@ -633,6 +682,18 @@ export class SteveStageRuntime {
     const annoyedShake = poseDef.id === 'annoyed' && poseAge >= 0.45
       ? Math.sin((poseAge - 0.45) * 9.0) * Math.exp(-(poseAge - 0.45) * 1.4) * 11
       : 0;
+    const happyPop = poseDef.id === 'happy' && poseAge < 0.9
+      ? Math.abs(Math.sin((poseAge / 0.45) * Math.PI)) * (1 - poseAge / 0.9)
+      : 0;
+    const thinkBeat = poseDef.id === 'thinking' && poseAge < 1.1
+      ? Math.sin((poseAge / 1.1) * Math.PI)
+      : 0;
+    const confusedBeat = poseDef.id === 'confused' && poseAge < 1.15
+      ? Math.sin((poseAge / 1.15) * Math.PI)
+      : 0;
+    const neutralSettle = poseDef.id === 'neutral' && poseAge < 0.65
+      ? Math.sin((poseAge / 0.65) * Math.PI)
+      : 0;
 
     const bob = idleOn ? Math.sin(t * (motion.bobSpeed || 1.4)) * (motion.bobAmp || 0.008) : 0;
     const swayDeg = idleOn ? Math.sin(t * (motion.swaySpeed || 0.7)) * (motion.swayAmp || 1.2) : 0;
@@ -640,9 +701,10 @@ export class SteveStageRuntime {
     const gestureDeg = idleOn
       ? Math.sin(t * (motion.gestureSpeed || 1.5)) * (motion.gestureAmp || 0)
       : 0;
+    const talk = (this.talkingBlend || 0) * (0.65 + (this.voiceMouth || 0.3) * 0.85);
 
     // Gentle vertical breathing/bounce on scene root
-    this.vrm.scene.position.y = bob + scaredRecoil * 0.025 + annoyedSigh * 0.012;
+    this.vrm.scene.position.y = bob + scaredRecoil * 0.025 + annoyedSigh * 0.012 + happyPop * 0.022 + neutralSettle * 0.008;
 
     // Smoothly return hips translation to rest after VRMA clips release
     this.currentHipsPos.lerp(this.restHipsPos, alpha);
@@ -666,40 +728,67 @@ export class SteveStageRuntime {
           ox = bob * 140 - scaredRecoil * 9 - annoyedSigh * 4;
           oz = swayDeg * 0.55;
         } else if (boneName === 'chest') {
-          ox = bob * 180 - scaredRecoil * 8 - annoyedSigh * 6;
-          oy = swayDeg * 0.45;
+          ox = bob * 180 - scaredRecoil * 8 - annoyedSigh * 6 - happyPop * 4 - neutralSettle * 3 + Math.sin(t * 4.6) * 2.2 * talk;
+          oy = swayDeg * 0.45 + Math.sin(t * 2.4) * 2.5 * talk;
         } else if (boneName === 'head') {
-          ox = nodDeg - scaredRecoil * 10 - annoyedSigh * 5;
-          oy = poseDef.id === 'annoyed' ? annoyedShake + Math.sin(t * 2.1) * 2.5 : Math.sin(t * 0.43) * 1.1;
-          oz = swayDeg * 0.4;
+          ox = nodDeg - scaredRecoil * 10 - annoyedSigh * 5 - thinkBeat * 7 + happyPop * 4 + Math.sin(t * 5.4) * 3.4 * talk;
+          oy = (poseDef.id === 'annoyed' ? annoyedShake + Math.sin(t * 2.1) * 2.5 : Math.sin(t * 0.43) * 1.1)
+            + confusedBeat * 8 - thinkBeat * 5 + Math.sin(t * 2.9) * 3.2 * talk;
+          oz = swayDeg * 0.4 + happyPop * 7 + confusedBeat * 10 + thinkBeat * 5 + Math.cos(t * 3.2) * 2.4 * talk;
+        } else if (boneName === 'leftShoulder') {
+          oz = -confusedBeat * 8 - neutralSettle * 3;
+        } else if (boneName === 'rightShoulder') {
+          oz = confusedBeat * 8 + neutralSettle * 3;
         } else if (boneName === 'leftUpperArm') {
-          ox = gestureDeg * 0.75;
-          oz = Math.sin(t * 1.3) * 1.1;
+          const talkArm = poseDef.id === 'annoyed' || poseDef.id === 'scared'
+            ? Math.sin(t * 5.2) * 4 * talk
+            : (-10 + Math.sin(t * 4.2) * 8) * talk;
+          ox = gestureDeg * 0.75 - happyPop * 16 - confusedBeat * 12 + talkArm;
+          oz = Math.sin(t * 1.3) * 1.1 + happyPop * 10 + confusedBeat * 8 + Math.cos(t * 3.4) * 4 * talk;
         } else if (boneName === 'rightUpperArm') {
           const annoyedFlick = poseDef.id === 'annoyed' && poseAge > 0.35 && poseAge < 1.85
             ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
             : 0;
-          ox = -gestureDeg * 0.75 - annoyedFlick * 14;
-          oz = -Math.sin(t * 1.3) * 1.1 + annoyedFlick * 12;
+          const talkArm = poseDef.id === 'annoyed'
+            ? (-18 + Math.sin(t * 5.6) * 10) * talk
+            : poseDef.id === 'scared'
+              ? Math.cos(t * 5.4) * 4 * talk
+              : poseDef.id === 'thinking'
+                ? Math.sin(t * 4.2) * 3 * talk
+                : (-14 + Math.cos(t * 4.6) * 10) * talk;
+          ox = -gestureDeg * 0.75 - annoyedFlick * 14 - happyPop * 16 - confusedBeat * 12 + talkArm;
+          oz = -Math.sin(t * 1.3) * 1.1 + annoyedFlick * 12 - happyPop * 10 - confusedBeat * 8
+            + (poseDef.id === 'annoyed' ? 10 : -Math.sin(t * 3.6) * 5) * talk;
         } else if (boneName === 'leftLowerArm') {
-          oy = -gestureDeg * 0.9;
+          const talkElbow = poseDef.id === 'annoyed' || poseDef.id === 'scared'
+            ? Math.sin(t * 4.8) * 5 * talk
+            : (-18 + Math.sin(t * 4.2 + 0.8) * 12) * talk;
+          oy = -gestureDeg * 0.9 - happyPop * 18 - confusedBeat * 22 + talkElbow;
         } else if (boneName === 'rightLowerArm') {
           const annoyedFlick = poseDef.id === 'annoyed' && poseAge > 0.35 && poseAge < 1.85
             ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
             : 0;
-          oy = gestureDeg * 0.9 - annoyedFlick * 34;
+          const talkElbow = poseDef.id === 'annoyed'
+            ? (-28 + Math.cos(t * 5.8) * 14) * talk
+            : poseDef.id === 'scared'
+              ? Math.cos(t * 5.2) * 5 * talk
+              : poseDef.id === 'thinking'
+                ? Math.cos(t * 4.6) * 5 * talk
+                : (20 + Math.cos(t * 4.6 + 0.6) * 14) * talk;
+          oy = gestureDeg * 0.9 - annoyedFlick * 34 + happyPop * 18 + confusedBeat * 22 + talkElbow;
         } else if (boneName === 'rightHand') {
-          if (poseDef.id === 'annoyed') {
-            const annoyedFlick = poseAge > 0.35 && poseAge < 1.85
-              ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
-              : 0;
-            ox = Math.sin(t * 9.0) * annoyedFlick * 16;
-            oz = Math.cos(t * 7.0) * annoyedFlick * 12;
-          }
+          const annoyedFlick = poseDef.id === 'annoyed' && poseAge > 0.35 && poseAge < 1.85
+            ? Math.sin(((poseAge - 0.35) / 1.5) * Math.PI)
+            : 0;
+          const handTalkX = Math.sin(t * 7.2) * (poseDef.id === 'thinking' ? 5 : 14) * talk;
+          const handTalkZ = Math.cos(t * 5.8) * (poseDef.id === 'thinking' ? 4 : 10) * talk;
+          ox = (poseDef.id === 'annoyed' ? Math.sin(t * 9.0) * annoyedFlick * 16 : 0) + thinkBeat * 10 + confusedBeat * 14 + handTalkX;
+          oz = (poseDef.id === 'annoyed' ? Math.cos(t * 7.0) * annoyedFlick * 12 : 0) + happyPop * 12 + handTalkZ;
         } else if (boneName === 'leftHand') {
-          if (poseDef.id === 'annoyed') {
-            ox = Math.sin(t * 6.5) * 6;
-          }
+          const handTalkX = Math.cos(t * 6.4) * 11 * talk;
+          const handTalkZ = Math.sin(t * 5.1) * 8 * talk;
+          ox = (poseDef.id === 'annoyed' ? Math.sin(t * 6.5) * 6 : 0) + confusedBeat * 14 + handTalkX;
+          oz = -happyPop * 12 + handTalkZ;
         }
 
         if (ox !== 0 || oy !== 0 || oz !== 0) {
@@ -760,12 +849,6 @@ export class SteveStageRuntime {
       if (this.vrm) {
         if (this.mixer && this.usingVrmaClip) {
           this.mixer.update(dt);
-          if (poseDef.lifecycle === 'impulse' && this.activeVrmaAction) {
-            const clipDur = this.activeVrmaAction.getClip()?.duration || 0;
-            if (clipDur > 0.25 && this.activeVrmaAction.time >= clipDur - 0.15) {
-              this.stopActiveVrma(true);
-            }
-          }
           this.vrm.scene.position.y = THREE.MathUtils.lerp(this.vrm.scene.position.y, 0, dampFactor(dt, 220));
           if (this.vrmaBlendDuration > 0 && this.vrmaBlendElapsed < this.vrmaBlendDuration) {
             this.vrmaBlendElapsed += dt;

@@ -8,6 +8,7 @@ Keep project decisions and measurements here so another session can pick up the 
 - [Deferred review findings](review-backlog.md): findings from the initial AI pipeline and stage review. Parked, not approved for implementation.
 - [Inference investigation](inference-investigation.md): measurements, recommendations, and their tradeoffs.
 - [Activities and source records](activities.md): unified chat, the activity registry, and the memory trail.
+- [Reaction and performance plan](reaction-performance-plan.md): shared reaction labels, mood-driven movement, memory recall, and cockpit changes.
 - [Local voice setup](voice-implementation.md): Chatterbox model, saved reference voice, and stage playback.
 - [Streaming implementation](streaming-implementation.md): historical notes on streaming and the original thinking controls.
 - [Debate premise deck](../content/debate/README.md): the 66-card deck, draw order, and retired SSP frontend.

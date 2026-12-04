@@ -1,6 +1,17 @@
 import { getLlmConfig, saveLlmConfig } from './memory.mjs';
 import { readSseEvents } from '../public/js/sse.js';
 
+export function getOpenAiConfig() {
+  const apiKey = process.env.STEVE_OPENAI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    chatModel: 'gpt-5.4-mini-2026-03-17',
+    voiceModel: 'gpt-realtime-2.1-mini',
+    voice: process.env.STEVE_OPENAI_VOICE?.trim() || 'cedar',
+  };
+}
+
 function buildHeaders(apiKey) {
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) {
@@ -209,9 +220,38 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
       ...(typeof onDelta === 'function' ? { stream_options: { include_usage: true } } : {}),
       ...(typeof enableThinking === 'boolean' ? { enable_thinking: enableThinking } : {}),
     }),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+    signal: chatSignal(signal, timeoutMs),
   });
+  return readChatCompletion(res, { model, onDelta, provider: 'Unsloth' });
+}
 
+export async function callOpenAiChat({ messages, maxTokens, timeoutMs = 45000, enableThinking, onDelta, signal }, config) {
+  const stream = typeof onDelta === 'function';
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: buildHeaders(config.apiKey),
+    redirect: 'error',
+    body: JSON.stringify({
+      model: config.chatModel,
+      messages,
+      max_completion_tokens: maxTokens,
+      response_format: { type: 'json_object' },
+      reasoning_effort: enableThinking ? 'low' : 'none',
+      store: false,
+      stream,
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
+    }),
+    signal: chatSignal(signal, timeoutMs),
+  });
+  return readChatCompletion(res, { model: config.chatModel, onDelta, provider: 'OpenAI' });
+}
+
+function chatSignal(signal, timeoutMs) {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
+async function readChatCompletion(res, { model, onDelta, provider }) {
   if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
     let content = '';
     let reasoning = '';
@@ -224,6 +264,9 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
       if (chunk.error) throw new Error(chunk.error.message || String(chunk.error));
       const choice = chunk.choices?.[0];
       const delta = choice?.delta || {};
+      if (delta.refusal || choice?.finish_reason === 'content_filter') {
+        throw new Error(`${provider} declined to generate this reply.`);
+      }
       const contentDelta = typeof delta.content === 'string' ? delta.content : '';
       const reasoningDelta = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
       content += contentDelta;
@@ -232,7 +275,7 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
       if (choice?.finish_reason) finishReason = choice.finish_reason;
       if (contentDelta || reasoningDelta) onDelta?.({ contentDelta, reasoningDelta });
     }
-    if (!done && !finishReason) throw new Error('Gemma’s stream ended before the reply finished.');
+    if (!done && !finishReason) throw new Error(`${provider}’s stream ended before the reply finished.`);
     return { model, content, reasoning, usage, finishReason };
   }
 
@@ -241,16 +284,20 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
   try {
     json = JSON.parse(text);
   } catch {
-    throw new Error(`Invalid response from Unsloth (${res.status}): ${text.slice(0, 200)}`);
+    throw new Error(`Invalid response from ${provider} (${res.status}): ${text.slice(0, 200)}`);
   }
 
   if (!res.ok) {
-    throw new Error(json?.error?.message || `Unsloth HTTP ${res.status}`);
+    throw new Error(json?.error?.message || `${provider} HTTP ${res.status}`);
   }
 
-  const content = json?.choices?.[0]?.message?.content ?? '';
-  const reasoning = json?.choices?.[0]?.message?.reasoning_content ?? '';
+  const choice = json?.choices?.[0];
+  if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') {
+    throw new Error(`${provider} declined to generate this reply.`);
+  }
+  const content = choice?.message?.content ?? '';
+  const reasoning = choice?.message?.reasoning_content ?? '';
   const usage = json?.usage || {};
   if (onDelta) onDelta({ contentDelta: content, reasoningDelta: reasoning });
-  return { model, content, reasoning, usage, finishReason: json?.choices?.[0]?.finish_reason ?? null };
+  return { model, content, reasoning, usage, finishReason: choice?.finish_reason ?? null };
 }

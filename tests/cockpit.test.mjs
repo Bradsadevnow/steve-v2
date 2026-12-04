@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { readSseEvents } from '../public/js/sse.js';
-import { StageVoice } from '../public/js/stage-voice.js';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
 // test conversation to the user's real memory. This does not test layout.
@@ -38,7 +37,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, StageVoice, console, setTimeout, WebSocket: Socket,
+    readSseEvents, console, setTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },

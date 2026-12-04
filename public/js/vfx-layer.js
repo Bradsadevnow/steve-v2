@@ -328,6 +328,38 @@ function makeStormCloudTexture() {
   });
 }
 
+function makeThoughtBubbleTexture() {
+  return createTexture((ctx, s) => {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    ctx.beginPath();
+    ctx.arc(-18, -4, 18, 0, Math.PI * 2);
+    ctx.arc(0, -14, 22, 0, Math.PI * 2);
+    ctx.arc(18, -4, 18, 0, Math.PI * 2);
+    ctx.arc(0, 4, 20, 0, Math.PI * 2);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#1e293b';
+    ctx.stroke();
+    const g = ctx.createLinearGradient(0, -34, 0, 22);
+    g.addColorStop(0, '#f8fafc');
+    g.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = g;
+    ctx.fill();
+    for (const dx of [-13, 0, 13]) {
+      ctx.beginPath();
+      ctx.arc(dx, -4, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284c7';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(-18, 28, 6, 0, Math.PI * 2);
+    ctx.arc(-26, 40, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
 export class SteveVfxLayer {
   constructor(scene) {
     this.group = new THREE.Group();
@@ -351,10 +383,11 @@ export class SteveVfxLayer {
       steam: makeSteamTexture(),
       xd: makeXdTexture(),
       storm: makeStormCloudTexture(),
+      thoughtBubble: makeThoughtBubbleTexture(),
     };
 
     this.particles = [];
-    this.maxParticles = 160;
+    this.maxParticles = 340;
     this.pendingBursts = [];
 
     this.timers = {
@@ -406,73 +439,273 @@ export class SteveVfxLayer {
         this.triggerBurst(this.effectsConfig.burstOnEnter);
       }
       if (poseId === 'scared') {
-        for (let i = 0; i < 5; i++) {
-          const angle = (-Math.PI * 0.85) + (i / 4) * (Math.PI * 0.7);
+        for (let i = 0; i < 14; i++) {
+          const angle = (-Math.PI * 0.92) + (i / 13) * (Math.PI * 0.84);
           const dir = Math.cos(angle);
           this.spawnParticle({
             texKey: 'shock',
             additive: false,
-            x: dir * 0.24,
-            y: this.anchorY + 0.18 + Math.sin(angle) * 0.12,
+            x: dir * (0.2 + Math.random() * 0.16),
+            y: this.anchorY + 0.12 + Math.sin(angle) * 0.18,
             z: 0.16,
-            vx: dir * 0.45,
-            vy: 0.22 + Math.random() * 0.14,
-            drag: 2.2,
-            size: 0.095,
-            endSize: 0.04,
-            life: 0.65,
+            vx: dir * (0.38 + Math.random() * 0.28),
+            vy: 0.18 + Math.random() * 0.24,
+            drag: 2.0,
+            size: 0.085 + Math.random() * 0.04,
+            endSize: 0.035,
+            life: 0.72 + Math.random() * 0.2,
             baseRot: -dir * 0.55,
             opacity: 0.98,
           });
         }
+        for (let i = 0; i < 12; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: 'sweat',
+            additive: false,
+            x: side * (0.2 + Math.random() * 0.14),
+            y: this.anchorY + 0.12 + Math.random() * 0.18,
+            z: 0.16,
+            vx: side * (0.12 + Math.random() * 0.14),
+            vy: -0.14 - Math.random() * 0.12,
+            gravity: -0.22,
+            size: 0.068 + Math.random() * 0.02,
+            endSize: 0.055,
+            life: 0.9 + Math.random() * 0.25,
+            opacity: 0.96,
+          });
+        }
       } else if (poseId === 'annoyed') {
-        this.spawnParticle({
-          texKey: 'storm',
-          additive: false,
-          x: 0.04,
-          y: this.anchorY + 0.36,
-          z: 0.14,
-          vy: 0.015,
-          wobble: 1.8,
-          size: 0.16,
-          endSize: 0.18,
-          life: 1.45,
-          opacity: 0.96,
-        });
-        for (const side of [-1, 1]) {
+        for (const ox of [-0.14, 0.04, 0.18]) {
+          this.spawnParticle({
+            texKey: 'storm',
+            additive: false,
+            x: ox,
+            y: this.anchorY + 0.34 + Math.random() * 0.08,
+            z: 0.14,
+            vy: 0.015,
+            wobble: 1.8,
+            size: 0.15 + Math.random() * 0.04,
+            endSize: 0.18,
+            life: 1.55,
+            opacity: 0.96,
+          });
+        }
+        for (let i = 0; i < 4; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: 'anger',
+            additive: false,
+            x: side * (0.2 + Math.random() * 0.12),
+            y: this.anchorY + 0.18 + Math.random() * 0.14,
+            z: 0.18,
+            vx: side * 0.06,
+            vy: 0.08,
+            size: 0.085,
+            endSize: 0.11,
+            life: 1.15,
+            twinkle: true,
+            baseRot: side * 0.2,
+            opacity: 0.98,
+          });
+        }
+        for (let i = 0; i < 14; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
           this.spawnParticle({
             texKey: 'steam',
             additive: false,
-            x: side * 0.24,
-            y: this.anchorY + 0.16,
+            x: side * (0.18 + Math.random() * 0.14),
+            y: this.anchorY + 0.1 + Math.random() * 0.18,
             z: 0.14,
-            vx: side * 0.16,
-            vy: 0.28,
-            drag: 1.4,
-            size: 0.085,
-            endSize: 0.16,
-            life: 0.9,
-            opacity: 0.85,
+            vx: side * (0.16 + Math.random() * 0.18),
+            vy: 0.24 + Math.random() * 0.2,
+            drag: 1.35,
+            size: 0.08 + Math.random() * 0.04,
+            endSize: 0.17,
+            life: 0.95 + Math.random() * 0.25,
+            opacity: 0.88,
           });
         }
       } else if (poseId === 'laughing') {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 10; i++) {
           const side = i % 2 === 0 ? -1 : 1;
           this.spawnParticle({
             texKey: 'xd',
             additive: false,
-            x: side * (0.22 + i * 0.04),
-            y: this.anchorY + 0.14 + Math.random() * 0.1,
+            x: side * (0.18 + Math.random() * 0.18),
+            y: this.anchorY + 0.1 + Math.random() * 0.2,
             z: 0.16,
-            vx: side * (0.26 + Math.random() * 0.14),
-            vy: 0.34 + Math.random() * 0.15,
+            vx: side * (0.22 + Math.random() * 0.22),
+            vy: 0.3 + Math.random() * 0.22,
             gravity: -0.22,
-            drag: 1.5,
-            size: 0.09,
+            drag: 1.4,
+            size: 0.085 + Math.random() * 0.025,
             endSize: 0.115,
-            life: 0.95,
-            baseRot: side * 0.22,
+            life: 1.0 + Math.random() * 0.25,
+            baseRot: side * (0.15 + Math.random() * 0.2),
             opacity: 0.98,
+          });
+        }
+        for (let i = 0; i < 20; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: i % 2 === 0 ? 'glitter' : 'star5',
+            additive: true,
+            x: side * (0.14 + Math.random() * 0.24),
+            y: this.anchorY + 0.08 + Math.random() * 0.24,
+            z: 0.15,
+            vx: side * (0.2 + Math.random() * 0.26),
+            vy: 0.32 + Math.random() * 0.26,
+            gravity: -0.2,
+            drag: 1.3,
+            size: 0.065 + Math.random() * 0.03,
+            endSize: 0.02,
+            life: 1.15,
+            color: LOGO_COLORS[i % LOGO_COLORS.length],
+            twinkle: true,
+            opacity: 0.98,
+          });
+        }
+      } else if (poseId === 'happy') {
+        const happyKeys = ['glitter', 'glitter', 'sparkle4', 'star5', 'heart'];
+        for (let i = 0; i < 36; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const texKey = happyKeys[i % happyKeys.length];
+          this.spawnParticle({
+            texKey,
+            additive: texKey !== 'heart',
+            x: side * (0.14 + Math.random() * 0.24),
+            y: this.anchorY + 0.06 + Math.random() * 0.24,
+            z: 0.14 + Math.random() * 0.08,
+            vx: side * (0.18 + Math.random() * 0.26),
+            vy: 0.32 + Math.random() * 0.28,
+            gravity: -0.18,
+            drag: 1.25,
+            size: texKey === 'heart' ? 0.095 : texKey === 'glitter' ? 0.065 : 0.085,
+            endSize: 0.02,
+            life: 1.15 + Math.random() * 0.35,
+            color: texKey === 'heart'
+              ? PASTEL_HEART_COLORS[i % PASTEL_HEART_COLORS.length]
+              : LOGO_COLORS[i % LOGO_COLORS.length],
+            twinkle: true,
+            opacity: 0.98,
+          });
+        }
+      } else if (poseId === 'thinking') {
+        for (const bx of [0.22, -0.24, 0.06]) {
+          this.spawnParticle({
+            texKey: 'thoughtBubble',
+            additive: false,
+            x: bx,
+            y: this.anchorY + 0.28 + Math.random() * 0.12,
+            z: 0.16,
+            vy: 0.05 + Math.random() * 0.04,
+            wobble: 2.0,
+            size: 0.13 + Math.random() * 0.03,
+            endSize: 0.155,
+            life: 1.5,
+            opacity: 0.96,
+          });
+        }
+        for (let i = 0; i < 18; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: i % 2 === 0 ? 'sparkle4' : 'star5',
+            additive: true,
+            x: side * (0.16 + Math.random() * 0.2),
+            y: this.anchorY + 0.08 + Math.random() * 0.24,
+            z: 0.15,
+            vx: side * (0.12 + Math.random() * 0.14),
+            vy: 0.22 + Math.random() * 0.18,
+            drag: 1.4,
+            size: 0.065 + Math.random() * 0.03,
+            endSize: 0.015,
+            life: 1.15,
+            color: LOGO_COLORS[i % 2 === 0 ? 3 : 2],
+            twinkle: true,
+            opacity: 0.95,
+          });
+        }
+      } else if (poseId === 'confused') {
+        for (let i = 0; i < 14; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: 'question',
+            additive: false,
+            x: side * (0.18 + Math.random() * 0.18),
+            y: this.anchorY + 0.1 + Math.random() * 0.22,
+            z: 0.16,
+            vx: side * (0.16 + Math.random() * 0.18),
+            vy: 0.22 + Math.random() * 0.18,
+            drag: 1.5,
+            size: 0.075 + Math.random() * 0.025,
+            endSize: 0.07,
+            life: 1.2 + Math.random() * 0.25,
+            wobble: 4.0,
+            baseRot: side * (0.18 + Math.random() * 0.25),
+            opacity: 0.96,
+          });
+        }
+        for (let i = 0; i < 12; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: 'glitter',
+            additive: true,
+            x: side * (0.18 + Math.random() * 0.2),
+            y: this.anchorY + 0.08 + Math.random() * 0.22,
+            z: 0.15,
+            vx: side * (0.18 + Math.random() * 0.16),
+            vy: 0.24 + Math.random() * 0.16,
+            drag: 1.4,
+            size: 0.065,
+            endSize: 0.015,
+            life: 1.0,
+            color: LOGO_COLORS[3],
+            twinkle: true,
+            opacity: 0.95,
+          });
+        }
+      } else if (poseId === 'excited') {
+        const excitedKeys = ['star5', 'sparkle4', 'glitter', 'paw', 'heart'];
+        for (let i = 0; i < 30; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const texKey = excitedKeys[i % excitedKeys.length];
+          this.spawnParticle({
+            texKey,
+            additive: texKey !== 'paw' && texKey !== 'heart',
+            x: side * (0.14 + Math.random() * 0.24),
+            y: this.anchorY + 0.08 + Math.random() * 0.24,
+            z: 0.15 + Math.random() * 0.06,
+            vx: side * (0.24 + Math.random() * 0.26),
+            vy: 0.34 + Math.random() * 0.26,
+            gravity: -0.2,
+            drag: 1.3,
+            size: texKey === 'paw' || texKey === 'heart' ? 0.095 : 0.08,
+            endSize: 0.025,
+            life: 1.1 + Math.random() * 0.3,
+            color: LOGO_COLORS[i % LOGO_COLORS.length],
+            twinkle: true,
+            opacity: 0.98,
+          });
+        }
+      } else if (poseId === 'speaking') {
+        for (let i = 0; i < 18; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          this.spawnParticle({
+            texKey: i % 2 === 0 ? 'sparkle4' : 'glitter',
+            additive: true,
+            x: side * (0.16 + Math.random() * 0.22),
+            y: this.anchorY + 0.08 + Math.random() * 0.22,
+            z: 0.14,
+            vx: side * (0.16 + Math.random() * 0.16),
+            vy: 0.22 + Math.random() * 0.16,
+            drag: 1.5,
+            size: 0.065 + Math.random() * 0.025,
+            endSize: 0.015,
+            life: 1.0,
+            color: LOGO_COLORS[i % LOGO_COLORS.length],
+            twinkle: true,
+            opacity: 0.95,
           });
         }
       }
@@ -644,27 +877,27 @@ export class SteveVfxLayer {
     // 1. Ambient holographic glitter
     const glitterRate = cfg.ambientGlitter || 0;
     if (glitterRate > 0) {
-      this.timers.glitter += dt * (4 + glitterRate * 18);
+      this.timers.glitter += dt * (6 + glitterRate * 55);
       while (this.timers.glitter >= 1) {
         this.timers.glitter -= 1;
-        const behind = Math.random() < 0.72;
-        const x = behind ? (Math.random() - 0.5) * 1.1 : this.sideSpawnX(0.27, 0.58);
-        const y = this.anchorY - 0.35 + Math.random() * 0.85;
-        const z = behind ? -0.35 + Math.random() * 0.2 : 0.12 + Math.random() * 0.12;
+        const behind = Math.random() < 0.45;
+        const x = behind ? (Math.random() - 0.5) * 1.15 : this.sideSpawnX(0.22, 0.62);
+        const y = this.anchorY - 0.35 + Math.random() * 0.9;
+        const z = behind ? -0.35 + Math.random() * 0.2 : 0.12 + Math.random() * 0.14;
         this.spawnParticle({
-          texKey: Math.random() < 0.3 ? 'sparkle4' : 'glitter',
+          texKey: Math.random() < 0.35 ? 'sparkle4' : 'glitter',
           additive: true,
           x,
           y,
           z,
-          vx: (Math.random() - 0.5) * 0.04,
-          vy: 0.07 + Math.random() * 0.1,
-          size: 0.035 + Math.random() * 0.045,
-          endSize: 0.01,
-          life: 1.4 + Math.random() * 1.1,
+          vx: (Math.random() - 0.5) * 0.06,
+          vy: 0.09 + Math.random() * 0.12,
+          size: 0.045 + Math.random() * 0.055,
+          endSize: 0.012,
+          life: 1.5 + Math.random() * 1.1,
           color: LOGO_COLORS[Math.floor(Math.random() * LOGO_COLORS.length)],
           twinkle: true,
-          opacity: 0.55 + glitterRate * 0.4,
+          opacity: 0.65 + glitterRate * 0.35,
         });
       }
     }

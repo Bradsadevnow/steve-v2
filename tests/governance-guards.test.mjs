@@ -65,6 +65,11 @@ test('preserves valid JSON envelopes with inner code fences and rejects raw JSON
 });
 
 test('governance gate blocks non-string response, malformed envelope leak, and NaN affect poisoning', async (t) => {
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  delete process.env.STEVE_OPENAI_API_KEY;
+  t.after(() => {
+    if (previousKey !== undefined) process.env.STEVE_OPENAI_API_KEY = previousKey;
+  });
   const root = makeTempWorkspace();
   let nextPayload = '';
 
@@ -128,6 +133,80 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   assert.equal(resC.gateDecision, 'ACCEPT');
   assert.equal(resC.pose, 'speaking');
   assert.equal(Number.isFinite(resC.affect.irritation), true);
+});
+
+test('OpenAI streams live proposals through the gate while Sleep uses the local model', async (t) => {
+  const root = makeTempWorkspace();
+  const modulePath = name => pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href;
+  const memory = await import(modulePath('memory'));
+  const { initAffect } = await import(modulePath('affect'));
+  const { runGovernedTurn } = await import(modulePath('turn'));
+  const { runSleepCycle } = await import(modulePath('sleep'));
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.STEVE_OPENAI_API_KEY;
+    else process.env.STEVE_OPENAI_API_KEY = previousKey;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  memory.initMemoryStore();
+  initAffect();
+  memory.saveLlmConfig({ baseUrl: 'http://127.0.0.1:8888/v1', model: 'fixture-gemma', apiKey: 'fixture-local-key' });
+  const cloud = 'https://api.openai.com/v1/chat/completions';
+  const local = 'http://127.0.0.1:8888/v1/chat/completions';
+  const modelReply = { response: 'A tomato is just a salad with a PR team.', pose: 'happy' };
+  const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push({ url, body, authorization: options.headers.Authorization });
+    if (url === local) {
+      const consolidation = JSON.stringify({ dream_summary: 'A mock tomato debate.', memory_proposals: [] });
+      return Response.json({ choices: [{ message: { content: consolidation }, finish_reason: 'stop' }] });
+    }
+    assert.equal(url, cloud);
+    const content = JSON.stringify(modelReply);
+    if (!body.stream) return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
+    const events = [
+      { choices: [{ delta: { content: content.slice(0, 25) } }] },
+      { choices: [{ delta: { content: content.slice(25) }, finish_reason: 'stop' }] },
+      { choices: [], usage: fixtureUsage },
+    ];
+    const stream = events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
+    return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+
+  const progress = [];
+  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event) });
+  assert.equal(turn.ok, true);
+  assert.equal(turn.receipt.provider, 'OpenAI');
+  assert.equal(turn.receipt.model, 'gpt-5.4-mini-2026-03-17');
+  assert.deepEqual(turn.receipt.usage, fixtureUsage);
+  assert.equal(turn.pose, modelReply.pose);
+  assert.equal(turn.response, modelReply.response);
+  assert.equal(progress.at(-1).text, modelReply.response);
+  assert.ok(progress.every(event => event.type !== 'thinking'));
+  assert.equal(requests[0].authorization, 'Bearer fixture-cloud-key');
+  assert.equal(requests[0].body.reasoning_effort, 'low');
+  assert.deepEqual(requests[0].body.response_format, { type: 'json_object' });
+  assert.equal(requests[0].body.enable_thinking, undefined);
+  assert.equal(requests[0].body.temperature, undefined);
+  assert.equal(requests[0].body.max_completion_tokens, 2400);
+
+  const quick = await runGovernedTurn({ message: 'One more.', thinking: false });
+  assert.equal(quick.ok, true);
+  assert.equal(requests[1].body.reasoning_effort, 'none');
+  assert.equal(requests[1].body.stream, false);
+
+  const sleep = await runSleepCycle();
+  assert.equal(sleep.ok, true);
+  assert.equal(requests[2].url, local);
+  assert.equal(requests[2].authorization, 'Bearer fixture-local-key');
+  assert.equal(requests[2].body.model, 'fixture-gemma');
+  assert.match(requests[2].body.messages[1].content, /Defend tomatoes\./);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'data/llm_config.json'), 'utf8'), /fixture-cloud-key/);
 });
 
 test('shared history keeps full legacy conversations together', async (t) => {
