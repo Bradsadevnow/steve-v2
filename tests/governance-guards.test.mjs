@@ -259,7 +259,7 @@ test('saved conversation extraction is single-run, preserves exact evidence, and
   assert.throws(() => extraction.deleteMemoryExchange(retry.archiveId), /not found/);
 });
 
-test('OpenAI streams live proposals through the gate while Sleep uses the local model', async (t) => {
+test('OpenAI streams live proposals through the gate and Sleep thinks with GPT too', async (t) => {
   const root = makeTempWorkspace();
   const modulePath = name => pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href;
   const memory = await import(modulePath('memory'));
@@ -285,7 +285,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
   const requests = [];
   const appraisals = [];
-  let localDown = false;
+  let sleepReply = 'stop';
   let selectedCues = modelReply.cues;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
@@ -296,11 +296,14 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
         situation: 'Mock absurdity', keywords: ['tomato dinner', 'salad marketing'] });
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { total_tokens: 280 } });
     }
-    if (url === local && localDown) throw new TypeError('fetch failed');
+    assert.notEqual(url, local, 'with an OpenAI key, nothing goes to the local model');
+    const isSleep = body.messages[0].content.startsWith('## Role');
+    if (isSleep && sleepReply === 'down') throw new TypeError('fetch failed');
     requests.push({ url, body, authorization: options.headers.Authorization });
-    if (url === local) {
+    if (isSleep) {
       const consolidation = JSON.stringify({ dream_summary: 'A mock tomato debate.', memory_proposals: [] });
-      return Response.json({ choices: [{ message: { content: consolidation }, finish_reason: 'stop' }] });
+      return Response.json({ choices: [{ message: { content: sleepReply === 'cut' ? consolidation.slice(0, 20) : consolidation },
+        finish_reason: sleepReply === 'cut' ? 'length' : 'stop' }] });
     }
     assert.equal(url, cloud);
     if (body.messages[0].content.startsWith('Write one short fictional dream')) {
@@ -390,22 +393,30 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
   assert.deepEqual([count(sparse, 'topic'), count(sparse, 'primary'), count(sparse, 'secondary')], [5, 5, 0]);
 
-  localDown = true;
+  sleepReply = 'down';
   const turnsBefore = memory.getActiveStmTurns().map(item => item.id);
   const moodBefore = memory.getLatestAffectState();
   const refused = await runSleepCycle();
   assert.equal(refused.ok, false);
-  assert.match(refused.error, /Start Unsloth/);
+  assert.match(refused.error, /Sleep needs GPT/);
   assert.deepEqual(memory.getActiveStmTurns().map(item => item.id), turnsBefore, 'a failed Sleep leaves the chat alone');
   assert.deepEqual(memory.getLatestAffectState(), moodBefore, 'and leaves the mood alone');
   assert.deepEqual(memory.getRecentDreams(5).filter(item => /fallback/.test(item.tags_json)), []);
-  localDown = false;
+  sleepReply = 'cut';
+  const cutOff = await runSleepCycle();
+  assert.equal(cutOff.ok, false);
+  assert.match(cutOff.error, /cut off/);
+  assert.deepEqual(memory.getActiveStmTurns().map(item => item.id), turnsBefore, 'a cut-off Sleep changes nothing');
+  requests.pop();
+  sleepReply = 'stop';
 
   const sleep = await runSleepCycle();
   assert.equal(sleep.ok, true);
-  assert.equal(requests[2].url, local);
-  assert.equal(requests[2].authorization, 'Bearer fixture-local-key');
-  assert.equal(requests[2].body.model, 'fixture-gemma');
+  assert.equal(sleep.provider, 'OpenAI');
+  assert.equal(requests[2].url, cloud);
+  assert.equal(requests[2].authorization, 'Bearer fixture-cloud-key');
+  assert.equal(requests[2].body.model, 'gpt-5.6-terra');
+  assert.equal(requests[2].body.reasoning_effort, 'low');
   assert.match(requests[2].body.messages[1].content, /Defend tomatoes\./);
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'data/llm_config.json'), 'utf8'), /fixture-cloud-key/);
   const remembered = await runGovernedTurn({ message: 'Take up the tomato debate again.' });

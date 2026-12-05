@@ -1,4 +1,4 @@
-import { callUnslothChat, extractJsonProposal } from './llm.mjs';
+import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import {
   appendReceipt,
   getActiveStmTurns,
@@ -52,6 +52,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
 
     let consolidated = null;
     let mode = 'llm';
+    let provider = null;
+    let model = null;
     let sleepUsage = {};
     let sleepFinishReason = null;
     let sleepRawOutput = '';
@@ -99,12 +101,14 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       ];
       sleepPrompt = prompt;
 
-      const completion = await callUnslothChat({
-        messages: prompt,
-        temperature: 0.35,
-        maxTokens: null,
-        timeoutMs: 180000,
-      });
+      // Sleep thinks with the same model as chat: GPT when Steve's OpenAI key is set, the local model otherwise.
+      // A failed GPT call never falls back to the local model.
+      const openAi = getOpenAiConfig();
+      provider = openAi ? 'OpenAI' : 'Unsloth';
+      const completion = openAi
+        ? await callOpenAiChat({ messages: prompt, maxTokens: 16000, timeoutMs: 240000, enableThinking: true }, openAi)
+        : await callUnslothChat({ messages: prompt, temperature: 0.35, maxTokens: null, timeoutMs: 180000 });
+      model = completion.model || openAi?.chatModel || null;
       sleepRawOutput = completion.content || '';
       sleepUsage = completion.usage || {};
       sleepFinishReason = completion.finishReason ?? null;
@@ -113,12 +117,16 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
         consolidated = parsed.parsed;
       }
     } catch (error) {
-      // Without the local model there is nothing real to consolidate. Leave the chat and mood untouched.
-      return { ok: false, error: `Sleep needs the local model, and it didn't answer. Start Unsloth and try again. Nothing was changed. (${error.message || error})` };
+      // Without a model there is nothing real to consolidate. Leave the chat and mood untouched.
+      const fix = provider === 'OpenAI' ? 'Check the connection and try again.' : 'Start Unsloth and try again.';
+      return { ok: false, error: `Sleep needs ${provider === 'OpenAI' ? 'GPT' : 'the local model'}, and it didn't answer. ${fix} Nothing was changed. (${error.message || error})` };
     }
 
+    if (sleepFinishReason === 'length') {
+      return { ok: false, error: 'Sleep’s reply was cut off before it finished. Nothing was changed. Try again with fewer turns.' };
+    }
     if (!consolidated) {
-      return { ok: false, error: 'The local model returned something Sleep could not read. Nothing was changed. Try again.' };
+      return { ok: false, error: `${provider === 'OpenAI' ? 'GPT' : 'The local model'} returned something Sleep could not read. Nothing was changed. Try again.` };
     }
 
     const stagedProposals = [];
@@ -161,6 +169,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       identityRevisionId: getLatestIdentityRevision()?.id,
       trigger,
       mode,
+      provider,
+      model,
       consolidatedTurns: clearedCount,
       proposalsStaged: stagedProposals.length,
       dreamFile: dream.dreamFile,
@@ -173,6 +183,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       ok: true,
       ...lineage,
       mode,
+      provider,
+      model,
       consolidatedTurns: clearedCount,
       stagedProposals,
       dream,

@@ -4,7 +4,7 @@ Steve is an AI co-host with a 3D avatar. Open the cockpit, draw a card, and argu
 
 ## Run Steve
 
-Use Node.js 24. To use OpenAI for chat, put your `STEVE_OPENAI_API_KEY` in a local `.env.local` file. For local chat, leave that key unset and configure an OpenAI-compatible Unsloth endpoint under **Settings → Chat & model**. Sleep consolidation also uses Unsloth.
+Use Node.js 24. To use OpenAI for chat, put your `STEVE_OPENAI_API_KEY` in a local `.env.local` file. For local chat, leave that key unset and configure an OpenAI-compatible Unsloth endpoint under **Settings → Chat & model**. Sleep consolidation uses the same model as chat: GPT when the key is set, Unsloth otherwise.
 
 ~~~sh
 npm ci

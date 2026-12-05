@@ -84,7 +84,7 @@ See the [VRM runtime](public/js/vrm-runtime.js), [VRMA drop-in guide](public/ani
 - **Search the library.** Filter by keyword, day, reaction, activity, or record type. Open a saved fact or episode to see its sources and recent recall.
 - **Local meaning search.** SQLite holds the library. The optional local MiniLM embedding model and sqlite-vec add semantic similarity. Keyword recall works when the index is missing or unavailable. The turn trace shows which retrieval path was used.
 - **Two angles on recall.** The system reserves up to seven places for primary-reaction memories and three for secondary-reaction memories. A relevant untagged fact can fill available context space on the primary side. Relevance gates the results, recall prefers different source exchanges, and recently used memories lose some ranking weight. Selected snippets share an estimated 600-token budget.
-- **Sleep.** **Chat → Memory tools → Run Sleep** consolidates a batch through the local Unsloth model, with a simpler fallback if the call fails. It can propose facts, update learned notes, and write a dream summary. Dreams stay outside live recall. Auto Sleep is optional and off by default.
+- **Sleep.** **Chat → Memory tools → Run Sleep** consolidates a batch with the same model as chat: `gpt-5.6-terra` when the OpenAI key is set, the local Unsloth model otherwise. If the call fails or the reply is cut off, nothing changes. It can propose facts, update learned notes, and write a dream summary. Dreams stay outside live recall. Auto Sleep is optional and off by default.
 
 See [memory storage](server/memory.mjs), [recall and episode admission](server/memory-recall.mjs), [embeddings](server/memory-embeddings.mjs), and [Sleep](server/sleep.mjs).
 
