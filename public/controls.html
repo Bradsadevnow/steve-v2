@@ -291,20 +291,38 @@
         <section id="memory-conversations" class="card memory-card memory-conversations" aria-labelledby="memory-conversations-title">
           <div class="memory-map-heading">
             <h2 id="memory-conversations-title">Conversations</h2>
-            <span id="memory-exchange-state" class="memory-stat-pill" hidden></span>
+            <span id="memory-exchange-count" class="memory-stat-pill" hidden></span>
           </div>
-          <form id="memory-exchange-form" class="memory-exchange-form">
-            <label>Saved conversation <select id="memory-exchange-select" disabled></select></label>
-            <button id="memory-exchange-extract" class="btn primary" type="submit" disabled>Extract memories</button>
-            <button id="memory-exchange-delete" class="btn quiet" type="button" title="Delete this saved conversation. Its chat lines are binned." disabled>Delete</button>
-          </form>
-          <p id="memory-exchange-status" class="subtext" role="status"></p>
-          <p id="memory-exchange-summary" class="subtext"></p>
-          <details id="memory-exchange-preview" hidden>
-            <summary>Preview conversation</summary>
-            <div id="memory-exchange-turns" class="list-box"></div>
-          </details>
-          <div id="memory-exchange-proposals" class="memory-exchange-proposals"></div>
+          <div class="convo-layout">
+            <nav class="convo-list" aria-label="Saved conversations">
+              <p id="memory-exchange-todo-label" class="convo-group-label" hidden></p>
+              <ul id="memory-exchange-todo" class="convo-items"></ul>
+              <details id="memory-exchange-done-group" class="convo-done" hidden>
+                <summary id="memory-exchange-done-label" class="convo-group-label">Done</summary>
+                <ul id="memory-exchange-done" class="convo-items"></ul>
+              </details>
+            </nav>
+            <article id="memory-exchange-detail" class="convo-detail" hidden>
+              <header class="convo-detail-head">
+                <div>
+                  <h3 id="memory-exchange-title" class="convo-detail-title"></h3>
+                  <p id="memory-exchange-summary" class="subtext"></p>
+                </div>
+                <span id="memory-exchange-state" class="memory-stat-pill" hidden></span>
+              </header>
+              <div class="row convo-actions">
+                <button id="memory-exchange-extract" class="btn primary glitter-btn" type="button" disabled>✦ Extract memories</button>
+                <button id="memory-exchange-delete" class="btn quiet" type="button" title="Delete this saved conversation. Its chat lines are binned." disabled>Delete</button>
+              </div>
+              <p id="memory-exchange-status" class="subtext" role="status"></p>
+              <section id="memory-exchange-proposals-box" class="convo-proposals" aria-label="Memories from this conversation" hidden>
+                <h4 class="convo-section-label">Memories from this conversation</h4>
+                <div id="memory-exchange-proposals" class="memory-exchange-proposals"></div>
+              </section>
+              <div id="memory-exchange-turns" class="convo-transcript" aria-label="Conversation"></div>
+              <button id="memory-exchange-more" class="btn sm quiet convo-more" type="button" hidden></button>
+            </article>
+          </div>
         </section>
         <div class="settings-columns memory-library-layout">
           <details id="memory-proposals" class="card memory-card memory-card--proposals">

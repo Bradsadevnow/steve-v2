@@ -691,3 +691,49 @@ test('Behavior tracks stacked moves, holds, waits, and repeated patterns', () =>
   assert.equal(head[2].style.left, '50.00%');
   assert.match(chart['aria-label'], /Head shake on head at 1.3 s/);
 });
+
+test('Conversations are named by their card and split into to-extract and done', async () => {
+  const elements = new Map();
+  const document = {
+    getElementById: id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
+    createElement: () => new Element(),
+  };
+  const now = new Date().toISOString();
+  const exchanges = [
+    { id: 8, createdAt: now, turnCount: 12, status: 'unprocessed', topics: ['What game were you terrible at?'], opener: 'oh dude any Dark Souls game', approvedCount: 0, pendingCount: 0, activities: [] },
+    { id: 7, createdAt: now, turnCount: 3, status: 'unprocessed', topics: [], opener: 'just chatting about lunch', approvedCount: 0, pendingCount: 0, activities: [] },
+    { id: 4, createdAt: now, turnCount: 24, status: 'complete', topics: ['Tech you broke?', 'A DIY project gone wrong?'], opener: '', approvedCount: 5, pendingCount: 0, activities: [] },
+  ];
+  const turns = [
+    { id: 1, role: 'system', text: 'Bring up the topic like Steve…', context: 'What game were you terrible at?', activityId: 'conversation_starters' },
+    { id: 2, role: 'assistant', text: 'Nothing builds fake confidence…', activityId: 'conversation_starters' },
+    { id: 3, role: 'user', text: 'oh dude any Dark Souls game', activityId: 'open_conversation' },
+  ];
+  const original = globalThis.fetch;
+  globalThis.fetch = async url => Response.json(url.endsWith('/exchanges')
+    ? { ok: true, exchanges, available: true }
+    : { ok: true, exchange: { ...exchanges[0], turns, proposals: [] } });
+  try {
+    const panel = new MemoryConversations(document, { activityLabel: id => id, onDecision() {} });
+    panel.visible = true;
+    await panel.load();
+    const text = item => item.children[0].children.map(child => child.textContent);
+    const todo = elements.get('memory-exchange-todo').children;
+    const done = elements.get('memory-exchange-done').children;
+    assert.equal(todo.length, 2);
+    assert.equal(done.length, 1);
+    assert.equal(text(todo[0])[0], 'What game were you terrible at?');
+    assert.equal(text(todo[0])[1], '“oh dude any Dark Souls game”');
+    assert.equal(text(todo[1])[0], '“just chatting about lunch”', 'free chat is named by what you said first');
+    assert.match(text(done[0]).at(-1), /5 memories · \+1 card/);
+    assert.equal(elements.get('memory-exchange-done-group').open, undefined, 'done stays folded');
+    assert.equal(panel.selected, 8, 'opens the newest conversation that still needs work');
+    const transcript = elements.get('memory-exchange-turns').children;
+    assert.equal(transcript[0].className, 'convo-divider');
+    assert.equal(transcript[0].textContent, 'Card · What game were you terrible at?');
+    assert.equal(transcript[1].className, 'convo-bubble convo-bubble--steve');
+    assert.equal(elements.get('memory-exchange-extract').hidden, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

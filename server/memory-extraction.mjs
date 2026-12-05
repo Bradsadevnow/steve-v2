@@ -22,18 +22,28 @@ const prompt = [
 
 const exchangeQuery = `SELECT x.id, x.created_at AS createdAt, x.activity_refs_json,
     json_array_length(x.source_turn_ids) AS turnCount,
-    substr(json_extract(x.turns_json, '$[0].content'), 1, 120) AS preview,
+    substr(json_extract(x.turns_json, '$[0].content'), 1, 120) AS preview, x.turns_json,
     r.started_at, r.finished_at,
     (SELECT count(*) FROM memory_proposals p WHERE p.extraction_id = x.id) AS proposalCount,
-    (SELECT count(*) FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'pending') AS pendingCount
+    (SELECT count(*) FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'pending') AS pendingCount,
+    (SELECT count(*) FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'approved') AS approvedCount
   FROM training_exchanges x LEFT JOIN memory_extractions r ON r.exchange_id = x.id`;
 
+/** What the conversation was about: the cards drawn in it, in order, and the first thing the user said. */
+function exchangeTopics(turnsJson) {
+  const turns = JSON.parse(turnsJson);
+  const topics = [...new Set(turns.filter(turn => turn.activity_id !== 'open_conversation')
+    .map(turn => turn.activity?.context?.summary).filter(Boolean))];
+  const opener = turns.find(turn => turn.role === 'user')?.content ?? '';
+  return { topics, opener: opener.replace(/\s+/gu, ' ').trim().slice(0, 140) };
+}
+
 function describeExchange(row) {
-  const { activity_refs_json, started_at, finished_at, ...exchange } = row;
+  const { activity_refs_json, started_at, finished_at, turns_json, ...exchange } = row;
   const status = finished_at ? (row.pendingCount ? 'pending' : 'complete')
     : started_at > Date.now() - LEASE_MS ? 'processing' : 'unprocessed';
   return {
-    ...exchange, status, processedAt: finished_at,
+    ...exchange, ...exchangeTopics(turns_json), status, processedAt: finished_at,
     activities: [...new Set(JSON.parse(activity_refs_json).map(ref => ref.activity_id))],
   };
 }

@@ -10,10 +10,29 @@ async function request(url, options) {
 }
 
 function stateLabel(exchange) {
-  if (exchange.status === 'pending') return `Proposals pending · ${exchange.pendingCount}`;
-  if (exchange.status === 'complete') return exchange.proposalCount ? 'Complete' : 'Complete · No memories found';
-  return exchange.status === 'processing' ? 'Extracting…' : 'Unprocessed';
+  if (exchange.status === 'pending') return `${exchange.pendingCount} to review`;
+  if (exchange.status === 'complete') return 'Done';
+  return exchange.status === 'processing' ? 'Extracting…' : 'Not extracted';
 }
+
+/** Today 1:09 PM, Yesterday 9:40 PM, or Dec 4 · 7:16 PM. */
+function when(timestamp) {
+  const date = new Date(timestamp);
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(timestamp).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${time}`;
+}
+
+/** A conversation is named by the card it started from; free chat falls back to the first thing you said. */
+function title(exchange) {
+  return exchange.topics?.[0] || (exchange.opener ? `“${exchange.opener.slice(0, 70)}${exchange.opener.length > 70 ? '…' : ''}”` : `Conversation #${exchange.id}`);
+}
+
+const plural = (count, word) => `${count} ${count === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
+const isDone = exchange => exchange.status === 'complete';
+const TRANSCRIPT_PREVIEW = 6;
 
 function element(document, tag, text, className) {
   const el = document.createElement(tag);
@@ -45,26 +64,35 @@ export class MemoryConversations {
     this.activityLabel = activityLabel;
     this.onDecision = onDecision;
     const get = id => document.getElementById(`memory-exchange-${id}`);
-    this.select = get('select');
-    this.form = get('form');
+    this.todoList = get('todo');
+    this.todoLabel = get('todo-label');
+    this.doneGroup = get('done-group');
+    this.doneLabel = get('done-label');
+    this.doneList = get('done');
+    this.count = get('count');
+    this.detailBox = get('detail');
+    this.title = get('title');
     this.state = get('state');
     this.extract = get('extract');
     this.remove = get('delete');
     this.status = get('status');
     this.summary = get('summary');
-    this.preview = get('preview');
     this.turns = get('turns');
+    this.more = get('more');
     this.proposals = get('proposals');
+    this.proposalsBox = get('proposals-box');
     this.panel = document.getElementById('memory-conversations');
     this.exchanges = [];
+    this.selected = null;
     this.detail = null;
     this.version = 0;
-    this.select.addEventListener('change', () => this.loadDetail(Number(this.select.value)));
-    this.form.addEventListener('submit', event => {
-      event.preventDefault();
-      this.extractSelected();
-    });
+    this.showAll = false;
+    this.extract.addEventListener('click', () => this.extractSelected());
     this.remove.addEventListener('click', () => this.deleteSelected());
+    this.more.addEventListener('click', () => {
+      this.showAll = !this.showAll;
+      this.renderTranscript();
+    });
   }
 
   setVisible(visible) {
@@ -73,14 +101,18 @@ export class MemoryConversations {
     else clearTimeout(this.pollTimer);
   }
 
-  async load(preferred = Number(this.select.value)) {
+  async load(preferred = this.selected) {
     try {
       const result = await request(endpoint);
       if (!this.visible || this.busy) return;
       this.exchanges = result.exchanges;
       this.available = result.available;
-      this.renderOptions(preferred);
-      if (this.select.value) await this.loadDetail(Number(this.select.value));
+      // Open the one asked for, else the newest that still needs work, else the newest.
+      const pick = this.exchanges.find(exchange => exchange.id === preferred)
+        ?? this.exchanges.find(exchange => !isDone(exchange)) ?? this.exchanges[0];
+      this.selected = pick?.id ?? null;
+      this.renderList();
+      if (pick) await this.loadDetail(pick.id);
       else this.render();
     } catch (error) {
       this.status.textContent = error.message;
@@ -92,22 +124,50 @@ export class MemoryConversations {
     if (!this.busy) this.load(id);
   }
 
-  renderOptions(preferred) {
-    this.select.innerHTML = '';
-    if (!this.exchanges.length) {
-      const option = element(this.document, 'option', 'No saved conversations');
-      option.value = '';
-      this.select.append(option);
-      this.select.value = '';
-      return;
+  select(id) {
+    if (this.busy || id === this.selected) return;
+    this.selected = id;
+    this.showAll = false;
+    this.renderList();
+    this.loadDetail(id);
+  }
+
+  renderList() {
+    const todo = this.exchanges.filter(exchange => !isDone(exchange));
+    const done = this.exchanges.filter(isDone);
+    this.count.textContent = todo.length ? `${todo.length} to extract` : `${this.exchanges.length} saved`;
+    this.count.hidden = !this.exchanges.length;
+    this.todoLabel.textContent = todo.length ? `To extract · ${todo.length}` : 'All caught up';
+    this.todoLabel.hidden = !this.exchanges.length;
+    this.doneLabel.textContent = `Done · ${done.length}`;
+    this.doneGroup.hidden = !done.length;
+    // Keep Done folded unless the open conversation lives there.
+    if (done.some(exchange => exchange.id === this.selected)) this.doneGroup.open = true;
+    this.todoList.innerHTML = '';
+    this.doneList.innerHTML = '';
+    for (const exchange of todo) this.todoList.append(this.listItem(exchange));
+    for (const exchange of done) this.doneList.append(this.listItem(exchange));
+  }
+
+  listItem(exchange) {
+    const item = element(this.document, 'li');
+    const button = element(this.document, 'button', undefined, 'convo-item');
+    button.type = 'button';
+    button.dataset.state = exchange.status;
+    button.setAttribute('aria-current', String(exchange.id === this.selected));
+    button.addEventListener('click', () => this.select(exchange.id));
+    const extraCards = Math.max(0, (exchange.topics?.length || 0) - 1);
+    const meta = isDone(exchange)
+      ? [when(exchange.createdAt), exchange.approvedCount ? plural(exchange.approvedCount, 'memory') : 'No memories kept']
+      : [when(exchange.createdAt), plural(exchange.turnCount, 'message'), ...(exchange.status === 'pending' ? [stateLabel(exchange)] : [])];
+    if (extraCards) meta.push(`+${plural(extraCards, 'card')}`);
+    button.append(element(this.document, 'span', title(exchange), 'convo-item-title'));
+    if (!isDone(exchange) && exchange.opener && exchange.topics?.length) {
+      button.append(element(this.document, 'span', `“${exchange.opener}”`, 'convo-item-opener'));
     }
-    for (const exchange of this.exchanges) {
-      const option = element(this.document, 'option',
-        `#${exchange.id} · ${dateTime(exchange.createdAt)} · ${stateLabel(exchange)}${exchange.preview ? ` · ${exchange.preview.replace(/\s+/gu, ' ').slice(0, 65)}` : ''}`);
-      option.value = String(exchange.id);
-      this.select.append(option);
-    }
-    this.select.value = String(this.exchanges.some(exchange => exchange.id === preferred) ? preferred : this.exchanges[0].id);
+    button.append(element(this.document, 'span', meta.join(' · '), 'convo-item-meta'));
+    item.append(button);
+    return item;
   }
 
   async loadDetail(id, { quiet = false } = {}) {
@@ -115,7 +175,6 @@ export class MemoryConversations {
     const version = ++this.version;
     if (!quiet) {
       this.detail = null;
-      this.preview.open = false;
       this.status.textContent = 'Loading conversation…';
       this.renderContent();
     }
@@ -132,9 +191,11 @@ export class MemoryConversations {
   }
 
   setDetail(exchange) {
+    const { turns, proposals, ...summary } = exchange;
     this.detail = exchange;
-    this.exchanges = this.exchanges.map(item => item.id === exchange.id ? exchange : item);
-    this.renderOptions(exchange.id);
+    this.selected = exchange.id;
+    this.exchanges = this.exchanges.map(item => item.id === exchange.id ? summary : item);
+    this.renderList();
     this.render();
   }
 
@@ -150,37 +211,55 @@ export class MemoryConversations {
   }
 
   updateButtons() {
-    this.select.disabled = Boolean(this.busy || !this.exchanges.length);
     this.extract.disabled = Boolean(this.busy || !this.available || this.detail?.status !== 'unprocessed');
-    this.extract.hidden = Boolean(this.detail && !['unprocessed', 'processing'].includes(this.detail.status));
+    this.extract.hidden = Boolean(!this.detail || !['unprocessed', 'processing'].includes(this.detail.status));
     this.remove.disabled = Boolean(this.busy || !this.detail || this.detail.status === 'processing');
+    this.remove.hidden = !this.detail;
   }
 
   renderContent() {
     const detail = this.detail;
+    this.detailBox.hidden = !this.exchanges.length;
+    this.title.textContent = detail ? title(detail) : '';
     this.state.hidden = !detail;
     this.state.textContent = detail ? stateLabel(detail) : '';
     this.state.dataset.state = detail?.status || '';
     this.summary.textContent = detail
-      ? [`${detail.turnCount} messages`, ...detail.activities.map(this.activityLabel)].join(' · ') : '';
-    this.preview.hidden = !detail;
-    this.turns.innerHTML = '';
+      ? [when(detail.createdAt), plural(detail.turnCount, 'message'), detail.activities.map(this.activityLabel).join(' → ')].join(' · ') : '';
     this.proposals.innerHTML = '';
-    if (!detail) return;
-    for (const turn of detail.turns) {
-      const row = element(this.document, 'div', undefined, 'memory-exchange-turn');
-      row.append(
-        element(this.document, 'p', `${{ user: 'You', assistant: 'Steve' }[turn.role] || 'Activity'} · Message #${turn.id} · ${this.activityLabel(turn.activityId)}`, 'subtext'),
-        element(this.document, 'p', turn.text, 'memory-exchange-text'),
-      );
-      this.turns.append(row);
+    this.proposalsBox.hidden = !detail?.proposals?.length;
+    if (detail) for (const proposal of detail.proposals) this.renderProposal(proposal);
+    this.renderTranscript();
+  }
+
+  renderTranscript() {
+    const turns = this.detail?.turns || [];
+    this.turns.innerHTML = '';
+    const shown = this.showAll ? turns : turns.slice(0, TRANSCRIPT_PREVIEW);
+    for (const turn of shown) this.turns.append(this.turnRow(turn));
+    this.more.hidden = turns.length <= TRANSCRIPT_PREVIEW;
+    this.more.textContent = this.showAll ? 'Show less' : `Show all ${turns.length} messages`;
+  }
+
+  turnRow(turn) {
+    if (turn.role !== 'user' && turn.role !== 'assistant') {
+      // Stage directions and activity changes become a small divider instead of a wall of instructions.
+      const label = turn.context ? `Card · ${turn.context}` : turn.text.split(/[.\n]/u)[0];
+      const divider = element(this.document, 'p', label, 'convo-divider');
+      divider.title = turn.text;
+      return divider;
     }
-    for (const proposal of detail.proposals) this.renderProposal(proposal);
+    const bubble = element(this.document, 'div', undefined, `convo-bubble convo-bubble--${turn.role === 'user' ? 'you' : 'steve'}`);
+    const who = element(this.document, 'span', turn.role === 'user' ? 'You' : 'Steve', 'convo-bubble-who');
+    who.title = `Message #${turn.id} · ${this.activityLabel(turn.activityId)}`;
+    bubble.append(who, element(this.document, 'p', turn.text, 'convo-bubble-text'));
+    return bubble;
   }
 
   renderProposal(proposal) {
     const pending = proposal.status === 'pending';
     const row = element(this.document, 'article', undefined, 'memory-item memory-exchange-proposal');
+    row.dataset.status = proposal.status;
     const meta = [actionLabel[proposal.action], pending ? '' : proposal.status === 'approved' ? 'Approved' : 'Dismissed'].filter(Boolean);
     row.append(element(this.document, 'p', meta.join(' · '), 'memory-meta-tag'),
       element(this.document, 'h3', proposal.fact), element(this.document, 'p', proposal.rationale, 'subtext'));
@@ -223,7 +302,7 @@ export class MemoryConversations {
     if (this.busy || !this.detail || this.detail.status === 'processing') return;
     const { id, turnCount } = this.detail;
     const confirmed = this.document.defaultView?.confirm(
-      `Delete saved conversation #${id} (${turnCount} messages)? Its dream and any pending or dismissed suggestions from it are removed too. This can't be undone.`);
+      `Delete “${title(this.detail)}” (${turnCount} messages)? Its dream and any pending or dismissed suggestions from it are removed too. This can't be undone.`);
     if (!confirmed) return;
     this.busy = true;
     this.status.textContent = '';
@@ -232,8 +311,9 @@ export class MemoryConversations {
       await request(`${endpoint}/${id}`, { method: 'DELETE' });
       this.busy = false;
       this.detail = null;
-      await this.load(0);
-      this.status.textContent = `Deleted conversation #${id}.`;
+      this.selected = null;
+      await this.load(null);
+      this.status.textContent = 'Conversation deleted.';
     } catch (error) {
       this.busy = false;
       this.render();
