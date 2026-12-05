@@ -709,6 +709,8 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.equal(consolidation.startConsolidation().busy, true, 'one run at a time');
   const run = await first.done;
   assert.equal(run.status, 'complete');
+  assert.match(run.steps.snapshot, /before-consolidation$/, 'every run snapshots Steve first');
+  assert.ok(fs.existsSync(path.join(root, 'data', 'snapshots', run.steps.snapshot, 'steve.db')));
   assert.deepEqual(calls, { self: 1, links: 1, dream: 1, identity: 1 });
   assert.deepEqual(run.steps.self, { conversations: 1, proposals: 1 });
   assert.equal(run.steps.links.added, 1);
@@ -747,4 +749,46 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.ok(identityRequest.currentNotes.includes('Elden Ring'));
   assert.equal(second.steps.identity.unchanged, true);
   assert.equal(consolidation.getConsolidation().pendingIdentity, null);
+});
+
+test('memory snapshots restore Steve exactly, and a restore can itself be undone', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { listSnapshots, restoreSnapshot, takeSnapshot } = await import('../server/memory-snapshots.mjs');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-snapshot-test-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const dbPath = path.join(dataDir, 'steve.db');
+  let db = new DatabaseSync(dbPath);
+  db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE ltm_facts (id INTEGER PRIMARY KEY, fact TEXT, generation INTEGER, status TEXT);
+    INSERT INTO ltm_facts (fact, generation, status) VALUES ('Brad 100%ed Elden Ring.', 2, 'active');`);
+  fs.writeFileSync(path.join(dataDir, 'identity_context_v2.md'), 'before');
+  fs.mkdirSync(path.join(dataDir, 'dreams'));
+  fs.writeFileSync(path.join(dataDir, 'dreams', 'one.md'), 'first dream');
+
+  const before = takeSnapshot({ dataDir, db, label: 'Before consolidation' });
+  assert.match(before.name, /before-consolidation$/);
+  assert.equal(before.counts.memories, 1);
+  assert.equal(before.counts.links, null, 'missing tables count as unknown, not zero');
+
+  // Consolidation changes things.
+  db.exec("INSERT INTO ltm_facts (fact, generation, status) VALUES ('A bad memory.', 2, 'active')");
+  fs.writeFileSync(path.join(dataDir, 'identity_context_v2.md'), 'after');
+  fs.writeFileSync(path.join(dataDir, 'dreams', 'two.md'), 'second dream');
+  db.close();
+
+  assert.throws(() => restoreSnapshot({ dataDir, name: 'nope' }), /No snapshot named/);
+  const { restored, safety } = restoreSnapshot({ dataDir, name: before.name });
+  assert.equal(restored.name, before.name);
+  db = new DatabaseSync(dbPath);
+  assert.deepEqual(db.prepare('SELECT fact FROM ltm_facts').all().map(row => row.fact), ['Brad 100%ed Elden Ring.']);
+  db.close();
+  assert.equal(fs.readFileSync(path.join(dataDir, 'identity_context_v2.md'), 'utf8'), 'before');
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, 'dreams')), ['one.md']);
+
+  // The state the restore replaced was saved too.
+  assert.equal(safety.counts.memories, 2);
+  assert.deepEqual(listSnapshots(dataDir).map(snap => snap.name).sort(), [before.name, safety.name].sort());
+  restoreSnapshot({ dataDir, name: safety.name });
+  db = new DatabaseSync(dbPath);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ltm_facts').get().n, 2);
+  db.close();
 });

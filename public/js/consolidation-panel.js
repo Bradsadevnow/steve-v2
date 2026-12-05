@@ -134,6 +134,7 @@ export class ConsolidationPanel {
       : running ? ''
         : lastRun?.status === 'failed' ? `The last run didn’t finish: ${lastRun.error || 'every step failed'}.`
           : lastRun ? `Last run ${when(lastRun.finishedAt || lastRun.startedAt)}.` : 'Steve hasn’t consolidated yet.';
+    if (!running && lastRun?.steps?.snapshot) this.status.textContent += ` Snapshot before it: ${lastRun.steps.snapshot}`;
     this.renderProposal();
   }
 

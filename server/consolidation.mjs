@@ -5,7 +5,8 @@
 // 4. Identity: a proposed rewrite of Steve's notes, built only from approved memories and links.
 // Nothing here changes a memory, a link, or the identity without review. Dreams are fiction and kept as written.
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
-import { getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
+import { takeSnapshot } from './memory-snapshots.mjs';
+import { DATA_DIR, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
 import { listMemoryLinks, suggestMemoryLinks } from './memory-links.mjs';
 
@@ -69,16 +70,23 @@ export function getConsolidation() {
 
 /**
  * Starts a run in the background. Returns at once with its ID and a promise for the finished run.
- * Only one run at a time.
+ * Only one run at a time. Steve's memory is snapshotted first; without a snapshot the run does not start.
  */
-export function startConsolidation() {
+export function startConsolidation({ dataDir = DATA_DIR } = {}) {
   if (active) return { busy: true };
   const config = getOpenAiConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before running consolidation.');
   const d = getDb();
-  const runId = Number(d.prepare("INSERT INTO consolidation_runs (started_at, status) VALUES (?, 'running')").run(new Date().toISOString()).lastInsertRowid);
+  let snapshot;
+  try {
+    snapshot = takeSnapshot({ dataDir, db: d, label: 'before-consolidation' });
+  } catch (error) {
+    throw new Error(`Couldn’t save a snapshot of Steve’s memory, so consolidation didn’t start. (${error.message})`);
+  }
+  const runId = Number(d.prepare("INSERT INTO consolidation_runs (started_at, status, steps_json) VALUES (?, 'running', ?)")
+    .run(new Date().toISOString(), JSON.stringify({ snapshot: snapshot.name })).lastInsertRowid);
   active = { runId, step: 'self' };
-  const done = execute(runId, config).finally(() => { active = null; });
+  const done = execute(runId, config, snapshot.name).finally(() => { active = null; });
   return { runId, done };
 }
 
@@ -91,9 +99,11 @@ async function step(steps, name, work) {
   }
 }
 
-async function execute(runId, config) {
+const RUN_STEPS = ['self', 'links', 'dream', 'identity'];
+
+async function execute(runId, config, snapshot) {
   const d = getDb();
-  const steps = {};
+  const steps = { snapshot };
   const scope = sinceLastRun(d);
   try {
     await step(steps, 'self', async () => {
@@ -119,7 +129,7 @@ async function execute(runId, config) {
       return { id: dream.id, title: dream.title };
     });
     await step(steps, 'identity', () => proposeIdentity(runId, config));
-    const failed = Object.values(steps).every(result => result.error);
+    const failed = RUN_STEPS.every(name => steps[name]?.error);
     d.prepare(`UPDATE consolidation_runs SET status = ?, finished_at = ?, error = ?, exchange_ids_json = ?, memory_ids_json = ?, steps_json = ?
       WHERE id = ?`).run(failed ? 'failed' : 'complete', new Date().toISOString(), failed ? 'Every step failed.' : null,
       JSON.stringify(failed ? [] : scope.exchanges), JSON.stringify(failed ? [] : scope.memories), JSON.stringify(steps), runId);
