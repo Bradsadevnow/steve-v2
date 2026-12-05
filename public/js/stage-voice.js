@@ -2,6 +2,9 @@ import { AudioLipSync } from './lip-sync.js';
 
 const LEAD_SECONDS = 0.06;      // a little cushion before the first chunk of a phrase
 const REJECTED_LIMIT = 32;
+// Steve's voice comes out quiet; boost what reaches the speakers. Lip sync listens before the boost,
+// so his mouth moves the same, and a limiter catches loud peaks like laughs instead of letting them crackle.
+const OUTPUT_GAIN = 2.5;
 const MUTED_KEY = 'steve.stageVoice.muted';   // set only when someone mutes Steve on purpose
 
 const storedMute = () => { try { return localStorage.getItem(MUTED_KEY) === '1'; } catch { return false; } };
@@ -50,7 +53,15 @@ export class StageVoice {
       const analyser = this.context.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0;
-      source.connect(analyser).connect(this.context.destination);
+      const boost = this.context.createGain();
+      boost.gain.value = OUTPUT_GAIN;
+      const limiter = this.context.createDynamicsCompressor();
+      limiter.threshold.value = -3;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.15;
+      source.connect(analyser).connect(boost).connect(limiter).connect(this.context.destination);
       // Streamed speech joins the same analyser, so lip sync follows it too.
       this.streamBus = this.context.createGain();
       this.streamBus.connect(analyser);
