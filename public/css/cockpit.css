@@ -105,12 +105,25 @@ h1, h2, h3, .btn, .view-btn, summary { font-family: var(--label); }
 .sticker-behavior { width: 86px; height: 30px; background: url("/assets/behavior.png") center / contain no-repeat; }
 .sticker-dreams { width: 89px; height: 30px; background: url("/assets/dreams.png") center / contain no-repeat; }
 .sticker-manage-cards { width: 108px; height: 34px; background: url("/assets/manage-cards.png") center / contain no-repeat; }
-.sticker-memory {
-  width: 134px;
-  height: 38px;
-  flex: 0 1 134px;
+/* Memory and Identity are cut from the one "Memory & Identity" sticker; the cut edges fade out. */
+.sticker-memory, .sticker-identity {
+  --s: .072px;
+  height: calc(460 * var(--s));
   min-width: 0;
-  background: url("/assets/memory-identity.png") center / contain no-repeat;
+  background: url("/assets/memory-identity.png") no-repeat;
+  background-size: calc(2172 * var(--s)) auto;
+}
+.sticker-memory {
+  width: calc(952 * var(--s));
+  background-position: calc(-38 * var(--s)) calc(-140 * var(--s));
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 8%);
+  mask-image: linear-gradient(to left, transparent, #000 8%);
+}
+.sticker-identity {
+  width: calc(948 * var(--s));
+  background-position: calc(-1172 * var(--s)) calc(-140 * var(--s));
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10%);
+  mask-image: linear-gradient(to right, transparent, #000 10%);
 }
 .connection {
   justify-self: end;
@@ -1135,3 +1148,47 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .memory-list-heading { margin: 8px 2px 2px; font: 700 .72rem var(--label); letter-spacing: .06em; text-transform: uppercase; color: #bae6fd; }
 .memory-list-heading--steve { color: #ffd98a; }
 .memory-list-item[data-about="steve"] { border-left: 3px solid #ffd98a; }
+/* Countdown to Steve consolidating on his own. */
+.consolidate-auto { display: flex; align-items: center; gap: 10px; }
+.consolidate-pips { display: inline-flex; gap: 5px; }
+.consolidate-pip { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #f58ad566; background: transparent; transition: background .3s ease, box-shadow .3s ease; }
+.consolidate-pip[data-filled="true"] { background: #f58ad5; box-shadow: 0 0 8px #f58ad5aa; }
+/* Collapsible cards: the heading stays, everything else folds away. */
+.card-heading-end { display: flex; align-items: center; gap: 8px; }
+.card-collapse {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted);
+  transition: color .2s ease, border-color .2s ease;
+}
+.card-collapse::before { content: "▾"; font-size: .9rem; transition: transform .2s ease; }
+.card-collapse:hover { color: var(--text); border-color: color-mix(in srgb, var(--pink) 50%, var(--border)); }
+[data-collapsed="true"] .card-collapse::before { transform: rotate(-90deg); }
+.memory-card[data-collapsed="true"] > :not(.memory-map-heading) { display: none; }
+.memory-card[data-collapsed="true"] .memory-map-heading .subtext { display: none; }
+
+/* Identity page: the layers of Steve's prompt, top to bottom. */
+.identity-page { display: grid; gap: 14px; align-content: start; }
+.identity-page .identity-proposal { border-top-color: #f58ad5; }
+.identity-page h2 { margin: 0 0 4px; }
+.identity-stack { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.identity-layer { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--well); }
+.identity-layer-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.identity-layer-head h3 { margin: 0; font-size: .98rem; }
+.identity-layer-num {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font: 700 .75rem var(--label); color: #1b1326; background: linear-gradient(135deg, #ff9ad8, #c49bff);
+  box-shadow: 0 0 10px #f58ad566; align-self: center;
+}
+.identity-charter { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: .86rem; line-height: 1.5; }
+.identity-charter li::marker { content: "✦  "; color: #f58ad5; }
+.identity-prompt-text { margin: 0; white-space: pre-wrap; font-size: .84rem; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
+.identity-prompt-text--full {
+  max-height: 460px; overflow: auto; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: #0f0a14; font: .76rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; color: #e9dcff;
+}
+.identity-layer .identity-dossier { max-height: none; }
+.identity-versions { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.identity-version { border: 1px solid var(--border); border-radius: 10px; background: var(--well); padding: 8px 12px; }
+.identity-version[data-current="true"] { border-color: #c084fc88; }
+.identity-version > summary { cursor: pointer; font: 700 .84rem var(--label); color: var(--muted); }
+.identity-version[open] > summary { margin-bottom: 8px; color: var(--text); }

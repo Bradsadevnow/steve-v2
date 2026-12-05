@@ -723,10 +723,15 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   memory.admitFact({ key: 'souls_games_interest', fact: 'The user plays Dark Souls games.' });
   assert.deepEqual(consolidation.getConsolidation().waiting, { conversations: 1, memories: 2, selfBacklog: 1 });
 
-  const first = consolidation.startConsolidation();
+  // One reviewed conversation isn't enough to start a run on its own; at a threshold of one it is.
+  assert.deepEqual(consolidation.getConsolidation().auto, { every: 5, ready: 1 });
+  assert.equal(consolidation.maybeAutoConsolidate(), null);
+  const first = consolidation.maybeAutoConsolidate({ every: 1 });
   assert.equal(consolidation.startConsolidation().busy, true, 'one run at a time');
   const run = await first.done;
   assert.equal(run.status, 'complete');
+  assert.equal(run.steps.trigger, 'auto');
+  assert.equal(consolidation.maybeAutoConsolidate({ every: 1 }), null, 'covered conversations do not start another run');
   assert.match(run.steps.snapshot, /before-consolidation$/, 'every run snapshots Steve first');
   assert.ok(fs.existsSync(path.join(root, 'data', 'snapshots', run.steps.snapshot, 'steve.db')));
   assert.deepEqual(calls, { self: 1, links: 1, dream: 1, identity: 1 });
@@ -759,6 +764,7 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   memory.reviewProposal(selfProposal.id, 'approved');
   identityReply = { unchanged: true };
   const second = await consolidation.startConsolidation().done;
+  assert.equal(second.steps.trigger, 'manual');
   assert.equal(second.steps.dream.skipped, 'Nothing new to dream about.');
   assert.equal(second.steps.self.conversations, 0);
   assert.equal(calls.links, 2, 'the new self-memory is linked to the rest');

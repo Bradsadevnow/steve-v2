@@ -27,7 +27,11 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 17; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 17;
+// The exact system prompt of Steve's latest reply, kept in memory (never saved) so the Identity page can show it.
+let lastPrompt = null;
+export const getLastPrompt = () => lastPrompt;
+export const getConversationPrompt = () => CONVERSATION_CONTRACT; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
@@ -258,6 +262,10 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   });
 
   const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
+  lastPrompt = {
+    systemPrompt, promptVersion, at: new Date().toISOString(), activity: activity.label,
+    historyMessages: activeMessages.length, recalled: recalled.memories.length,
+  };
 
   // 3. Model proposal
   let rawModelOutput = '';

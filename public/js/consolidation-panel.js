@@ -55,15 +55,19 @@ export function renderIdentityMarkdown(document, parent, markdown) {
 }
 
 export class ConsolidationPanel {
-  constructor(document, { onFinished = () => {}, onIdentityReviewed = () => {} } = {}) {
+  constructor(document, { onFinished = () => {}, onIdentityReviewed = () => {}, onState = () => {} } = {}) {
     this.document = document;
     this.onFinished = onFinished;
+    this.onState = onState;
     this.onIdentityReviewed = onIdentityReviewed;
     const get = id => document.getElementById(id);
     this.runButton = get('consolidate-run');
     this.waiting = get('consolidate-waiting');
     this.steps = get('consolidate-steps');
     this.status = get('consolidate-status');
+    this.autoMeter = get('consolidate-auto');
+    this.autoLabel = get('consolidate-auto-label');
+    this.autoPips = get('consolidate-auto-pips');
     this.proposalBox = get('identity-proposal');
     this.proposalChanges = get('identity-proposal-changes');
     this.proposalNotes = get('identity-proposal-notes');
@@ -95,6 +99,7 @@ export class ConsolidationPanel {
     const previous = this.state;
     this.state = state;
     this.render();
+    this.onState(state);
     if (state.running && this.visible) this.pollTimer = setTimeout(() => this.load(), 1500);
     // Also catches a run that finished while the tab was elsewhere.
     const newRun = previous && state.lastRun?.id && state.lastRun.id !== previous.lastRun?.id;
@@ -110,6 +115,19 @@ export class ConsolidationPanel {
     if (waiting.memories) parts.push(`${waiting.memories} new ${waiting.memories === 1 ? 'memory' : 'memories'}`);
     if (waiting.selfBacklog) parts.push(`${plural(waiting.selfBacklog, 'conversation')} to search for Steve`);
     this.waiting.textContent = parts.length ? parts.join(' · ') : 'Nothing new since the last run';
+    if (this.state.auto) {
+      const { every, ready } = this.state.auto;
+      this.autoMeter.hidden = false;
+      this.autoMeter.title = `Steve consolidates on his own after ${every} reviewed conversations.`;
+      this.autoLabel.textContent = running ? 'Consolidating…' : `Runs on its own at ${every} reviewed · ${Math.min(ready, every)} of ${every}`;
+      this.autoPips.innerHTML = '';
+      for (let index = 0; index < every; index++) {
+        const pip = this.document.createElement('span');
+        pip.className = 'consolidate-pip';
+        if (index < ready) pip.dataset.filled = 'true';
+        this.autoPips.append(pip);
+      }
+    }
     const showSteps = running || lastRun;
     this.steps.hidden = !showSteps;
     this.steps.innerHTML = '';
@@ -135,7 +153,7 @@ export class ConsolidationPanel {
     this.status.textContent = !available ? 'Configure Steve’s GPT connection to consolidate.'
       : running ? ''
         : lastRun?.status === 'failed' ? `The last run didn’t finish: ${lastRun.error || 'every step failed'}.`
-          : lastRun ? `Last run ${when(lastRun.finishedAt || lastRun.startedAt)}.` : 'Steve hasn’t consolidated yet.';
+          : lastRun ? `Last run ${when(lastRun.finishedAt || lastRun.startedAt)}${lastRun.steps?.trigger === 'auto' ? ', on its own' : ''}.` : 'Steve hasn’t consolidated yet.';
     if (!running && lastRun?.steps?.snapshot) this.status.textContent += ` Snapshot before it: ${lastRun.steps.snapshot}`;
     this.renderProposal();
   }

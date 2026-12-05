@@ -616,6 +616,14 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(mapped.recallHistory[0].bucket, 'topic');
   assert.deepEqual(mapped.sources, [], 'a recall receipt is independent from source evidence');
 
+  // The Identity page sees exactly what Steve was last told.
+  const identity = await (await fetch(base + '/api/identity')).json();
+  assert.equal(identity.ok, true);
+  assert.match(identity.conversationPrompt, /a friend, not a host/);
+  assert.ok(identity.lastPrompt.systemPrompt.includes(identity.conversationPrompt), 'the last prompt carries the conversation prompt');
+  assert.ok(identity.charter.every(line => identity.lastPrompt.systemPrompt.includes(line)), 'and the charter');
+  assert.ok(Array.isArray(identity.versions));
+
   // Snapshots: save one, change memory, restore it while Steve keeps running, then undo the restore.
   const snap = await (await post('/api/memory/snapshots', { label: 'Before stubs go away' })).json();
   assert.equal(snap.ok, true);

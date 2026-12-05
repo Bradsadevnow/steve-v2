@@ -55,10 +55,36 @@ function sinceLastRun(d) {
   };
 }
 
+// Steve consolidates on his own once this many conversations are extracted and fully reviewed since the last run.
+export const AUTO_EVERY = 5;
+const AUTO_RETRY_MS = 30 * 60 * 1000;
+
+/** Conversations since the last run whose extraction is done and whose suggestions are all reviewed. */
+function reviewedSinceLastRun(d, scope = sinceLastRun(d)) {
+  const done = new Set(d.prepare(`SELECT x.id FROM training_exchanges x JOIN memory_extractions r ON r.exchange_id = x.id
+    WHERE r.finished_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'pending')`).all().map(row => row.id));
+  return scope.exchanges.filter(id => done.has(id));
+}
+
+/**
+ * Starts a run if enough reviewed conversations have piled up. Called after you review or extract.
+ * Returns the started run, or null. A run that failed recently isn't retried automatically for a while.
+ */
+export function maybeAutoConsolidate({ every = AUTO_EVERY, dataDir = DATA_DIR } = {}) {
+  if (active || !getOpenAiConfig()) return null;
+  const d = getDb();
+  if (reviewedSinceLastRun(d).length < every) return null;
+  const last = d.prepare('SELECT status, started_at FROM consolidation_runs ORDER BY id DESC LIMIT 1').get();
+  if (last?.status === 'failed' && Date.now() - Date.parse(last.started_at) < AUTO_RETRY_MS) return null;
+  return startConsolidation({ dataDir, trigger: 'auto' });
+}
+
 export function getConsolidation() {
   const d = getDb();
   const pending = sinceLastRun(d);
   return {
+    auto: { every: AUTO_EVERY, ready: reviewedSinceLastRun(d, pending).length },
     running: Boolean(active),
     step: active?.step ?? null,
     available: Boolean(getOpenAiConfig()),
@@ -72,7 +98,7 @@ export function getConsolidation() {
  * Starts a run in the background. Returns at once with its ID and a promise for the finished run.
  * Only one run at a time. Steve's memory is snapshotted first; without a snapshot the run does not start.
  */
-export function startConsolidation({ dataDir = DATA_DIR } = {}) {
+export function startConsolidation({ dataDir = DATA_DIR, trigger = 'manual' } = {}) {
   if (active) return { busy: true };
   const config = getOpenAiConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before running consolidation.');
@@ -84,9 +110,9 @@ export function startConsolidation({ dataDir = DATA_DIR } = {}) {
     throw new Error(`Couldn’t save a snapshot of Steve’s memory, so consolidation didn’t start. (${error.message})`);
   }
   const runId = Number(d.prepare("INSERT INTO consolidation_runs (started_at, status, steps_json) VALUES (?, 'running', ?)")
-    .run(new Date().toISOString(), JSON.stringify({ snapshot: snapshot.name })).lastInsertRowid);
+    .run(new Date().toISOString(), JSON.stringify({ snapshot: snapshot.name, trigger })).lastInsertRowid);
   active = { runId, step: 'self' };
-  const done = execute(runId, config, snapshot.name).finally(() => { active = null; });
+  const done = execute(runId, config, snapshot.name, trigger).finally(() => { active = null; });
   return { runId, done };
 }
 
@@ -101,9 +127,9 @@ async function step(steps, name, work) {
 
 const RUN_STEPS = ['self', 'links', 'dream', 'identity'];
 
-async function execute(runId, config, snapshot) {
+async function execute(runId, config, snapshot, trigger) {
   const d = getDb();
-  const steps = { snapshot };
+  const steps = { snapshot, trigger };
   const scope = sinceLastRun(d);
   try {
     await step(steps, 'self', async () => {

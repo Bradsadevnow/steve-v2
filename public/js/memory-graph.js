@@ -198,13 +198,15 @@ export class MemoryGraph {
     this.visible = false;
     this.nodes = new Map();
     this.sides = new Map();
+    this.reactions = new Map(); // Until the library loads, the sky can still draw.
+    this.matching = new Set();
     this.heat = 1;
     this.glitter = [];
     this.bursts = [];
     this.camera = { x: 0, y: 0, scale: 1, tx: 0, ty: 0, tscale: 1, manual: false };
     this.ui = Object.fromEntries([
       'sky', 'sky-canvas', 'sky-hint', 'reaction-legend', 'popup', 'fit', 'zoom-in', 'zoom-out', 'view-map', 'view-list', 'status',
-      'find-links', 'link-review', 'link-list', 'link-status',
+      'link-review', 'link-list', 'link-status',
     ].map(id => [id, document.getElementById(`memory-${id}`)]));
     this.list = document.getElementById('facts-list');
     this.canvas = this.ui['sky-canvas'];
@@ -221,7 +223,6 @@ export class MemoryGraph {
         this.syncLoop();
       });
     }
-    this.ui['find-links'].addEventListener('click', () => this.findLinks());
     this.ui.fit.addEventListener('click', () => this.fit(true));
     this.ui['zoom-in'].addEventListener('click', () => this.zoom(1.3));
     this.ui['zoom-out'].addEventListener('click', () => this.zoom(1 / 1.3));
@@ -322,7 +323,7 @@ export class MemoryGraph {
     this.ui['sky-hint'].textContent = !this.all.length ? 'Steve’s sky fills in as you approve memories.'
       : filtered && !this.items.length ? 'No memories match these filters.'
         : this.links.length ? 'Click a star to see its links. Drag to move around, pinch or Ctrl+scroll to zoom.'
-          : 'No links yet. Find links to let Steve suggest some.';
+          : 'No links yet. Consolidate to let Steve suggest some.';
     this.renderLegend();
     this.renderList();
     this.renderReview();
@@ -570,19 +571,6 @@ export class MemoryGraph {
 
   unlink(link) {
     return this.request(`/api/memory/links/${link.id}`, 'DELETE');
-  }
-
-  async findLinks() {
-    const button = this.ui['find-links'];
-    button.disabled = true;
-    this.ui['link-status'].textContent = 'Steve is looking for links…';
-    const data = await this.request('/api/memory/links/suggest', 'POST');
-    button.disabled = false;
-    if (data) {
-      this.ui['link-status'].textContent = data.added
-        ? `Found ${data.added} new ${data.added === 1 ? 'link' : 'links'} to review.`
-        : 'No new links this time.';
-    }
   }
 
   // ---- Camera -----------------------------------------------------------------------------

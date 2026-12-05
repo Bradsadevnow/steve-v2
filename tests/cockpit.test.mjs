@@ -13,6 +13,7 @@ import { ReactionsCard } from '../public/js/reactions-card.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
+import { IdentityPanel } from '../public/js/identity-panel.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog } from '../server/reactions.mjs';
@@ -234,13 +235,11 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
     await find(suggestion, node => node.textContent === 'Approve').listeners.click();
     await find(rows[0], node => node.textContent === 'Unlink').listeners.click();
     assert.equal(find(popup, node => node.className === 'memory-link-form'), null, 'links come from Steve, never typed in');
-    await get('memory-find-links').listeners.click();
     assert.deepEqual(calls, [
       ['/api/memory/links/2/review', 'POST', { decision: 'approved' }],
       ['/api/memory/links/1', 'DELETE', null],
-      ['/api/memory/links/suggest', 'POST', null],
     ]);
-    assert.equal(reloads, 3);
+    assert.equal(reloads, 2);
 
     const chips = find(popup, node => node.className === 'memory-popup-reactions').children;
     assert.deepEqual(chips.map(chip => chip.textContent), ['Sad', 'Curious'], 'the card shows what Steve felt');
@@ -252,7 +251,6 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
     assert.equal(get('memory-reaction-legend').children[0].children[0]['aria-pressed'], 'true');
     graph.select(15);
     assert.equal(graph.reactionFocus, null, 'choosing a star clears the reaction');
-    assert.equal(get('memory-link-status').textContent, 'Found 2 new links to review.');
 
     find(get('memory-popup'), node => node.textContent === '×').listeners.click();
     assert.equal(get('memory-popup').hidden, true);
@@ -352,7 +350,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },

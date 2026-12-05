@@ -16,9 +16,13 @@
           <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
           <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
           <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Reactions</span></span></button>
-          <button type="button" class="view-btn" data-view="memory" aria-pressed="false" aria-controls="memory-panel" aria-label="Memory &amp; Identity">
-            <span class="sticker sticker-memory"><span>Memory &amp; Identity</span></span>
+          <button type="button" class="view-btn" data-view="memory" aria-pressed="false" aria-controls="memory-panel" aria-label="Memory">
+            <span class="sticker sticker-memory"><span>Memory</span></span>
             <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
+          </button>
+          <button type="button" class="view-btn" data-view="identity" aria-pressed="false" aria-controls="identity-panel" aria-label="Identity">
+            <span class="sticker sticker-identity"><span>Identity</span></span>
+            <span id="nav-identity-badge" class="nav-badge" aria-hidden="true" hidden>1</span>
           </button>
           <button type="button" class="view-btn" data-view="dreams" aria-pressed="false" aria-controls="dreams-panel"><span class="sticker sticker-dreams"><span>Dreams</span></span></button>
           <button type="button" class="view-btn" data-view="behavior" aria-pressed="false" aria-controls="behavior-panel"><span class="sticker sticker-behavior"><span>Behavior</span></span></button>
@@ -229,7 +233,7 @@
       <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
         <div class="memory-hero">
           <div class="memory-hero-copy">
-            <h1 id="memory-title">Memory &amp; Identity</h1>
+            <h1 id="memory-title">Memory</h1>
           </div>
           <div class="memory-hero-stats">
             <a id="proposal-count" class="memory-stat-pill" href="#memory-proposals">0 pending</a>
@@ -245,6 +249,10 @@
             <button id="consolidate-run" class="btn primary glitter-btn" type="button" disabled
               title="Search older conversations for Steve’s own memories, link new memories, dream, and propose identity notes. You review everything except the dream.">✦ Consolidate</button>
           </div>
+          <div id="consolidate-auto" class="consolidate-auto" hidden>
+            <span id="consolidate-auto-pips" class="consolidate-pips" aria-hidden="true"></span>
+            <span id="consolidate-auto-label" class="subtext"></span>
+          </div>
           <ol id="consolidate-steps" class="consolidate-steps" aria-label="Consolidation steps" hidden></ol>
           <p id="consolidate-status" class="subtext" role="status"></p>
         </section>
@@ -252,7 +260,6 @@
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
             <div class="memory-map-actions">
-              <button id="memory-find-links" class="btn sm glitter-btn" type="button" title="Ask Steve to suggest links between memories. You review each one.">✦ Find links</button>
               <div class="memory-view-switch" role="group" aria-label="Memory view">
                 <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
                 <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
@@ -307,7 +314,10 @@
               <h2 id="snapshot-title">Snapshots</h2>
               <p class="subtext">Saved copies of Steve’s memory, identity, and dreams. Restore one to roll everything back to that moment.</p>
             </div>
-            <span id="snapshot-count" class="memory-stat-pill memory-stat-pill--violet" hidden></span>
+            <div class="card-heading-end">
+              <span id="snapshot-count" class="memory-stat-pill memory-stat-pill--violet" hidden></span>
+              <button class="card-collapse" type="button" data-collapse="memory-snapshots" aria-controls="memory-snapshots" aria-expanded="true" aria-label="Collapse Snapshots" title="Collapse"></button>
+            </div>
           </div>
           <form id="snapshot-form" class="snapshot-form" aria-label="Save a snapshot">
             <input id="snapshot-label" type="text" maxlength="48" placeholder="Name it (optional)" aria-label="Snapshot name" />
@@ -320,7 +330,10 @@
         <section id="memory-conversations" class="card memory-card memory-conversations" aria-labelledby="memory-conversations-title">
           <div class="memory-map-heading">
             <h2 id="memory-conversations-title">Conversations</h2>
-            <span id="memory-exchange-count" class="memory-stat-pill" hidden></span>
+            <div class="card-heading-end">
+              <span id="memory-exchange-count" class="memory-stat-pill" hidden></span>
+              <button class="card-collapse" type="button" data-collapse="memory-conversations" aria-controls="memory-conversations" aria-expanded="true" aria-label="Collapse Conversations" title="Collapse"></button>
+            </div>
           </div>
           <div class="convo-layout">
             <nav class="convo-list" aria-label="Saved conversations">
@@ -353,32 +366,76 @@
             </article>
           </div>
         </section>
-        <div class="settings-columns memory-library-layout">
-          <details id="memory-proposals" class="card memory-card memory-card--proposals">
-            <summary>Pending proposals</summary>
-            <div id="proposals-list" class="list-box memory-list"></div>
-          </details>
-          <div class="card memory-card memory-card--identity">
-            <h2>Steve’s identity</h2>
-            <section id="identity-proposal" class="identity-proposal" aria-labelledby="identity-proposal-title" hidden>
-              <h3 id="identity-proposal-title">✦ Proposed update</h3>
-              <p id="identity-proposal-meta" class="subtext"></p>
-              <ul id="identity-proposal-changes" class="identity-proposal-changes"></ul>
-              <div id="identity-proposal-notes" class="identity-dossier"></div>
-              <div class="row">
-                <button id="identity-proposal-approve" class="btn sm primary" type="button">Approve</button>
-                <button id="identity-proposal-dismiss" class="btn sm quiet" type="button">Dismiss</button>
-              </div>
-            </section>
-            <details id="identity-pinned" hidden>
-              <summary>Pinned notes</summary>
-              <ul id="identity-anchors"></ul>
-            </details>
-            <h3>Learned notes</h3>
-            <p id="identity-evidence" class="subtext"></p>
-            <div id="identity-dossier" class="identity-dossier list-box"></div>
+        <details id="memory-proposals" class="card memory-card memory-card--proposals">
+          <summary>Pending proposals</summary>
+          <div id="proposals-list" class="list-box memory-list"></div>
+        </details>
+      </section>
+
+      <section id="identity-panel" class="settings identity-page" aria-labelledby="identity-title" hidden>
+        <div class="memory-hero">
+          <div class="memory-hero-copy">
+            <h1 id="identity-title">Identity</h1>
+            <p class="subtext">What Steve is told about who he is, before every reply.</p>
+          </div>
+          <div class="memory-hero-stats">
+            <span id="identity-version-pill" class="memory-stat-pill memory-stat-pill--violet" hidden></span>
           </div>
         </div>
+        <section id="identity-proposal" class="card memory-card identity-proposal" aria-labelledby="identity-proposal-title" hidden>
+          <h2 id="identity-proposal-title">✦ Proposed update to his notes</h2>
+          <p id="identity-proposal-meta" class="subtext"></p>
+          <ul id="identity-proposal-changes" class="identity-proposal-changes"></ul>
+          <div id="identity-proposal-notes" class="identity-dossier"></div>
+          <div class="row">
+            <button id="identity-proposal-approve" class="btn sm primary" type="button">Approve</button>
+            <button id="identity-proposal-dismiss" class="btn sm quiet" type="button">Dismiss</button>
+          </div>
+        </section>
+        <section class="card memory-card memory-card--identity" aria-labelledby="identity-told-title">
+          <h2 id="identity-told-title">What Steve is told</h2>
+          <p class="subtext">These go into his prompt in this order. What he remembers, the activity, and the conversation follow.</p>
+          <ol class="identity-stack">
+            <li class="identity-layer">
+              <div class="identity-layer-head"><span class="identity-layer-num">1</span><h3>Charter</h3>
+                <span class="subtext">Always sent · edited in data/identity_anchors.json</span></div>
+              <ul id="identity-anchors" class="identity-charter"></ul>
+            </li>
+            <li class="identity-layer">
+              <div class="identity-layer-head"><span class="identity-layer-num">2</span><h3>His notes</h3>
+                <span class="subtext">Written by consolidation, sent once you approve them</span></div>
+              <p id="identity-evidence" class="subtext"></p>
+              <div id="identity-dossier" class="identity-dossier"></div>
+            </li>
+            <li class="identity-layer">
+              <div class="identity-layer-head"><span class="identity-layer-num">3</span><h3>How he talks</h3>
+                <span class="subtext">server/prompts/conversation.md</span></div>
+              <p id="identity-conversation-prompt" class="identity-prompt-text"></p>
+            </li>
+          </ol>
+        </section>
+        <section id="identity-last" class="card memory-card identity-last" aria-labelledby="identity-last-title">
+          <div class="memory-map-heading">
+            <div>
+              <h2 id="identity-last-title">The last prompt he got</h2>
+              <p id="identity-last-meta" class="subtext"></p>
+            </div>
+            <div class="card-heading-end">
+              <button id="identity-last-refresh" class="btn sm quiet" type="button">Refresh</button>
+              <button class="card-collapse" type="button" data-collapse="identity-last" aria-controls="identity-last" aria-expanded="true" aria-label="Collapse the last prompt" title="Collapse"></button>
+            </div>
+          </div>
+          <pre id="identity-last-prompt" class="identity-prompt-text identity-prompt-text--full" tabindex="0"></pre>
+        </section>
+        <section id="identity-history" class="card memory-card identity-history" aria-labelledby="identity-history-title">
+          <div class="memory-map-heading">
+            <h2 id="identity-history-title">Past versions of his notes</h2>
+            <div class="card-heading-end">
+              <button class="card-collapse" type="button" data-collapse="identity-history" aria-controls="identity-history" aria-expanded="true" aria-label="Collapse past versions" title="Collapse"></button>
+            </div>
+          </div>
+          <ol id="identity-versions" class="identity-versions"></ol>
+        </section>
       </section>
 
       <section id="reactions-panel" class="settings" aria-labelledby="reactions-title" hidden>

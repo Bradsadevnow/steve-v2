@@ -10,6 +10,7 @@ import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
+import { IdentityPanel } from './identity-panel.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -171,7 +172,11 @@ const memoryGraph = new MemoryGraph(document, {
   renderDetails: renderMemoryDetails,
   reload: () => reloadMemory(),
 });
-const memoryConversations = new MemoryConversations(document, { activityLabel: memoryActivityLabel, onDecision: renderBrain });
+// A review can start a consolidation run on its own, so the Consolidation card checks in after each one.
+const memoryConversations = new MemoryConversations(document, {
+  activityLabel: memoryActivityLabel,
+  onDecision: brain => { renderBrain(brain); consolidation.load(); },
+});
 // A finished run leaves suggestions in conversations, links on the map, and maybe a new identity proposal.
 const consolidation = new ConsolidationPanel(document, {
   onFinished: () => {
@@ -179,8 +184,14 @@ const consolidation = new ConsolidationPanel(document, {
     dreams.load();
     snapshots.load();
   },
-  onIdentityReviewed: brain => { if (brain) renderBrain(brain); },
+  onIdentityReviewed: brain => { if (brain) renderBrain(brain); identity.load(); },
+  // The Identity tab shows a badge while an identity update waits for review.
+  onState: state => { navIdentityBadge.hidden = !state.pendingIdentity; },
 });
+const identity = new IdentityPanel(document);
+const identityPanel = document.getElementById('identity-panel');
+const navIdentityBadge = document.getElementById('nav-identity-badge');
+consolidation.load(); // Light the Identity badge on startup if an update is waiting.
 // A restore swaps out everything Steve remembers, so every memory view reloads.
 const snapshots = new SnapshotsPanel(document, {
   onRestored: brain => {
@@ -191,6 +202,26 @@ const snapshots = new SnapshotsPanel(document, {
     dreams.load();
   },
 });
+// Cards that fold down to their heading. The choice is remembered.
+const collapseKey = id => `steve.collapsed.${id}`;
+function setCollapsed(id, collapsed) {
+  const card = document.getElementById(id);
+  const button = document.querySelector(`[data-collapse="${id}"]`);
+  if (!card || !button) return;
+  card.dataset.collapsed = String(collapsed);
+  button.setAttribute('aria-expanded', String(!collapsed));
+  button.title = collapsed ? 'Expand' : 'Collapse';
+  try { localStorage.setItem(collapseKey(id), collapsed ? '1' : '0'); } catch {}
+}
+for (const button of document.querySelectorAll('[data-collapse]')) {
+  const id = button.dataset.collapse;
+  let saved = null;
+  try { saved = localStorage.getItem(collapseKey(id)); } catch {}
+  setCollapsed(id, saved === '1');
+  button.addEventListener('click', () => setCollapsed(id, document.getElementById(id).dataset.collapsed !== 'true'));
+}
+const expandCard = id => setCollapsed(id, false);
+
 const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
 const settingsPanel = document.getElementById('settings-panel');
 const stageSettings = document.getElementById('stage-settings');
@@ -201,11 +232,13 @@ function showView(view) {
   workspace.dataset.view = view;
   conversation.hidden = view !== 'chat';
   memoryPanel.hidden = view !== 'memory';
+  identityPanel.hidden = view !== 'identity';
+  identity.setVisible(view === 'identity');
   reactionsPanel.hidden = view !== 'reactions';
   behaviorPanel.hidden = view !== 'behavior';
   behavior.setVisible(view === 'behavior');
   memoryConversations.setVisible(view === 'memory');
-  consolidation.setVisible(view === 'memory');
+  consolidation.setVisible(view === 'memory' || view === 'identity');
   snapshots.setVisible(view === 'memory');
   memoryGraph.setVisible(view === 'memory');
   dreamsPanel.hidden = view !== 'dreams';
@@ -226,7 +259,10 @@ memoryFilters.addEventListener('submit', event => event.preventDefault());
 proposalCount.addEventListener('click', event => {
   event.preventDefault();
   // Suggestions from conversations are reviewed in that conversation; anything else waits in the box below.
-  if (currentBrain?.proposals?.some(p => p.extraction_id)) return memoryConversations.openNextReview();
+  if (currentBrain?.proposals?.some(p => p.extraction_id)) {
+    expandCard('memory-conversations');
+    return memoryConversations.openNextReview();
+  }
   const review = document.getElementById('memory-proposals');
   review.open = true;
   review.querySelector('summary').focus();
@@ -459,7 +495,7 @@ function renderProposals(items = []) {
       open.type = 'button';
       open.className = 'btn sm quiet';
       open.textContent = `Open conversation #${p.extraction_id}`;
-      open.addEventListener('click', () => memoryConversations.open(p.extraction_id));
+      open.addEventListener('click', () => { expandCard('memory-conversations'); memoryConversations.open(p.extraction_id); });
       actions.append(open);
     } else {
       actions.append(approveBtn, rejectBtn);
@@ -837,13 +873,13 @@ function renderBrain(brain) {
   renderReceipts(brain.receipts || []);
   identityAnchors.innerHTML = '';
   const pinned = brain.identityAnchors || [];
-  document.getElementById('identity-pinned').hidden = !pinned.length;
   for (const line of pinned) {
     const item = document.createElement('li');
     item.textContent = line;
     identityAnchors.append(item);
   }
-  identityEvidence.textContent = brain.identityRevision ? memoryLineage(brain.identityRevision) : '';
+  const hasNotes = Boolean(brain.identityContext?.trim()) && !brain.identityContext.trim().endsWith('- No sleep-cycle notes yet.');
+  identityEvidence.textContent = hasNotes && brain.identityRevision ? memoryLineage(brain.identityRevision) : '';
   renderIdentityDossier(brain.identityContext || '');
 }
 

@@ -31,10 +31,10 @@ import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from 
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
-import { getConsolidation, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { getConsolidation, maybeAutoConsolidate, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
-import { runGovernedTurn } from './turn.mjs';
+import { getConversationPrompt, getLastPrompt, runGovernedTurn } from './turn.mjs';
 import { getConversationActivity, getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
 import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
 import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
@@ -46,11 +46,23 @@ import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
-import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink, suggestMemoryLinks } from './memory-links.mjs';
+import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
 initMemoryStore();
 initAffect();
 recoverBehaviorTurns();
+
+/** After a review or extraction, Steve consolidates on his own once enough reviewed conversations pile up. */
+function autoConsolidate() {
+  try {
+    const started = maybeAutoConsolidate();
+    if (!started) return;
+    console.log(`Consolidation run #${started.runId} started on its own.`);
+    started.done.then(() => { updateMemoryIndex(); broadcastBrain(); });
+  } catch (error) {
+    console.warn('Automatic consolidation:', error.message);
+  }
+}
 
 /** Why memory can't be swapped out right now, or '' if it can. */
 function memoryBusyReason() {
@@ -541,6 +553,20 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
   }
+  if (req.method === 'GET' && pathname === '/api/identity') {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Identity is available locally.' });
+    }
+    // Past versions of the notes; Steve's startup records the same text again, so repeats are folded together.
+    const versions = [];
+    for (const row of getDb().prepare('SELECT id, content, created_at FROM identity_revisions WHERE generation = 2 ORDER BY id').all()) {
+      if (versions.at(-1)?.content !== row.content) versions.push({ id: row.id, content: row.content, createdAt: row.created_at });
+    }
+    return sendJson(res, 200, {
+      ok: true, charter: getIdentityAnchors().immutable_charter || [], notes: getIdentityContext(),
+      versions: versions.reverse().slice(0, 20), conversationPrompt: getConversationPrompt(), lastPrompt: getLastPrompt(),
+    });
+  }
   const snapshotRoute = pathname.match(/^\/api\/memory\/snapshots(?:\/([A-Za-z0-9-]{1,120})(\/restore)?)?$/u);
   if (snapshotRoute) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
@@ -602,7 +628,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   const memoryExchange = pathname.match(/^\/api\/memory\/exchanges(?:\/([1-9][0-9]*)(\/extract)?)?$/u);
-  const memoryLink = pathname.match(/^\/api\/memory\/links(?:\/(suggest)|\/([1-9][0-9]*)(\/review)?)?$/u);
+  const memoryLink = pathname.match(/^\/api\/memory\/links(?:\/([1-9][0-9]*)(\/review)?)?$/u);
   if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange || memoryLink) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
       return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
@@ -612,14 +638,9 @@ const server = http.createServer(async (req, res) => {
         links: listMemoryLinks(), replaced: listReplacedMemories(), findingLinks: isSuggestingLinks() });
     }
     if (memoryLink) {
-      const [, suggest, id, review] = memoryLink;
+      // Links are suggested only by a consolidation run; here you review or remove them.
+      const [, id, review] = memoryLink;
       try {
-        if (req.method === 'POST' && suggest) {
-          const result = await suggestMemoryLinks();
-          return sendJson(res, result.busy ? 409 : 200, result.busy
-            ? { ok: false, error: 'Steve is already looking for links. Give it a moment.' }
-            : { ok: true, ...result, links: listMemoryLinks() });
-        }
         if (req.method === 'POST' && id && review) {
           const { decision } = await readJsonBody(req);
           const link = reviewMemoryLink(Number(id), decision);
@@ -657,6 +678,7 @@ const server = http.createServer(async (req, res) => {
         try {
           const result = await extractMemoryExchange(Number(id));
           if (!result.replayed) broadcastBrain();
+          if (result.exchange.status === 'complete') autoConsolidate();
           return sendJson(res, result.exchange.status === 'processing' ? 202 : 200, { ok: true, ...result });
         } catch (error) {
           return sendJson(res, 400, { ok: false, error: error.message });
@@ -909,6 +931,7 @@ const server = http.createServer(async (req, res) => {
       if (result.forbidden) return sendJson(res, 403, { ok: false, error: result.error });
       if (result.admittedFact) updateMemoryIndex();
       broadcastBrain();
+      if (result.ok) autoConsolidate();
       return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
