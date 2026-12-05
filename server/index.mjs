@@ -27,7 +27,7 @@ import {
 import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
-import { generateDreamPreview, getDreamConsole, resolveDreamPreview } from './dream-preview.mjs';
+import { getDreamConsole, writeTrainingDream } from './dream-preview.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { runGovernedTurn } from './turn.mjs';
 import { getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
@@ -591,16 +591,6 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && pathname === '/api/dreams') {
         return sendJson(res, 200, { ok: true, ...getDreamConsole() });
       }
-      if (req.method === 'POST' && pathname === '/api/dreams/preview') {
-        const { exchangeId } = await readJsonBody(req);
-        const draft = await generateDreamPreview(exchangeId);
-        return sendJson(res, 200, { ok: true, draft });
-      }
-      if (req.method === 'POST' && ['/api/dreams/keep', '/api/dreams/discard'].includes(pathname)) {
-        const { draftId } = await readJsonBody(req);
-        const state = resolveDreamPreview(draftId, pathname === '/api/dreams/keep');
-        return sendJson(res, 200, { ok: true, ...state });
-      }
       return sendJson(res, 404, { ok: false, error: 'Dream route not found.' });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
@@ -614,6 +604,9 @@ const server = http.createServer(async (req, res) => {
       }
       const result = clearActiveExchange({ disposition, expectedTurnId: expected_turn_id });
       if (!result.ok) return sendJson(res, result.conflict ? 409 : 400, result);
+      if (result.archiveId) {
+        writeTrainingDream(result.archiveId).catch(error => console.warn(`Dream for saved exchange #${result.archiveId} failed:`, error.message));
+      }
       stageSpeech.clear();
       deliveryUntil = 0;
       broadcast({ type: 'stage_delivery_stop' });

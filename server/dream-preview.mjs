@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
-import { getDb, getRecentDreams, recordDream } from './memory.mjs';
+import { getDb, recordDream } from './memory.mjs';
 
 const dreamPrompt = [
   'Write one short fictional dream in Steve’s first-person voice, sparked by the supplied saved exchange.',
@@ -10,42 +9,41 @@ const dreamPrompt = [
   'Return one JSON object with a short title, the narrative in "dream", and up to four short strings in "motifs". Separate paragraphs in the narrative with blank lines.',
 ].join('\n');
 
-let pending = null;
-let generating = false;
+// Dreams are written automatically after Save for training and kept without review.
+// The Dreams tab only reads them. Sleep summaries share the table but have no source exchange.
+const dreaming = new Set();
+const failures = new Map();
 
 export function getDreamConsole() {
-  const sources = getDb().prepare(`SELECT id, created_at AS createdAt, activity_refs_json,
-    json_array_length(source_turn_ids) AS turnCount FROM training_exchanges ORDER BY id DESC`).all()
-    .map(({ activity_refs_json, ...source }) => ({
-      ...source,
-      activities: [...new Set(JSON.parse(activity_refs_json).map(ref => ref.activity_id))],
+  const dreams = getDb().prepare(`SELECT * FROM dreams WHERE source_exchange_id IS NOT NULL ORDER BY id DESC LIMIT 100`).all()
+    .map(row => ({
+      id: row.id, title: row.title, dream: row.summary, motifs: JSON.parse(row.motifs_json),
+      sourceExchangeId: row.source_exchange_id, model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
     }));
-  const dreams = getRecentDreams(30).map(row => ({
-    id: row.id, title: row.title, dream: row.summary, motifs: JSON.parse(row.motifs_json),
-    sourceExchangeId: row.source_exchange_id, model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
-  }));
-  return { sources, dreams, draft: pending?.draft ?? null, available: Boolean(getOpenAiConfig()) };
+  return {
+    dreams,
+    dreaming: [...dreaming],
+    failures: [...failures].map(([exchangeId, error]) => ({ exchangeId, error })),
+    available: Boolean(getOpenAiConfig()),
+  };
 }
 
-export function pendingDreamExchangeId() {
-  return pending?.draft.sourceExchangeId ?? null;
-}
-
-export async function generateDreamPreview(exchangeId) {
-  if (pending?.draft.sourceExchangeId === exchangeId) return pending.draft;
-  if (pending) throw new Error('Keep or discard the current draft before generating another one.');
-  if (generating) throw new Error('Steve is already dreaming.');
+export async function writeTrainingDream(exchangeId) {
   if (!Number.isSafeInteger(exchangeId) || exchangeId < 1) throw new Error('Choose a saved exchange.');
   const config = getOpenAiConfig();
-  if (!config) throw new Error('Configure Steve’s GPT connection before generating a dream.');
-  const archive = getDb().prepare('SELECT source_turn_ids, turns_json FROM training_exchanges WHERE id = ?').get(exchangeId);
+  if (!config) return null;
+  if (dreaming.has(exchangeId)) return null;
+  const d = getDb();
+  if (d.prepare('SELECT 1 FROM dreams WHERE source_exchange_id = ?').get(exchangeId)) return null;
+  const archive = d.prepare('SELECT source_turn_ids, turns_json FROM training_exchanges WHERE id = ?').get(exchangeId);
   if (!archive) throw new Error('That saved exchange was not found.');
   const turns = JSON.parse(archive.turns_json).map(({ id, role, content, activity, activity_context_id }) => ({
     id, role, activity: activity?.label, activityContext: activity_context_id, text: content,
   }));
-  if (!turns.length) throw new Error('That saved exchange is empty.');
+  if (!turns.length) return null;
 
-  generating = true;
+  dreaming.add(exchangeId);
+  failures.delete(exchangeId);
   try {
     const completion = await callOpenAiChat({
       messages: [
@@ -58,30 +56,21 @@ export async function generateDreamPreview(exchangeId) {
     const { title, dream, motifs } = result.parsed || {};
     if (!result.ok || completion.finishReason === 'length' || typeof title !== 'string' || !title.trim()
       || typeof dream !== 'string' || !dream.trim() || dream.length > 5000 || !Array.isArray(motifs)) {
-      throw new Error('GPT returned an incomplete dream. Generate a new preview to try again.');
+      throw new Error('GPT returned an incomplete dream.');
     }
-    const draft = {
-      id: randomUUID(), sourceExchangeId: exchangeId, turnCount: turns.length,
-      title: title.trim().slice(0, 100), dream: dream.trim(),
-      motifs: motifs.filter(motif => typeof motif === 'string' && motif.trim()).slice(0, 4).map(motif => motif.trim().slice(0, 70)),
-      model: completion.model, usage: completion.usage,
-    };
-    pending = { draft, sourceTurnIds: JSON.parse(archive.source_turn_ids) };
-    return draft;
-  } finally {
-    generating = false;
-  }
-}
-
-export function resolveDreamPreview(id, keep) {
-  if (!pending || id !== pending.draft.id) throw new Error('That dream draft is no longer open.');
-  if (keep) {
-    const { title, dream, motifs, turnCount, sourceExchangeId, model } = pending.draft;
-    recordDream({
-      title, summary: dream, motifs, turnCount, sourceExchangeId, model, sourceTurnIds: pending.sourceTurnIds,
-      markdownBody: `# ${title}\n\nFictional dream from saved exchange #${sourceExchangeId} · ${model}\n\n${dream}\n\n## Motifs\n${motifs.map(motif => '- ' + motif).join('\n')}\n`,
+    // The conversation may have been deleted while Steve was dreaming.
+    if (!d.prepare('SELECT 1 FROM training_exchanges WHERE id = ?').get(exchangeId)) return null;
+    const cleanTitle = title.trim().slice(0, 100);
+    const cleanMotifs = motifs.filter(motif => typeof motif === 'string' && motif.trim()).slice(0, 4).map(motif => motif.trim().slice(0, 70));
+    return recordDream({
+      title: cleanTitle, summary: dream.trim(), motifs: cleanMotifs, turnCount: turns.length,
+      sourceExchangeId: exchangeId, model: completion.model, sourceTurnIds: JSON.parse(archive.source_turn_ids),
+      markdownBody: `# ${cleanTitle}\n\nFictional dream from saved exchange #${exchangeId} · ${completion.model}\n\n${dream.trim()}\n\n## Motifs\n${cleanMotifs.map(motif => '- ' + motif).join('\n')}\n`,
     });
+  } catch (error) {
+    failures.set(exchangeId, error.message || String(error));
+    throw error;
+  } finally {
+    dreaming.delete(exchangeId);
   }
-  pending = null;
-  return getDreamConsole();
 }

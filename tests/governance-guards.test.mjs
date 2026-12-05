@@ -236,7 +236,11 @@ test('saved conversation extraction is single-run, preserves exact evidence, and
   assert.throws(() => extraction.deleteMemoryExchange(changed.archiveId), /can't be deleted because 1 saved memory/,
     'a conversation that an approved memory cites stays');
   assert.ok(extraction.getMemoryExchange(changed.archiveId));
-  assert.deepEqual(extraction.deleteMemoryExchange(retry.archiveId), { deleted: retry.archiveId });
+  const retryDream = memory.recordDream({ title: 'Weather', summary: 'A cloud asked me for directions.', sourceExchangeId: retry.archiveId,
+    sourceTurnIds: [retrySource.id] });
+  assert.deepEqual(extraction.deleteMemoryExchange(retry.archiveId), { deleted: retry.archiveId, dreamsDeleted: 1 });
+  assert.equal(memory.getDb().prepare('SELECT count(*) AS n FROM dreams WHERE source_exchange_id = ?').get(retry.archiveId).n, 0);
+  assert.equal(fs.existsSync(path.join(root, 'data/dreams', retryDream.dreamFile)), false, 'its dream file goes too');
   assert.equal(extraction.getMemoryExchange(retry.archiveId), null);
   assert.equal(memory.getDb().prepare('SELECT clear_disposition FROM stm_turns WHERE id = ?').get(retrySource.id).clear_disposition,
     'binned', 'deleted conversation lines are binned, not removed');
@@ -392,29 +396,27 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
 
   const archived = memory.clearActiveExchange({ disposition: 'saved_for_training' });
   const active = memory.appendStmTurn({ role: 'user', content: 'Fresh conversation.' });
-  const { getDreamConsole, generateDreamPreview, resolveDreamPreview } = await import(modulePath('dream-preview'));
-  const originalDreams = getDreamConsole().dreams;
+  const { getDreamConsole, writeTrainingDream } = await import(modulePath('dream-preview'));
   const identity = memory.getIdentityContext();
-  const draftsBefore = requests.length;
-  const draft = await generateDreamPreview(archived.archiveId);
+  assert.deepEqual(getDreamConsole().dreams, [], 'Sleep summaries stay out of the Dreams tab');
+  const callsBefore = requests.length;
+  const kept = await writeTrainingDream(archived.archiveId);
   const dreamCall = requests.at(-1);
+  assert.equal(requests.length, callsBefore + 1);
   assert.equal(dreamCall.url, cloud);
   assert.equal(dreamCall.body.model, 'gpt-5.6-terra');
-  assert.equal(draft.title, 'Night Shift');
   const source = JSON.parse(dreamCall.body.messages[1].content);
   assert.equal(source.savedExchange, archived.archiveId);
   assert.ok(source.turns.some(item => item.text === earlyLine));
   assert.ok(source.turns.every(item => item.id !== active.id));
-  assert.deepEqual(getDreamConsole().dreams, originalDreams);
-  assert.deepEqual(await generateDreamPreview(archived.archiveId), draft);
-  assert.equal(requests.length, draftsBefore + 1);
-  assert.equal(resolveDreamPreview(draft.id, false).draft, null);
-  assert.deepEqual(getDreamConsole().dreams, originalDreams);
-
-  const toKeep = await generateDreamPreview(archived.archiveId);
-  const kept = resolveDreamPreview(toKeep.id, true);
-  assert.equal(kept.draft, null);
-  assert.equal(kept.dreams[0].sourceExchangeId, archived.archiveId);
+  const dreamTab = getDreamConsole();
+  assert.equal(dreamTab.dreams.length, 1, 'the dream is kept without review');
+  assert.equal(dreamTab.dreams[0].title, 'Night Shift');
+  assert.equal(dreamTab.dreams[0].sourceExchangeId, archived.archiveId);
+  assert.deepEqual(dreamTab.dreaming, []);
+  assert.equal(await writeTrainingDream(archived.archiveId), null, 'one dream per saved conversation');
+  assert.equal(requests.length, callsBefore + 1);
+  assert.equal(kept.title, 'Night Shift');
   const stored = memory.getRecentDreams(1)[0];
   assert.deepEqual(JSON.parse(stored.source_turn_ids), source.turns.map(item => item.id));
   assert.match(fs.readFileSync(path.join(root, 'data/dreams', stored.dream_file), 'utf8'), /Fictional dream from saved exchange/);

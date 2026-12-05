@@ -223,7 +223,7 @@ export class MemoryConversations {
     if (this.busy || !this.detail || this.detail.status === 'processing') return;
     const { id, turnCount } = this.detail;
     const confirmed = this.document.defaultView?.confirm(
-      `Delete saved conversation #${id} (${turnCount} messages)? Pending and dismissed suggestions from it are removed too. This can't be undone.`);
+      `Delete saved conversation #${id} (${turnCount} messages)? Its dream and any pending or dismissed suggestions from it are removed too. This can't be undone.`);
     if (!confirmed) return;
     this.busy = true;
     this.status.textContent = '';

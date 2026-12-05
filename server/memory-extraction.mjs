@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
-import { pendingDreamExchangeId } from './dream-preview.mjs';
-import { getDb, listActiveFacts, memoryEvidence, normalizedMemory, stageMemoryProposal } from './memory.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DREAMS_DIR, getDb, listActiveFacts, memoryEvidence, normalizedMemory, stageMemoryProposal } from './memory.mjs';
 
 const TIMEOUT_MS = 90_000;
 const LEASE_MS = TIMEOUT_MS + 30_000;
@@ -151,13 +152,12 @@ function commitExtraction(d, id, token, model, proposals) {
 
 // Deleting a saved conversation removes the archive copy, its extraction record, and any pending or
 // dismissed proposals. Its original chat rows stay (turn records point at them) but are binned, exactly
-// as Bin exchange would have left them. Anything that still cites the conversation blocks the delete.
+// as Bin exchange would have left them. Its dream goes with it. An approved memory that cites the
+// conversation blocks the delete. A dream still being written is dropped when it finishes.
 export function deleteMemoryExchange(id) {
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Choose a saved conversation.');
-  if (pendingDreamExchangeId() === id) {
-    throw new Error('Keep or discard the open dream draft from this conversation before deleting it.');
-  }
   const d = getDb();
+  let dreamFiles = [];
   d.exec('BEGIN IMMEDIATE');
   try {
     const archive = d.prepare('SELECT source_turn_ids FROM training_exchanges WHERE id = ?').get(id);
@@ -170,14 +170,12 @@ export function deleteMemoryExchange(id) {
       WHERE extraction_id = ? AND status = 'approved'`).get(id).n;
     const cited = d.prepare(`SELECT count(DISTINCT f.id) AS n FROM ltm_facts f, json_each(f.source_turn_ids) s
       WHERE f.status = 'active' AND s.value IN (SELECT value FROM json_each(?))`).get(archive.source_turn_ids).n;
-    const dreams = d.prepare('SELECT count(*) AS n FROM dreams WHERE source_exchange_id = ?').get(id).n;
-    const blockers = [
-      approved || cited ? `${Math.max(approved, cited)} saved ${Math.max(approved, cited) === 1 ? 'memory' : 'memories'}` : '',
-      dreams ? `${dreams} kept ${dreams === 1 ? 'dream' : 'dreams'}` : '',
-    ].filter(Boolean);
-    if (blockers.length) {
-      throw new Error(`This conversation can't be deleted because ${blockers.join(' and ')} came from it.`);
+    const memories = Math.max(approved, cited);
+    if (memories) {
+      throw new Error(`This conversation can't be deleted because ${memories} saved ${memories === 1 ? 'memory' : 'memories'} came from it.`);
     }
+    dreamFiles = d.prepare('SELECT dream_file FROM dreams WHERE source_exchange_id = ?').all(id).map(row => row.dream_file);
+    d.prepare('DELETE FROM dreams WHERE source_exchange_id = ?').run(id);
     d.prepare('DELETE FROM memory_evidence WHERE proposal_id IN (SELECT id FROM memory_proposals WHERE extraction_id = ?)').run(id);
     d.prepare('DELETE FROM memory_proposals WHERE extraction_id = ?').run(id);
     d.prepare('DELETE FROM memory_extractions WHERE exchange_id = ?').run(id);
@@ -185,7 +183,8 @@ export function deleteMemoryExchange(id) {
       WHERE clear_disposition = 'saved_for_training' AND id IN (SELECT value FROM json_each(?))`).run(archive.source_turn_ids);
     d.prepare('DELETE FROM training_exchanges WHERE id = ?').run(id);
     d.exec('COMMIT');
-    return { deleted: id };
+    for (const file of dreamFiles) fs.rmSync(path.join(DREAMS_DIR, path.basename(file)), { force: true });
+    return { deleted: id, dreamsDeleted: dreamFiles.length };
   } catch (error) {
     d.exec('ROLLBACK');
     throw error;

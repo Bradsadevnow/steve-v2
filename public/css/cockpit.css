@@ -405,13 +405,9 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 /* Memory & Identity Redesign */
 .memory-page { display: grid; gap: 16px; }
 .dream-page { display: grid; gap: 12px; }
-.dream-page h1, .dream-draft h2 { margin: 0; }
-.dream-source label { display: block; margin-bottom: 6px; color: var(--muted); font-size: .85rem; }
-.dream-source select { flex: 1 1 260px; min-width: 0; }
-#dream-status:not(:empty) { margin-top: 8px; }
-.dream-draft { padding: clamp(14px, 3vw, 26px); }
-.dream-draft h2 { font-size: clamp(1.15rem, 2.4vw, 1.5rem); }
-.dream-draft > .row { margin-top: 16px; }
+.dream-page h1 { margin: 0; }
+#dream-status { margin: 0; }
+#dream-status:empty { display: none; }
 .dream-story { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; margin: 12px 0; }
 .dream-record { padding: 8px 0; border-top: 1px solid var(--border); }
 .dream-record summary { cursor: pointer; }

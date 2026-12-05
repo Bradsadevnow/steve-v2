@@ -316,10 +316,10 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const { exchanges } = await (await fetch(base + '/api/training-exchanges')).json();
   assert.equal(exchanges.length, 1);
   const dreamConsole = await (await fetch(base + '/api/dreams')).json();
-  assert.equal(dreamConsole.sources[0].id, saved.archiveId);
+  assert.deepEqual(dreamConsole.dreams, []);
+  assert.deepEqual(dreamConsole.dreaming, [], 'no GPT connection means no dream after saving');
   assert.equal(dreamConsole.available, false);
-  assert.equal(dreamConsole.draft, null);
-  assert.equal((await post('/api/dreams/preview', { exchangeId: saved.archiveId })).status, 400);
+  assert.equal((await post('/api/dreams/preview', { exchangeId: saved.archiveId })).status, 404, 'the Dreams tab cannot generate');
   assert.equal((await fetch(base + '/api/dreams', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   assert.equal(exchanges[0].id, saved.archiveId);
   assert.ok(exchanges[0].activity_refs.some(ref => ref.activity_context_id === firstCard.activity.activity_context_id));
