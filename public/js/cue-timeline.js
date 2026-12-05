@@ -31,7 +31,7 @@ export class CueTimeline {
       ...cue,
       status: 'queued',
       tracks: (cue.regions ?? [cue.lane]).map(region => ({
-        region, id: cue.id, weight: 0, ...(cue.tracks?.[region] ?? { motion: cue.motion }),
+        region, id: cue.id, weight: 0, override: 0, ...(cue.tracks?.[region] ?? { motion: cue.motion }),
       })),
     }));
   }
@@ -40,7 +40,9 @@ export class CueTimeline {
     if (!id || id !== this.id) return;
     for (const region of REGIONS) {
       const track = this.frame[region];
-      if (track?.weight) this.release[region] = { ...track, from: track.weight, at: this.lastFrameAt };
+      if (track?.override) {
+        this.release[region] = { ...track, from: track.weight, overrideFrom: track.override, at: this.lastFrameAt };
+      }
     }
     this.id = null;
     this.cues = [];
@@ -58,6 +60,7 @@ export class CueTimeline {
       if (remaining <= 0) delete this.release[region];
       else {
         track.weight = track.from * remaining;
+        track.override = track.overrideFrom * remaining;
         frame[region] = track;
       }
     }
@@ -80,9 +83,11 @@ export class CueTimeline {
         this.events.push({ id: this.id, index: cue.index, status: 'playing' });
       }
       const fraction = Math.min(age / 170, (cue.durationMs - age) / 230, 1);
+      const override = fraction * fraction * (3 - 2 * fraction);
       for (const track of cue.tracks) {
-        const strength = track.beats ? beatWeight(track.beats, age / cue.durationMs) : fraction * fraction * (3 - 2 * fraction);
+        const strength = track.beats ? beatWeight(track.beats, age / cue.durationMs) : override;
         track.weight = strength * cue.intensity;
+        track.override = override;
         frame[track.region] = track;
       }
     }

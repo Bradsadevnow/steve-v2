@@ -1,9 +1,124 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CueTimeline } from '../public/js/cue-timeline.js';
+import { SpeakingMotion } from '../public/js/speaking-motion.js';
+import { AmbientMotion, AMBIENT_CYCLES, sampleCycle } from '../public/js/ambient-motion.js';
+import { AffectPosture } from '../public/js/affect-posture.js';
 import { cuesForReaction, reactionCatalog, scheduleCues } from '../server/reactions.mjs';
 
 const request = (id, startMs = 0) => ({ id, startMs, intensity: 0.7 });
+
+test('ambient channels keep independent phases across a minute and a pause', () => {
+  const same = (a, b) => Math.abs(a - b) < 1e-10;
+  const cycles = Object.values(AMBIENT_CYCLES);
+  assert.deepEqual(cycles.map(cycle => cycle.periodMs), [4700, 7300, 5900, 8300]);
+  for (const cycle of cycles) {
+    assert.ok(same(sampleCycle(1234, cycle), sampleCycle(1234 + cycle.periodMs, cycle)));
+    assert.ok(cycles.some(other => !same(sampleCycle(1234, other), sampleCycle(1234 + cycle.periodMs, other))));
+  }
+
+  const startedAt = 1100;
+  const continuous = new AmbientMotion(startedAt);
+  const skipped = new AmbientMotion(startedAt);
+  const calm = { outlook: 0, energy: 0, edge: 0 };
+  const started = structuredClone(continuous.sample(startedAt, calm, 1));
+  for (let time = startedAt + 100; time < 61100; time += 100) continuous.sample(time, calm, 1);
+  assert.ok(Object.values(skipped.sample(30000, calm, 0)).flat().every(degrees => degrees === 0));
+  const resumed = structuredClone(skipped.sample(61100, calm, 1));
+  assert.deepEqual(resumed, continuous.sample(61100, calm, 1));
+  assert.notDeepEqual(resumed, started);
+  const energized = continuous.sample(61100, { ...calm, energy: 0.4 }, 1);
+  assert.ok(same(energized.head[1], resumed.head[1] * 1.22));
+  assert.ok(same(energized.chest[0], resumed.chest[0] * 1.22));
+});
+
+test('resting posture combines all eight affect corners and tension quiets the idle rhythms', () => {
+  const posture = new AffectPosture();
+  const baseline = structuredClone(posture.sample({ outlook: 0, energy: 0, edge: 0 }));
+  assert.ok(Object.values(baseline).flat().every(angle => angle === 0));
+  const corners = new Set();
+  for (const outlook of [-1.25, 0.75]) {
+    for (const energy of [-0.35, 0.65]) {
+      for (const edge of [-0.05, 0.95]) {
+        const frame = posture.sample({ outlook, energy, edge });
+        assert.ok(Object.values(frame).flat().every(angle => Number.isFinite(angle) && Math.abs(angle) < 10));
+        assert.ok(Object.keys(frame).every(bone => bone !== 'hips' && !bone.includes('Leg')));
+        corners.add(JSON.stringify(frame));
+      }
+    }
+  }
+  assert.equal(corners.size, 8);
+  const open = structuredClone(posture.sample({ outlook: 0.75, energy: 0, edge: 0 }));
+  const closed = structuredClone(posture.sample({ outlook: -1.25, energy: 0, edge: 0 }));
+  assert.ok(open.chest[0] < closed.chest[0]);
+  assert.ok(open.leftShoulder[1] > closed.leftShoulder[1]);
+  const alert = structuredClone(posture.sample({ outlook: 0, energy: 0.65, edge: 0 }));
+  const tired = structuredClone(posture.sample({ outlook: 0, energy: -0.35, edge: 0 }));
+  assert.ok(alert.spine[0] > tired.spine[0] && alert.chest[0] < tired.chest[0]);
+
+  const braced = posture.sample({ outlook: 0, energy: 0.65, edge: 0.95 });
+  assert.ok(braced.leftShoulder[2] > alert.leftShoulder[2]);
+  const ambient = new AmbientMotion(0);
+  const relaxed = structuredClone(ambient.sample(2400, { energy: 0.65, edge: 0 }, 1));
+  const quiet = ambient.sample(2400, { energy: 0.65, edge: 0.95 }, 1);
+  assert.ok(Math.abs(quiet.head[1]) < Math.abs(relaxed.head[1]) * 0.4);
+  assert.ok(Math.abs(quiet.leftShoulder[2]) < Math.abs(relaxed.leftShoulder[2]) * 0.5);
+  assert.equal(quiet.spine[0], relaxed.spine[0]);
+});
+
+test('intentional cues ease their hold on posture as they finish or are stopped', () => {
+  const timeline = new CueTimeline(() => {});
+  const [cue] = scheduleCues([{ id: 'slow_realization' }]);
+  timeline.play({ id: 'natural', cues: [cue] }, 1000);
+  assert.ok(timeline.sample(1050).head.override < 0.3);
+  assert.equal(timeline.sample(1300).head.override, 1);
+  assert.ok(timeline.sample(1000 + cue.durationMs - 60).head.override < 0.3);
+  assert.equal(timeline.sample(1000 + cue.durationMs).head, null);
+
+  timeline.play({ id: 'interrupt', cues: [cue] }, 5000);
+  timeline.sample(5500);
+  timeline.stop();
+  assert.equal(timeline.sample(5590).head.override, 0.5);
+  assert.equal(timeline.sample(5680).head, null);
+});
+
+test('speaking styles follow the appraisal, affect, and delivery clock', () => {
+  const speaking = new SpeakingMotion();
+  assert.equal(speaking.sample(1000, 0), null);
+  const measure = (reaction, intensity, energy) => {
+    speaking.start({ reaction, intensity, durationMs: 6200 }, 1000);
+    const frames = [1250, 1430, 1890].map(time => structuredClone(speaking.sample(time, energy)));
+    assert.ok(speaking.sample(7000, energy), 'the animation outlives the old fixed reply pulse');
+    assert.equal(speaking.sample(7200, energy), null);
+    return frames;
+  };
+  const styleIds = ['happy', 'amused', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad'];
+  const styles = [measure(null, 3, 0), ...styleIds.map(reaction => measure(reaction, 3, 0))];
+  assert.equal(new Set(styles.map(style => JSON.stringify(style))).size, 9);
+  const reach = style => Math.max(...style.flatMap(frame => [Math.abs(frame.leftUpperArm[0]), Math.abs(frame.rightUpperArm[0])]));
+  assert.ok(reach(measure('amused', 5, 0)) > reach(measure('amused', 1, 0)));
+  assert.ok(reach(measure('amused', 3, 0.5)) > reach(measure('amused', 3, -0.5)));
+  assert.ok(reach(measure('amused', 3, 0)) > reach(measure('annoyed', 3, 0)));
+
+  speaking.start({ durationMs: 4000 }, 1000);
+  speaking.stop(1500);
+  assert.ok(speaking.sample(1550, 0));
+  assert.equal(speaking.sample(1940, 0), null);
+});
+
+test('speaking previews ease between styles and hold between gestures', () => {
+  const speaking = new SpeakingMotion();
+  speaking.start({ reaction: 'amused', intensity: 5, durationMs: 4200 }, 1000);
+  const previous = structuredClone(speaking.sample(1600, 0));
+  speaking.start({ reaction: 'annoyed', intensity: 5, durationMs: 4200 }, 1600);
+  assert.deepEqual(speaking.sample(1600, 0), previous);
+  const angles = [];
+  for (let now = 1900; now < 4800; now += 16) {
+    angles.push(speaking.sample(now, 0).rightUpperArm[0]);
+  }
+  assert.ok(angles.slice(1).every((angle, i) => Math.abs(angle - angles[i]) < 0.3));
+  assert.ok(angles.filter(angle => angle === 0).length > 60);
+});
 
 test('each reaction has a family of cues and specific tags rank the whole family', () => {
   const { families, cues } = reactionCatalog();

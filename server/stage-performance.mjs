@@ -53,8 +53,8 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const id = randomUUID();
     const receipt = {
       id, timestamp: new Date().toISOString(),
-      cues: cues.map(({ id, index, label, lane, regions, startMs, durationMs, intensity }) => ({
-        id, index, label, lane, regions, startMs, durationMs, intensity, status: 'queued',
+      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity }) => ({
+        id, index, label, band, lane, regions, startMs, durationMs, intensity, status: 'queued',
       })),
     };
     receipts.unshift(receipt);
@@ -90,5 +90,5 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     else notify();
   }
 
-  return { notify, play, stop, report, disconnect };
+  return { get active() { return active !== null; }, notify, play, stop, report, disconnect };
 }

@@ -136,6 +136,26 @@ export function initMemoryStore() {
       digest TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS memory_extractions (
+      exchange_id INTEGER PRIMARY KEY REFERENCES training_exchanges(id),
+      run_token TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      finished_at TEXT,
+      model TEXT
+    );
+    CREATE TABLE IF NOT EXISTS memory_evidence (
+      proposal_id INTEGER NOT NULL REFERENCES memory_proposals(id),
+      memory_id INTEGER REFERENCES ltm_facts(id),
+      turn_id INTEGER NOT NULL REFERENCES stm_turns(id),
+      quote TEXT NOT NULL,
+      quote_start INTEGER NOT NULL,
+      turn_at TEXT NOT NULL,
+      activity_id TEXT NOT NULL,
+      activity_run_id TEXT,
+      activity_context_id TEXT,
+      PRIMARY KEY (proposal_id, turn_id, quote_start, quote)
+    );
+    CREATE INDEX IF NOT EXISTS memory_evidence_memory ON memory_evidence(memory_id);
 
     CREATE TABLE IF NOT EXISTS affect_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -203,6 +223,10 @@ export function initMemoryStore() {
   }
 
   migrateActivitySchema(db);
+  const dreamColumns = db.prepare('PRAGMA table_info(dreams)').all();
+  for (const [name, type] of [['title', 'TEXT'], ['source_exchange_id', 'INTEGER'], ['model', 'TEXT']]) {
+    if (!dreamColumns.some(column => column.name === name)) db.exec(`ALTER TABLE dreams ADD COLUMN ${name} ${type}`);
+  }
   // Legacy rows keep their IDs for old receipts and remain outside the new library.
   for (const table of ['ltm_facts', 'memory_proposals', 'identity_revisions']) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'generation')) {
@@ -213,6 +237,14 @@ export function initMemoryStore() {
   if (!factColumns.some(column => column.name === 'kind')) {
     db.exec("ALTER TABLE ltm_facts ADD COLUMN kind TEXT NOT NULL DEFAULT 'fact'");
   }
+  const proposalColumns = db.prepare('PRAGMA table_info(memory_proposals)').all();
+  for (const [name, type] of [
+    ['extraction_id', 'INTEGER REFERENCES memory_extractions(exchange_id)'],
+    ['memory_action', 'TEXT'], ['target_memory_id', 'INTEGER REFERENCES ltm_facts(id)'],
+  ]) {
+    if (!proposalColumns.some(column => column.name === name)) db.exec(`ALTER TABLE memory_proposals ADD COLUMN ${name} ${type}`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS proposals_extraction ON memory_proposals(extraction_id, status)');
   db.exec(`
     CREATE TABLE IF NOT EXISTS memory_vectors (
       memory_id INTEGER PRIMARY KEY REFERENCES ltm_facts(id),
@@ -339,7 +371,8 @@ export function getActiveStmTurns(sessionId = 'main', limit = 40, { tokenBudget 
     .prepare(
       `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at,
               t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json,
-              b.id AS trace_id, b.number AS trace_number, json_extract(b.summary_json, '$.reaction') AS trace_reaction
+              b.id AS trace_id, b.number AS trace_number, json_extract(b.summary_json, '$.reaction') AS trace_reaction,
+              json_extract(b.summary_json, '$.intensity') AS trace_intensity
        FROM stm_turns t
        LEFT JOIN activity_contexts c ON c.id = t.activity_context_id
        LEFT JOIN behavior_turns b ON b.reply_id = t.id
@@ -453,6 +486,12 @@ export function normalizedMemory(text) {
   return text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
 }
 
+export function memoryEvidence(owner, id) {
+  const column = owner === 'proposal' ? 'proposal_id' : 'memory_id';
+  return getDb().prepare(`SELECT DISTINCT turn_id, quote, quote_start, turn_at, activity_id, activity_run_id, activity_context_id
+    FROM memory_evidence WHERE ${column} = ? ORDER BY turn_id, quote_start`).all(id);
+}
+
 export function stageMemoryProposal({
   key,
   fact,
@@ -462,6 +501,9 @@ export function stageMemoryProposal({
   rationale = '',
   sourceTurnIds = [],
   sourceScope = 'turns',
+  extractionId = null,
+  memoryAction = null,
+  targetMemoryId = null,
 }) {
   const cleanKey = String(key || '')
     .trim()
@@ -479,9 +521,9 @@ export function stageMemoryProposal({
   const d = getDb();
   const categoryName = String(category || 'general');
   const normalized = normalizedMemory(cleanFact);
-  const existing = d
+  const existing = extractionId === null && d
     .prepare(
-      `SELECT * FROM memory_proposals WHERE generation = 2 AND status = 'pending' AND (proposed_key = ? OR category = ?)
+      `SELECT * FROM memory_proposals WHERE generation = 2 AND status = 'pending' AND extraction_id IS NULL AND (proposed_key = ? OR category = ?)
        ORDER BY (proposed_key = ?) DESC, id`,
     )
     .all(cleanKey, categoryName, cleanKey)
@@ -496,8 +538,9 @@ export function stageMemoryProposal({
   const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
   const info = d
     .prepare(
-      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, created_at, source_turn_ids, activity_refs_json, source_scope, generation)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 2)`,
+      `INSERT INTO memory_proposals (proposed_key, fact, category, provenance, confidence, rationale, status, created_at, source_turn_ids, activity_refs_json, source_scope, generation,
+         extraction_id, memory_action, target_memory_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 2, ?, ?, ?)`,
     )
     .run(
       cleanKey,
@@ -508,6 +551,9 @@ export function stageMemoryProposal({
       String(rationale || ''),
       now,
       ...lineageValues(lineage),
+      extractionId,
+      memoryAction,
+      targetMemoryId,
     );
 
   return {
@@ -532,16 +578,32 @@ export function listProposals(status = 'pending', limit = 30) {
     .all(status, limit).map(withLineage);
 }
 
-export function reviewProposal(proposalId, decision) {
+export function reviewProposal(proposalId, decision, { allowExtraction = true } = {}) {
   if (!['approved', 'rejected'].includes(decision)) {
     return { ok: false, error: 'Decision must be approved or rejected.' };
   }
   const d = getDb();
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const result = applyProposalDecision(d, proposalId, decision, allowExtraction);
+    d.exec('COMMIT');
+    return result;
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function applyProposalDecision(d, proposalId, decision, allowExtraction) {
   const proposal = d.prepare(`SELECT * FROM memory_proposals WHERE generation = 2 AND id = ?`).get(Number(proposalId));
   if (!proposal) {
     return { ok: false, error: `Proposal ${proposalId} not found.` };
   }
+  if (proposal.extraction_id && !allowExtraction) {
+    return { ok: false, forbidden: true, error: 'Conversation memory controls are available locally.' };
+  }
   if (proposal.status !== 'pending') {
+    if (proposal.extraction_id && proposal.status === decision) return { ok: true, proposalId: proposal.id, decision, replayed: true };
     return { ok: false, error: `Proposal ${proposalId} is already ${proposal.status}.` };
   }
 
@@ -549,7 +611,7 @@ export function reviewProposal(proposalId, decision) {
   let admittedFact = null;
 
   if (decision === 'approved') {
-    admittedFact = admitFact({
+    const options = {
       key: proposal.proposed_key,
       fact: proposal.fact,
       category: proposal.category,
@@ -558,7 +620,14 @@ export function reviewProposal(proposalId, decision) {
       proposalId: proposal.id,
       sourceTurnIds: JSON.parse(proposal.source_turn_ids || '[]'),
       sourceScope: proposal.source_scope,
-    });
+    };
+    if (proposal.extraction_id) {
+      admittedFact = approveExtractedMemory(d, proposal, options);
+      if (!admittedFact) return { ok: false, error: 'The original memory has changed. Dismiss this proposal if it no longer applies.' };
+      d.prepare('UPDATE memory_evidence SET memory_id = ? WHERE proposal_id = ?').run(admittedFact.id, proposal.id);
+    } else {
+      admittedFact = admitFact(options);
+    }
   }
 
   d.prepare(`UPDATE memory_proposals SET status = ?, reviewed_at = ? WHERE id = ?`).run(
@@ -568,6 +637,33 @@ export function reviewProposal(proposalId, decision) {
   );
 
   return { ok: true, proposalId: proposal.id, decision, admittedFact };
+}
+
+function approveExtractedMemory(d, proposal, options) {
+  const active = listActiveFacts(-1).filter(row => row.kind === 'fact');
+  const target = active.find(row => row.id === proposal.target_memory_id);
+  if (proposal.memory_action !== 'new' && !target) return null;
+  const same = proposal.memory_action === 'support' ? target
+    : active.find(row => normalizedMemory(row.fact) === normalizedMemory(options.fact));
+  if (same) {
+    saveLineage('ltm_facts', same.id, [...JSON.parse(same.source_turn_ids || '[]'), ...options.sourceTurnIds],
+      same.source_scope === options.sourceScope ? same.source_scope : 'mixed_sources');
+    if (proposal.memory_action === 'correction' && target.id !== same.id) {
+      d.prepare("UPDATE ltm_facts SET status = 'superseded', superseded_by = ? WHERE id = ?").run(same.id, target.id);
+    }
+    return withLineage(d.prepare('SELECT * FROM ltm_facts WHERE id = ?').get(same.id));
+  }
+  if (proposal.memory_action === 'correction') options.key = target.key;
+  else if (active.some(row => row.key === options.key)) {
+    // An unrelated proposal with a colliding key must not replace an existing fact.
+    let counter = 0;
+    do {
+      const suffix = `_${proposal.id}${counter ? `_${counter}` : ''}`;
+      options.key = proposal.proposed_key.slice(0, 64 - suffix.length) + suffix;
+      counter++;
+    } while (active.some(row => row.key === options.key));
+  }
+  return admitFact(options);
 }
 
 /**
@@ -667,7 +763,10 @@ export function listActiveFacts(limit = 50) {
   return d.prepare(`SELECT * FROM ltm_facts WHERE generation = 2 AND status = 'active' ORDER BY id DESC LIMIT ?`).all(limit).map(withLineage);
 }
 
-export function recordDream({ summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [] }) {
+export function recordDream({
+  summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [],
+  title = null, sourceExchangeId = null, model = null,
+}) {
   const d = getDb();
   const now = new Date().toISOString();
   const stamp = now.replace(/[:.]/g, '-');
@@ -681,14 +780,19 @@ export function recordDream({ summary, motifs = [], tags = [], markdownBody = ''
       .join('\n')}\n\n## Tags\n${tags.join(', ')}\n`;
 
   const lineage = sourceLineage(d, sourceTurnIds, 'consolidation_batch');
-  fs.writeFileSync(filePath, content + `\n## Source trail\n\n${JSON.stringify(lineage, null, 2)}\n`, 'utf8');
-
-  const info = d
-    .prepare(
-      `INSERT INTO dreams (summary, motifs_json, tags_json, dream_file, turn_count, created_at, source_turn_ids, activity_refs_json, source_scope)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now, ...lineageValues(lineage));
+  fs.writeFileSync(filePath, content + `\n## Source trail\n\n${JSON.stringify(lineage, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  let info;
+  try {
+    info = d.prepare(`INSERT INTO dreams (
+        summary, motifs_json, tags_json, dream_file, turn_count, created_at,
+        source_turn_ids, activity_refs_json, source_scope, title, source_exchange_id, model
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now,
+        ...lineageValues(lineage), title, sourceExchangeId, model);
+  } catch (error) {
+    fs.rmSync(filePath, { force: true });
+    throw error;
+  }
 
   return {
     id: Number(info.lastInsertRowid),
@@ -696,6 +800,9 @@ export function recordDream({ summary, motifs = [], tags = [], markdownBody = ''
     motifs,
     tags,
     dreamFile: fileName,
+    title,
+    sourceExchangeId,
+    model,
     ...lineage,
     turnCount,
     createdAt: now,

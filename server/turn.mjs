@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { getModelFacingCatalog, isValidPoseId } from './poses.mjs';
+import { getModelFacingCatalog, isModelPoseId } from './poses.mjs';
 import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import {
@@ -28,6 +28,7 @@ const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', 
 const PROMPT_LAYOUT_VERSION = 4; // Bump when the arrangement or message formatting changes.
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels. Use "memory_nominations" only for real lasting facts.',
+  'The stage handles speaking motion automatically. Choose a base pose that fits, or use neutral.',
   '{',
   '  "response": "",',
   '  "pose": "<pose_id>",',
@@ -286,7 +287,10 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       finalResponse = rawTextChoice ? rawTextChoice.trim() : '';
 
       proposedPose = p.pose;
-      if (isValidPoseId(proposedPose)) {
+      if (proposedPose === 'speaking') {
+        gateDecision = 'FALLBACK';
+        gateReason = 'Speaking is automatic. Used the neutral base pose.';
+      } else if (isModelPoseId(proposedPose)) {
         committedPose = proposedPose;
         if (extracted.extractedBy === 'truncated_salvage') {
           gateReason = 'Salvaged structured proposal before JSON closing brace.';
@@ -396,6 +400,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     applyPoseFn(committedPose, {
       response: finalResponse,
       source: 'ai',
+      delivery: llmError ? null : { reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null },
     }, trace);
   }
   playPerformance?.(performanceProposal.cues, trace);

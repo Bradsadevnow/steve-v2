@@ -1,7 +1,7 @@
 export const AFFECT_STATS = {
-  valence: { label: 'Valence', help: 'How positive or negative Steve feels (−1 to 1). Higher values open his resting chest posture and add a slight smile. Lower values draw his chest in.' },
-  arousal: { label: 'Arousal', help: 'How activated Steve feels (0 to 1). Higher values speed up his idle rhythm and make procedural breathing, sway, and nods bigger.' },
-  irritation: { label: 'Irritation', help: 'How bothered Steve feels (0 to 1). Higher values quiet his small eye movements and add brow and shoulder tension.' },
+  valence: { label: 'Valence', help: 'How positive or negative Steve feels (−1 to 1). Higher values open his chest and ease his shoulders back. Lower values draw him inward.' },
+  arousal: { label: 'Arousal', help: 'How activated Steve feels (0 to 1). Higher values bring him upright and forward and make breathing more visible. Lower values let him settle.' },
+  irritation: { label: 'Irritation', help: 'How bothered Steve feels (0 to 1). Higher values brace his shoulders and quiet his head drift, sway, and small eye movements.' },
 };
 
 function attachAffectHelp(document) {
@@ -26,10 +26,19 @@ function attachAffectHelp(document) {
 }
 
 export class SteveSidebar {
-  constructor(document) {
+  constructor(document, inspectTurn = () => {}) {
+    this.document = document;
     this.mood = document.getElementById('steve-mood');
     this.toggle = document.getElementById('steve-sidebar-toggle');
     this.affectPanel = document.getElementById('steve-affect');
+    this.reaction = document.getElementById('steve-reaction');
+    this.reactionTurn = document.getElementById('steve-reaction-turn');
+    this.appraisal = document.getElementById('steve-reaction-appraisal');
+    this.cues = document.getElementById('steve-reaction-cues');
+    this.reactionStatus = document.getElementById('steve-reaction-status');
+    this.reactionTurn.addEventListener('click', () => {
+      if (this.latestReply) inspectTurn(this.latestReply.trace_id);
+    });
     this.stats = Object.keys(AFFECT_STATS).map(field => ({
       field,
       row: document.getElementById('steve-' + field),
@@ -61,5 +70,54 @@ export class SteveSidebar {
       stat.value.textContent = value.toFixed(2);
     }
     this.affectPanel.hidden = !hasStats;
+
+    const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant');
+    const reply = latest?.trace_id ? latest : null;
+    if (reply?.trace_id === this.latestReply?.trace_id) {
+      this.setPlayback(reply?.trace_id, brain.replyPlayback);
+      return;
+    }
+    this.latestReply = reply;
+    this.replyPlayback = reply ? brain.replyPlayback : null;
+    this.renderReaction();
+  }
+
+  setPlayback(turnId, playback) {
+    if (!playback || turnId !== this.latestReply?.trace_id
+      || (this.replyPlayback?.eventId ?? 0) >= playback.eventId) return;
+    this.replyPlayback = playback;
+    this.renderReaction();
+  }
+
+  renderReaction() {
+    const turn = this.latestReply;
+    this.reaction.hidden = !turn;
+    if (!turn) return;
+
+    this.reactionTurn.textContent = `Turn #${turn.trace_number}`;
+    this.reactionTurn.setAttribute('aria-label', `Inspect turn ${turn.trace_number}`);
+    this.appraisal.hidden = !turn.trace_reaction;
+    this.appraisal.textContent = turn.trace_reaction
+      ? [turn.trace_reaction[0].toUpperCase() + turn.trace_reaction.slice(1),
+        Number.isFinite(turn.trace_intensity) ? `${turn.trace_intensity}/5` : ''].filter(Boolean).join(' · ')
+      : '';
+
+    const labels = { playing: 'Playing', played: 'Played', interrupted: 'Interrupted' };
+    const cues = this.replyPlayback?.cues || [];
+    const observed = cues.filter(cue => Object.hasOwn(labels, cue.status));
+    this.cues.innerHTML = '';
+    for (const cue of observed) {
+      const row = this.document.createElement('li');
+      const name = this.document.createElement('span');
+      name.textContent = cue.label || cue.id;
+      const status = this.document.createElement('span');
+      status.className = 'subtext';
+      status.textContent = labels[cue.status];
+      row.append(name, status);
+      this.cues.append(row);
+    }
+    this.reactionStatus.textContent = observed.length ? ''
+      : cues.some(cue => cue.status === 'queued') ? 'Waiting for the stage…' : 'No stage cue played.';
+    this.reactionStatus.title = this.replyPlayback?.reason || '';
   }
 }

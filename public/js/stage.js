@@ -8,7 +8,9 @@ const statusDot = document.getElementById('status-dot');
 const statusText = document.getElementById('status-text');
 const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
+const steveSpeech = document.getElementById('steve-speech');
 const voiceButton = document.getElementById('stage-voice-button');
+const stageAudio = document.getElementById('stage-voice-audio');
 
 let voiceSocket = null;
 const runtime = new SteveStageRuntime(canvas, cue => {
@@ -16,12 +18,12 @@ const runtime = new SteveStageRuntime(canvas, cue => {
     voiceSocket.send(JSON.stringify({ type: 'performance_status', ...cue }));
   }
 });
-const voice = new StageVoice(voiceButton, document.getElementById('stage-voice-audio'), setStatus, enabled => {
+const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
   if (voiceSocket?.readyState === WebSocket.OPEN) {
     voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled }));
   }
 });
-runtime.readVoiceLevel = () => voice.mouthLevel();
+runtime.readVoiceMouth = () => voice.mouthShapes();
 runtime.start();
 
 let hidePillTimer = null;
@@ -51,31 +53,80 @@ function applyBackground(bg) {
 }
 
 let latestStmTurns = [];
-let showChatOverlay = false;
 let liveStageState = null;
 const moodDemo = new StageMoodDemo(document, {
   applyMood: mood => runtime.setAffect(mood),
   enterPreview: () => {
+    runtime.speaking.stop(performance.now());
     runtime.applyStageSettings({ idleMotion: true });
     runtime.setPose('neutral', true);
   },
-  exitPreview: () => applyState(liveStageState, 'demo_return'),
+  exitPreview: () => {
+    voice.stopPreview();
+    runtime.speaking.stop(performance.now());
+    applyState(liveStageState, 'demo_return');
+  },
 });
 
-function renderChatOverlay() {
-  const dialogueTurns = latestStmTurns.filter(t => t.role !== 'system');
-  const visible = Boolean(showChatOverlay && dialogueTurns.length > 0);
-  chatOverlay.classList.toggle('visible', visible);
-  chatOverlay.innerHTML = '';
-  if (!visible) return;
+const clipInput = document.getElementById('stage-audio-file');
+const clipButton = document.getElementById('stage-audio-preview');
+const clipStatus = document.getElementById('stage-audio-status');
+clipInput.addEventListener('change', () => {
+  voice.stopPreview();
+  clipButton.disabled = !clipInput.files.length;
+  clipStatus.textContent = '';
+});
+clipButton.addEventListener('click', async () => {
+  if (voice.previewUrl) {
+    voice.stopPreview();
+    return;
+  }
+  if (!clipInput.files.length) return;
+  clipButton.disabled = true;
+  clipStatus.textContent = '';
+  try {
+    await voice.playPreview(clipInput.files[0]);
+  } catch (error) {
+    clipStatus.textContent = error.message || 'Could not play that audio clip.';
+  } finally {
+    clipButton.disabled = !clipInput.files.length;
+  }
+});
+stageAudio.addEventListener('playing', () => {
+  if (!voice.previewUrl || !moodDemo.active) return;
+  const durationMs = (stageAudio.duration - stageAudio.currentTime) * 1000;
+  runtime.speaking.start({ durationMs }, performance.now());
+  clipButton.textContent = 'Stop preview';
+});
+for (const event of ['pause', 'ended', 'error']) {
+  stageAudio.addEventListener(event, () => {
+    if (!moodDemo.active) return;
+    runtime.speaking.stop(performance.now());
+    clipButton.textContent = 'Play preview';
+  });
+}
 
-  for (const turn of dialogueTurns.slice(-5)) {
+function renderStageDialogue() {
+  const { stage = {}, lastResponse = '' } = liveStageState || {};
+  const dialogue = stage.showChatOverlay ? latestStmTurns.filter(turn => turn.role !== 'system') : [];
+  const reply = dialogue.findLast(turn => turn.role === 'assistant' && turn.content?.trim())?.content || '';
+  if (steveSpeech.textContent !== reply) steveSpeech.textContent = reply;
+  steveSpeech.hidden = !reply;
+
+  const caption = stage.showCaption && lastResponse !== reply ? lastResponse : '';
+  captionBar.textContent = caption;
+  captionBar.classList.toggle('visible', Boolean(caption));
+
+  const hostTurns = dialogue.slice(-5).filter(turn => turn.role === 'user');
+  chatOverlay.classList.toggle('visible', hostTurns.length > 0);
+  chatOverlay.innerHTML = '';
+  for (const turn of hostTurns) {
     const bubble = document.createElement('div');
-    bubble.className = `stage-msg ${turn.role === 'assistant' ? 'assistant' : 'user'}`;
+    bubble.className = 'stage-msg';
 
     const who = document.createElement('div');
     who.className = 'stage-msg-who';
-    who.textContent = turn.role === 'assistant' ? `Steve · ${turn.pose || 'neutral'}` : 'Chat';
+    who.textContent = 'Chat';
 
     const body = document.createElement('div');
     body.textContent = String(turn.content || '');
@@ -91,16 +142,15 @@ function applyState(state, reason = 'init') {
   if (state.stage) {
     applyBackground(state.stage.background);
     runtime.applyStageSettings(moodDemo.active ? { ...state.stage, idleMotion: true } : state.stage);
-    showChatOverlay = Boolean(state.stage.showChatOverlay);
-    renderChatOverlay();
   }
   if (state.activePose && reason !== 'stage_settings' && !moodDemo.active) {
-    runtime.setPose(state.activePose, reason === 'init' || reason === 'demo_return', { hasResponse: Boolean(state.lastResponse) });
+    if ((reason === 'pose_changed' || reason === 'pose_interrupted') && state.source !== 'lifecycle-return') {
+      runtime.speaking.stop(performance.now());
+    }
+    runtime.setPose(state.activePose, reason === 'init' || reason === 'demo_return');
   }
 
-  const showCaption = Boolean(state.stage?.showCaption && state.lastResponse);
-  captionBar.textContent = state.lastResponse || '';
-  captionBar.classList.toggle('visible', showCaption);
+  renderStageDialogue();
 }
 
 let avatarLoaded = false;
@@ -152,7 +202,7 @@ function connectWebSocket() {
     if (msg.type === 'brain_update') {
       if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
-      renderChatOverlay();
+      renderStageDialogue();
       return;
     }
 
@@ -166,6 +216,14 @@ function connectWebSocket() {
 
     if (msg.type === 'stage_voice_state') {
       voice.setState(msg);
+      return;
+    }
+    if (msg.type === 'stage_delivery' && avatarLoaded && !moodDemo.active) {
+      runtime.speaking.start(msg, performance.now());
+      return;
+    }
+    if (msg.type === 'stage_delivery_stop') {
+      runtime.speaking.stop(performance.now());
       return;
     }
     if (msg.type === 'performance_play' && avatarLoaded) {
@@ -195,6 +253,7 @@ function connectWebSocket() {
 
   ws.addEventListener('close', () => {
     runtime.timeline.stop();
+    runtime.speaking.stop(performance.now());
     voice.setConnected(false);
     setStatus('Reconnecting to server…', 'error', false);
     setTimeout(connectWebSocket, 1500);

@@ -124,16 +124,124 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   assert.equal(resB.response.startsWith('{'), false);
   assert.equal(resB.pose, 'confused');
 
-  // Case C: subsequent valid turn still has finite affect
+  // Case C: a legacy speaking pose still delivers the line with a neutral base
   nextPayload = JSON.stringify({
     response: 'Clean follow-up.',
     pose: 'speaking',
     affect_shift: { valence: 0.05, irritation: -0.05 },
   });
   const resC = await runGovernedTurn({ message: 'normal follow-up' });
-  assert.equal(resC.gateDecision, 'ACCEPT');
-  assert.equal(resC.pose, 'speaking');
+  assert.equal(resC.gateDecision, 'FALLBACK');
+  assert.equal(resC.pose, 'neutral');
+  assert.equal(resC.response, 'Clean follow-up.');
   assert.equal(Number.isFinite(resC.affect.irritation), true);
+});
+
+test('saved conversation extraction is single-run, preserves exact evidence, and records empty results', async (t) => {
+  const root = makeTempWorkspace();
+  const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const extraction = await load('memory-extraction');
+  const { listMemoryLibrary } = await load('memory-recall');
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.STEVE_OPENAI_API_KEY;
+    else process.env.STEVE_OPENAI_API_KEY = previousKey;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const activity = { activity_id: 'conversation_starters', activity_run_id: 'run-a', activity_context_id: 'context-a' };
+  const quote = 'I save every planetarium ticket stub.';
+  const source = memory.appendStmTurn({ role: 'user', content: `Yep. ${quote}`, activity });
+  memory.appendStmTurn({ role: 'assistant', content: 'My favorite food is imaginary soup.', activity });
+  const saved = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  const active = memory.admitFact({ key: 'planetarium_stubs', fact: 'Keeps old planetarium ticket stubs.' });
+  let finish;
+  let calls = 0;
+  let waitForModel = true;
+  let nextProposals = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+    const body = JSON.parse(options.body);
+    const { turns } = JSON.parse(body.messages[1].content);
+    assert.ok(turns.every(turn => !Object.hasOwn(turn, 'generation')));
+    calls++;
+    const proposals = waitForModel ? await new Promise(resolve => { finish = resolve; }) : nextProposals;
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ proposals }) }, finish_reason: 'stop' }] });
+  });
+  const proposal = { key: 'stubs_new_key', fact: active.fact, category: 'preference', action: 'new', targetId: null,
+    reason: 'An ongoing collection.', evidence: [{ turnId: source.id, quote }] };
+  const first = extraction.extractMemoryExchange(saved.archiveId);
+  assert.equal(extraction.listMemoryExchanges().exchanges[0].status, 'processing');
+  assert.equal((await extraction.extractMemoryExchange(saved.archiveId)).exchange.status, 'processing');
+  assert.equal(calls, 1, 'simultaneous extraction cannot call the model twice');
+  finish([proposal]);
+  const result = await first;
+  assert.equal(result.exchange.status, 'pending');
+  const [suggestion] = result.exchange.proposals;
+  assert.equal(suggestion.action, 'support', 'an exact duplicate becomes extra evidence');
+  const expectedEvidence = {
+    turn_id: source.id, quote, quote_start: 5, turn_at: source.createdAt,
+    activity_id: activity.activity_id, activity_run_id: activity.activity_run_id, activity_context_id: activity.activity_context_id,
+  };
+  assert.deepEqual({ ...suggestion.evidence[0] }, expectedEvidence);
+  assert.equal(memory.listActiveFacts().length, 1);
+  assert.equal(listMemoryLibrary({ includeRecallHistory: true })[0].evidence.length, 0, 'pending evidence stays off the map');
+  assert.equal(memory.reviewProposal(suggestion.id, 'approved').admittedFact.id, active.id);
+  assert.equal(memory.reviewProposal(suggestion.id, 'approved').replayed, true);
+  assert.equal(memory.reviewProposal(suggestion.id, 'rejected').ok, false);
+  assert.deepEqual({ ...listMemoryLibrary({ includeRecallHistory: true })[0].evidence[0] }, expectedEvidence);
+  assert.equal(extraction.getMemoryExchange(saved.archiveId).status, 'complete');
+  assert.equal((await extraction.extractMemoryExchange(saved.archiveId)).replayed, true);
+  assert.equal(calls, 1);
+
+  const retrySource = memory.appendStmTurn({ role: 'user', content: 'Nice weather today.', activity });
+  const retry = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  waitForModel = false;
+  nextProposals = [
+    { ...proposal, evidence: [{ turnId: retrySource.id, quote: 'Nice weather today.' }] },
+    { ...proposal, evidence: [{ turnId: retrySource.id, quote: 'Nice weather today...' }] },
+  ];
+  await assert.rejects(extraction.extractMemoryExchange(retry.archiveId), /quote did not match/);
+  assert.equal(extraction.getMemoryExchange(retry.archiveId).status, 'unprocessed');
+  assert.deepEqual(extraction.getMemoryExchange(retry.archiveId).proposals, []);
+  nextProposals = [];
+  assert.equal((await extraction.extractMemoryExchange(retry.archiveId)).exchange.status, 'complete');
+  const repeated = await extraction.extractMemoryExchange(retry.archiveId);
+  assert.equal(repeated.replayed, true);
+  assert.equal(repeated.exchange.proposalCount, 0);
+  assert.equal(calls, 3);
+
+  const update = 'I stopped collecting stubs and keep the programs now.';
+  const changeSource = memory.appendStmTurn({ role: 'user', content: update, activity });
+  const changed = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  nextProposals = [
+    { ...proposal, fact: 'Keeps planetarium programs.', action: 'correction', targetId: active.id,
+      evidence: [{ turnId: changeSource.id, quote: update }] },
+    { ...proposal, key: 'general_collections', fact: 'Likes collecting things.',
+      evidence: [{ turnId: changeSource.id, quote: update }] },
+  ];
+  const edited = await extraction.extractMemoryExchange(changed.archiveId);
+  const [correction, dismissed] = edited.exchange.proposals;
+  assert.equal(correction.target, active.fact);
+  assert.equal(memory.reviewProposal(correction.id, 'approved').ok, true);
+  assert.equal(extraction.getMemoryExchange(changed.archiveId).status, 'pending');
+  assert.equal(memory.reviewProposal(dismissed.id, 'rejected').ok, true);
+  assert.equal(extraction.getMemoryExchange(changed.archiveId).status, 'complete');
+  assert.deepEqual(memory.listActiveFacts().map(item => item.fact), ['Keeps planetarium programs.']);
+  assert.deepEqual({ ...memory.memoryEvidence('memory', active.id)[0] }, expectedEvidence, 'supersession preserves earlier evidence');
+
+  assert.throws(() => extraction.deleteMemoryExchange(changed.archiveId), /can't be deleted because 1 saved memory/,
+    'a conversation that an approved memory cites stays');
+  assert.ok(extraction.getMemoryExchange(changed.archiveId));
+  assert.deepEqual(extraction.deleteMemoryExchange(retry.archiveId), { deleted: retry.archiveId });
+  assert.equal(extraction.getMemoryExchange(retry.archiveId), null);
+  assert.equal(memory.getDb().prepare('SELECT clear_disposition FROM stm_turns WHERE id = ?').get(retrySource.id).clear_disposition,
+    'binned', 'deleted conversation lines are binned, not removed');
+  assert.ok(!extraction.listMemoryExchanges().exchanges.some(item => item.id === retry.archiveId));
+  assert.throws(() => extraction.deleteMemoryExchange(retry.archiveId), /not found/);
 });
 
 test('OpenAI streams live proposals through the gate while Sleep uses the local model', async (t) => {
@@ -176,6 +284,10 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
       return Response.json({ choices: [{ message: { content: consolidation }, finish_reason: 'stop' }] });
     }
     assert.equal(url, cloud);
+    if (body.messages[0].content.startsWith('Write one short fictional dream')) {
+      const dream = { title: 'Night Shift', dream: 'I found a rubber duck operating the elevator.', motifs: ['elevator'] };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(dream) }, finish_reason: 'stop' }] });
+    }
     const content = JSON.stringify(modelReply);
     if (!body.stream) return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
     const events = [
@@ -189,7 +301,9 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
 
   const progress = [];
   const played = [];
+  const delivered = [];
   const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event),
+    applyPoseFn: (pose, options) => delivered.push({ pose, ...options }),
     playPerformance: (cues, trace) => played.push({ cues, trace }) });
   assert.equal(turn.ok, true);
   assert.equal(turn.receipt.provider, 'OpenAI');
@@ -206,6 +320,9 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.equal(requests[0].body.temperature, undefined);
   assert.equal(requests[0].body.max_completion_tokens, 2400);
   assert.match(requests[0].body.messages[0].content, /Immediate reaction: amused, 4\/5/);
+  assert.doesNotMatch(requests[0].body.messages[0].content, /^- speaking:/m);
+  assert.deepEqual(delivered, [{ pose: modelReply.pose, response: modelReply.response, source: 'ai',
+    delivery: { reaction: 'amused', intensity: 4 } }]);
   assert.equal(appraisals[0].reasoning_effort, 'none');
   assert.equal(played[0].trace.id, turn.traceId);
   assert.deepEqual(played[0].cues.map(cue => cue.id), ['subtle_smirk']);
@@ -272,6 +389,37 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   await runGovernedTurn({ message: oversized });
   assert.equal(requests.at(-1).body.messages.length, 2);
   assert.equal(requests.at(-1).body.messages.at(-1).content, oversized.trim());
+
+  const archived = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  const active = memory.appendStmTurn({ role: 'user', content: 'Fresh conversation.' });
+  const { getDreamConsole, generateDreamPreview, resolveDreamPreview } = await import(modulePath('dream-preview'));
+  const originalDreams = getDreamConsole().dreams;
+  const identity = memory.getIdentityContext();
+  const draftsBefore = requests.length;
+  const draft = await generateDreamPreview(archived.archiveId);
+  const dreamCall = requests.at(-1);
+  assert.equal(dreamCall.url, cloud);
+  assert.equal(dreamCall.body.model, 'gpt-5.6-terra');
+  assert.equal(draft.title, 'Night Shift');
+  const source = JSON.parse(dreamCall.body.messages[1].content);
+  assert.equal(source.savedExchange, archived.archiveId);
+  assert.ok(source.turns.some(item => item.text === earlyLine));
+  assert.ok(source.turns.every(item => item.id !== active.id));
+  assert.deepEqual(getDreamConsole().dreams, originalDreams);
+  assert.deepEqual(await generateDreamPreview(archived.archiveId), draft);
+  assert.equal(requests.length, draftsBefore + 1);
+  assert.equal(resolveDreamPreview(draft.id, false).draft, null);
+  assert.deepEqual(getDreamConsole().dreams, originalDreams);
+
+  const toKeep = await generateDreamPreview(archived.archiveId);
+  const kept = resolveDreamPreview(toKeep.id, true);
+  assert.equal(kept.draft, null);
+  assert.equal(kept.dreams[0].sourceExchangeId, archived.archiveId);
+  const stored = memory.getRecentDreams(1)[0];
+  assert.deepEqual(JSON.parse(stored.source_turn_ids), source.turns.map(item => item.id));
+  assert.match(fs.readFileSync(path.join(root, 'data/dreams', stored.dream_file), 'utf8'), /Fictional dream from saved exchange/);
+  assert.equal(memory.getIdentityContext(), identity);
+  assert.deepEqual(memory.getActiveStmTurns().map(t => t.id), [active.id]);
 });
 
 test('shared history keeps full legacy conversations together', async (t) => {

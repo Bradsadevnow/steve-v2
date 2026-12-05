@@ -3,6 +3,9 @@ import { PerformanceControls } from './performance-controls.js';
 import { SteveSidebar } from './steve-sidebar.js';
 import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
+import { DreamControls } from './dream-controls.js';
+import { MemoryGraph, memoryLabel } from './memory-graph.js';
+import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -68,17 +71,18 @@ const proposalCount = document.getElementById('proposal-count');
 const navProposalBadge = document.getElementById('nav-proposal-badge');
 const proposalsList = document.getElementById('proposals-list');
 const factsCount = document.getElementById('facts-count');
-const factsList = document.getElementById('facts-list');
 const factKeyInput = document.getElementById('fact-key-input');
 const factValInput = document.getElementById('fact-val-input');
 const addFactBtn = document.getElementById('add-fact-btn');
 const identityDossier = document.getElementById('identity-dossier');
 const identityAnchors = document.getElementById('identity-anchors');
+const identityEvidence = document.getElementById('identity-evidence');
 const memoryFilters = document.getElementById('memory-filters');
 const memoryStatus = document.getElementById('memory-status');
 const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activity', 'kind'].map(key => [key, document.getElementById(`memory-${key}`)]));
 let library = [];
 let libraryRequest = 0;
+let recallWindow;
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
@@ -141,7 +145,6 @@ function sendWs(payload) {
 }
 
 const performanceControls = new PerformanceControls(document, sendWs);
-const steveSidebar = new SteveSidebar(document);
 const starterControls = new StarterControls(document, {
   changeActivity,
   ask: openingContextId => sendChat({ openingContextId }),
@@ -157,7 +160,16 @@ const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
 const behaviorPanel = document.getElementById('behavior-panel');
+const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
+const dreams = new DreamControls(document);
+const memoryGraph = new MemoryGraph(document, {
+  activityLabel: memoryActivityLabel,
+  renderMemory: renderMemoryRecord,
+  openTurn: id => behavior.openDetail(id),
+});
+const memoryConversations = new MemoryConversations(document, { activityLabel: memoryActivityLabel, onDecision: renderBrain });
+const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
 const settingsPanel = document.getElementById('settings-panel');
 const stageSettings = document.getElementById('stage-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
@@ -170,6 +182,8 @@ function showView(view) {
   reactionsPanel.hidden = view !== 'reactions';
   behaviorPanel.hidden = view !== 'behavior';
   behavior.setVisible(view === 'behavior');
+  memoryConversations.setVisible(view === 'memory');
+  dreamsPanel.hidden = view !== 'dreams';
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
   for (const button of viewButtons) {
@@ -179,10 +193,17 @@ function showView(view) {
   }
   if (atBottom && !conversation.hidden) scrollToLatest();
   if (view === 'memory') reloadMemory();
+  if (view === 'dreams') dreams.load();
 }
 
-memoryFilters.addEventListener('input', renderMemoryLibrary);
+memoryFilters.addEventListener('input', () => renderMemoryLibrary(true));
 memoryFilters.addEventListener('submit', event => event.preventDefault());
+proposalCount.addEventListener('click', event => {
+  event.preventDefault();
+  const review = document.getElementById('memory-proposals');
+  review.open = true;
+  review.querySelector('summary').focus();
+});
 
 for (const button of viewButtons) {
   button.addEventListener('click', () => showView(button.dataset.view));
@@ -400,7 +421,16 @@ function renderProposals(items = []) {
     rejectBtn.textContent = 'Reject';
     rejectBtn.addEventListener('click', () => reviewProposal(p.id, 'rejected'));
 
-    actions.append(approveBtn, rejectBtn);
+    if (p.extraction_id) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn sm quiet';
+      open.textContent = `Open conversation #${p.extraction_id}`;
+      open.addEventListener('click', () => memoryConversations.open(p.extraction_id));
+      actions.append(open);
+    } else {
+      actions.append(approveBtn, rejectBtn);
+    }
     row.append(top, fact);
     if (p.rationale) {
       const rat = document.createElement('div');
@@ -408,13 +438,25 @@ function renderProposals(items = []) {
       rat.textContent = `Why: ${p.rationale}`;
       row.append(rat);
     }
+    const lineage = document.createElement('p');
+    lineage.className = 'subtext memory-record-meta';
+    lineage.textContent = memoryLineage(p, true);
+    row.append(lineage);
     row.append(actions);
     proposalsList.appendChild(row);
   }
 }
 
-function memoryLabel(value) {
-  return String(value).replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
+function memoryLineage(row, includeTurns = false) {
+  const ids = Array.isArray(row.source_turn_ids) ? row.source_turn_ids : JSON.parse(row.source_turn_ids || '[]');
+  const scope = {
+    turns: 'Cited turns', consolidation_batch: 'Whole consolidation batch',
+    cumulative_consolidation: 'Consolidation history', mixed_sources: 'Mixed source records',
+    operator: 'Operator entry', legacy_unknown: 'Source unavailable',
+  }[row.source_scope];
+  const activities = [...new Set((row.activity_refs || []).map(ref => memoryActivityLabel(ref.activity_id)))];
+  return [scope, ids.length ? `${ids.length} source message${ids.length === 1 ? '' : 's'}` : '', ...activities,
+    includeTurns && ids.length ? `Message IDs ${ids.join(', ')}` : ''].filter(Boolean).join(' · ') || 'Source unavailable';
 }
 
 async function reloadMemory() {
@@ -425,6 +467,7 @@ async function reloadMemory() {
     if (!response.ok) throw new Error(data.error || 'Could not open the memory library.');
     if (version !== libraryRequest) return;
     library = data.memories;
+    recallWindow = data.recallWindow;
     factsCount.textContent = `${library.length} saved`;
     for (const [key, options] of [
       ['reaction', [...new Set(library.flatMap(item => item.reactions))].sort().map(id => [id, memoryLabel(id)])],
@@ -451,7 +494,7 @@ function memoryActivityLabel(id) {
   return currentBrain?.activities?.find(activity => activity.id === id)?.label || memoryLabel(id);
 }
 
-function renderMemoryLibrary() {
+function renderMemoryLibrary(reset = false) {
   const filters = Object.fromEntries(Object.entries(libraryFilter).map(([key, field]) => [key, field.value]));
   const words = filters.search.toLowerCase().trim().split(/\s+/u);
   const items = library.filter(item => {
@@ -462,67 +505,72 @@ function renderMemoryLibrary() {
       && (!filters.activity || item.activity_refs.some(ref => ref.activity_id === filters.activity))
       && (!filters.kind || item.kind === filters.kind);
   });
-  factsList.innerHTML = '';
-  memoryStatus.textContent = items.length ? `${items.length} matching ${items.length === 1 ? 'memory' : 'memories'}` : '';
-  if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'memory-empty';
-    empty.textContent = library.length ? 'No memories match these filters.' : 'Add a fact here or keep an episode from a turn’s details.';
-    factsList.appendChild(empty);
-    return;
+  memoryGraph.setMemories(items, library.length, recallWindow, reset);
+}
+
+function memoryInspectorText(parent, tag, text, className) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  parent.append(el);
+}
+
+function renderMemoryRecord(inspector, memory, windowSize) {
+  memoryInspectorText(inspector, 'h3', memory.kind === 'episode' ? memory.category : memoryLabel(memory.key));
+  memoryInspectorText(inspector, 'p', `${memoryLabel(memory.kind)} · ${new Date(memory.date).toLocaleDateString()} · ${memoryLabel(memory.provenance)}`, 'subtext');
+  memoryInspectorText(inspector, 'p', memory.fact, 'memory-item-body');
+  memoryInspectorText(inspector, 'p', memoryLineage(memory), 'subtext');
+  if (!memory.recallEligible) memoryInspectorText(inspector, 'p', 'Source exchange unavailable for recall.', 'subtext');
+  if (memory.reactions.length) memoryInspectorText(inspector, 'p', `Reactions · ${memory.reactions.map(memoryLabel).join(', ')}`, 'subtext');
+  if (memory.keywords.length) memoryInspectorText(inspector, 'p', `Search keywords · ${memory.keywords.join(', ')}`, 'subtext');
+  appendMemoryEvidence(document, inspector, memory.evidence || [], memoryActivityLabel);
+
+  if (memory.sources.length) {
+    memoryInspectorText(inspector, 'h4', 'Source turns');
+    for (const turn of memory.sources) addMemoryTurn(inspector, turn, 'source');
   }
+  const recalls = memory.recallHistory || [];
+  if (windowSize) memoryInspectorText(inspector, 'h4', `Recall · ${recalls.length} in the last ${windowSize} turns`);
+  for (const turn of recalls) addMemoryTurn(inspector, turn, 'recall');
 
-  for (const f of items) {
-    const row = document.createElement('details');
-    row.className = 'memory-record';
-    const heading = document.createElement('summary');
-    heading.textContent = `${f.kind === 'episode' ? f.category : memoryLabel(f.key)} · ${memoryLabel(f.kind)}`;
-    const body = document.createElement('div');
-    body.className = 'memory-item-body';
-    body.textContent = f.fact;
-    row.append(heading, body);
-    for (const line of [
-      [new Date(f.date).toLocaleDateString(), ...f.reactions.map(memoryLabel), ...new Set(f.activity_refs.map(ref => memoryActivityLabel(ref.activity_id)))].join(' · '),
-      f.keywords.length ? `Search phrases · ${f.keywords.join(', ')}` : '',
-      f.lastRecalledTurn ? `Recently recalled on turn #${f.lastRecalledTurn}` : '',
-      f.recallEligible ? '' : 'Source exchange was binned. This memory is out of recall.',
-    ].filter(Boolean)) {
-      const meta = document.createElement('p');
-      meta.className = 'subtext memory-record-meta';
-      meta.textContent = line;
-      row.append(meta);
-    }
-    const actions = document.createElement('div');
-    actions.className = 'row';
-    for (const source of f.sources) {
-      const open = document.createElement('button');
-      open.className = 'btn sm quiet';
-      open.textContent = `Source #${source.number}`;
-      open.addEventListener('click', () => behavior.openDetail(source.id));
-      actions.append(open);
-    }
-    if (f.kind === 'fact') {
-      const correct = document.createElement('button');
-      correct.className = 'btn sm quiet';
-      correct.textContent = 'Correct';
-      correct.addEventListener('click', () => {
-        document.getElementById('memory-fact-editor').open = true;
-        factKeyInput.value = f.key;
-        factValInput.value = f.fact;
-        factValInput.focus();
-      });
-      actions.append(correct);
-    }
-
-    const supBtn = document.createElement('button');
-    supBtn.className = 'btn sm quiet';
-    supBtn.textContent = 'Retire';
-    supBtn.addEventListener('click', () => supersedeFact(f.id));
-
-    actions.append(supBtn);
-    row.append(actions);
-    factsList.appendChild(row);
+  const actions = document.createElement('div');
+  actions.className = 'row memory-inspector-actions';
+  if (memory.kind === 'fact') {
+    const correct = document.createElement('button');
+    correct.className = 'btn sm quiet';
+    correct.textContent = 'Correct';
+    correct.addEventListener('click', () => {
+      document.getElementById('memory-fact-editor').open = true;
+      factKeyInput.value = memory.key;
+      factValInput.value = memory.fact;
+      factValInput.focus();
+    });
+    actions.append(correct);
   }
+  const retire = document.createElement('button');
+  retire.className = 'btn sm quiet';
+  retire.textContent = 'Retire';
+  retire.addEventListener('click', () => supersedeFact(memory.id));
+  actions.append(retire);
+  inspector.append(actions);
+}
+
+function addMemoryTurn(inspector, turn, kind) {
+  const open = document.createElement('button');
+  open.className = 'memory-inspector-link';
+  open.dataset.edge = kind;
+  open.textContent = `Turn #${turn.number}`;
+  if (kind === 'recall') {
+    const details = [
+      turn.bucket && `${memoryLabel(turn.bucket)} match`,
+      turn.matches ? `${turn.matches} shared word${turn.matches === 1 ? '' : 's'}` : '',
+      turn.keywordMatches ? `${turn.keywordMatches} keyword match${turn.keywordMatches === 1 ? '' : 'es'}` : '',
+      Number.isFinite(turn.similarity) ? `Similarity ${turn.similarity.toFixed(2)}` : '',
+    ].filter(Boolean);
+    if (details.length) memoryInspectorText(open, 'span', details.join(' · '), 'subtext');
+  }
+  open.addEventListener('click', () => behavior.openDetail(turn.id));
+  inspector.append(open);
 }
 
 function renderIdentityDossier(markdown = '') {
@@ -770,6 +818,7 @@ function renderBrain(brain) {
     item.textContent = line;
     identityAnchors.append(item);
   }
+  identityEvidence.textContent = brain.identityRevision ? memoryLineage(brain.identityRevision) : '';
   renderIdentityDossier(brain.identityContext || '');
 }
 
@@ -1101,6 +1150,7 @@ function connectWebSocket() {
     if (msg.type === 'init') {
       poses = msg.poses || {};
       performanceControls.setCatalog(msg.reactions);
+      behavior.setCatalog(msg.reactions);
 
       renderPoses();
       renderState(msg.state, msg.clients);
@@ -1120,6 +1170,7 @@ function connectWebSocket() {
 
     if (msg.type === 'behavior_update') {
       behavior.updated(msg);
+      steveSidebar.setPlayback(msg.id, msg.playback);
       return;
     }
 
@@ -1133,6 +1184,7 @@ function connectWebSocket() {
 
     if (msg.type === 'performance_state') {
       performanceControls.setState(msg);
+      behavior.setPerformanceState(msg);
 
       return;
     }
@@ -1154,6 +1206,7 @@ function connectWebSocket() {
 
   ws.addEventListener('close', () => {
     performanceControls.setState({ stageReady: false, activeId: null, receipts: [] });
+    behavior.setPerformanceState({ stageReady: false, activeId: null, receipts: [] });
 
 
     connDot.className = 'dot err';

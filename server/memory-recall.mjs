@@ -1,4 +1,4 @@
-import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, normalizedMemory } from './memory.mjs';
+import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 
 const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use want was were what when where which who why will with would you your'.split(' '));
@@ -44,10 +44,27 @@ function describeMemory(row, traceQuery, recent) {
   };
 }
 
-export function listMemoryLibrary() {
+export const MEMORY_RECALL_WINDOW = 50;
+
+export function listMemoryLibrary({ includeRecallHistory = false } = {}) {
   const traceQuery = tracesForMemory();
   const recent = recentlyRecalled();
-  return listActiveFacts(-1).map(row => describeMemory(row, traceQuery, recent));
+  const library = listActiveFacts(-1).map(row => describeMemory(row, traceQuery, recent));
+  if (!includeRecallHistory) return library;
+
+  const history = new Map(library.map(memory => [memory.id, []]));
+  const turns = getDb().prepare(`SELECT id, number, json_extract(summary_json, '$.recallRefs') AS refs
+    FROM behavior_turns WHERE status = 'committed' ORDER BY number DESC LIMIT ?`).all(MEMORY_RECALL_WINDOW);
+  for (const turn of turns) {
+    for (const ref of JSON.parse(turn.refs || '[]')) {
+      if (ref.injected !== true) continue;
+      history.get(ref.id)?.push({
+        id: turn.id, number: turn.number, bucket: ref.bucket,
+        matches: ref.matches, keywordMatches: ref.keywordMatches, similarity: ref.similarity,
+      });
+    }
+  }
+  return library.map(memory => ({ ...memory, recallHistory: history.get(memory.id), evidence: memoryEvidence('memory', memory.id) }));
 }
 
 export function keepEpisode(turnId, title, summary) {

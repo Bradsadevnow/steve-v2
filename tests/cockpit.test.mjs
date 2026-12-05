@@ -7,6 +7,9 @@ import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls } from '../public/js/behavior-controls.js';
+import { DreamControls } from '../public/js/dream-controls.js';
+import { MemoryGraph, buildMemoryGraph, memoryLabel } from '../public/js/memory-graph.js';
+import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
@@ -27,6 +30,57 @@ class Element {
   querySelectorAll() { return []; }
   focus() {}
 }
+
+test('memory graph distinguishes overlapping tags, source turns, and recorded recall', () => {
+  const graph = buildMemoryGraph([
+    { id: 1, kind: 'fact', key: 'camera_setup', reactions: ['curious', 'amused'],
+      sources: [{ id: 'same-turn', number: 2 }], recallHistory: [{ id: 'later-turn', number: 5 }] },
+    { id: 2, kind: 'episode', category: 'A demo', reactions: ['amused'],
+      sources: [{ id: 'later-turn', number: 5 }], recallHistory: [] },
+  ], 'reaction');
+  assert.deepEqual(graph.tags.map(tag => [tag.key, tag.count]), [['amused', 2], ['curious', 1]]);
+  assert.deepEqual(graph.turns.map(node => node.turn.number), [5, 2]);
+  assert.deepEqual(graph.edges.filter(edge => edge.to === 'turn:later-turn'), [
+    { from: 'memory:1', to: 'turn:later-turn', kind: 'recall' },
+    { from: 'memory:2', to: 'turn:later-turn', kind: 'source' },
+  ]);
+});
+
+test('the Chat sidebar only shows stage cues observed for the latest reply', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const inspected = [];
+  const sidebar = new SteveSidebar({ getElementById: get, querySelectorAll: () => [], createElement: () => new Element() },
+    id => inspected.push(id));
+  const current = { role: 'assistant', trace_id: 'latest', trace_number: 10, trace_reaction: 'curious', trace_intensity: 3 };
+  const queued = { eventId: 1, cues: [{ label: 'Keen interest', status: 'queued' }] };
+  sidebar.setBrain({ stmTurns: [current], replyPlayback: queued });
+  assert.equal(get('steve-reaction-appraisal').textContent, 'Curious · 3/5');
+  assert.equal(get('steve-reaction-status').textContent, 'Waiting for the stage…');
+  assert.equal(get('steve-reaction-cues').children.length, 0);
+  sidebar.setPlayback('latest', { eventId: 2, cues: [
+    { label: 'Keen interest', status: 'playing' }, { label: 'Listening lean', status: 'queued' },
+  ] });
+  const display = () => get('steve-reaction-cues').children.map(row => row.children.map(cell => cell.textContent));
+  assert.deepEqual(display(), [['Keen interest', 'Playing']]);
+  sidebar.setPlayback('latest', { eventId: 3, cues: [
+    { label: 'Keen interest', status: 'played' }, { label: 'Listening lean', status: 'interrupted' },
+    { label: 'Go on', status: 'skipped' },
+  ] });
+  sidebar.setBrain({ stmTurns: [current], replyPlayback: queued });
+  sidebar.setPlayback('older', { eventId: 4, cues: [{ label: 'Chuckle', status: 'played' }] });
+  assert.deepEqual(display(), [['Keen interest', 'Played'], ['Listening lean', 'Interrupted']]);
+  get('steve-reaction-turn').listeners.click();
+  assert.deepEqual(inspected, ['latest']);
+  sidebar.setBrain({ stmTurns: [{ ...current, trace_id: 'next', trace_number: 11 }], replyPlayback: null });
+  assert.deepEqual(display(), []);
+  assert.equal(get('steve-reaction-status').textContent, 'No stage cue played.');
+  sidebar.setBrain({ stmTurns: [] });
+  assert.equal(get('steve-reaction').hidden, true);
+});
 
 test('stage Mood demo changes only the preview and restores the latest live affect', () => {
   class DemoElement extends Element {
@@ -78,13 +132,15 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, console, setTimeout, WebSocket: Socket,
+    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, MemoryGraph, memoryLabel,
+    MemoryConversations, appendMemoryEvidence, console, setTimeout, clearTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
     async fetch(url, options) {
       if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
+      if (url === '/api/memory/exchanges') return Response.json({ ok: true, exchanges: [], available: false });
       const body = JSON.parse(options.body);
       if (url === '/api/llm/config') {
         brain = { ...brain, llm: { ...brain.llm, ...body } };
@@ -277,11 +333,21 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   };
   const replies = [
     { id: 'third', number: 3, status: 'committed', activity_id: 'premise', activity_label: 'Defend a position', reaction: 'amused', intensity: 4, ratings: { appraisal: 'worked' }, playback: { cues: [{ status: 'interrupted' }] } },
-    { id: 'second', number: 2, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'amused', intensity: 4, ratings: {} },
-    { id: 'first', number: 1, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'happy', intensity: 2, ratings: {} },
+    { id: 'second', number: 2, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'amused', intensity: 4, ratings: {},
+      affectAfter: { mood: 'curious' }, playback: { cues: [
+        { index: 0, id: 'chuckle', label: 'Chuckle', status: 'played', intensity: 0.62, startMs: 0 },
+        { index: 1, id: 'knowing_grin', label: 'Knowing grin', status: 'played', intensity: 0.54, startMs: 1250 },
+      ] } },
+    { id: 'first', number: 1, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'happy', intensity: 2, ratings: {},
+      affectAfter: { mood: 'happy' }, playback: { cues: [{ id: 'small_smile', status: 'played' }] } },
   ];
   const saved = [];
+  const replayed = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/replay')) {
+      replayed.push({ url, ...JSON.parse(options.body) });
+      return Response.json({ id: 'replay-' + replayed.length });
+    }
     if (options) {
       saved.push({ url, ...JSON.parse(options.body) });
       return Response.json({ number: 2 });
@@ -289,11 +355,31 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
     return Response.json({ turns: replies, families: [{ id: 'amused', label: 'Amused' }, { id: 'happy', label: 'Happy' }] });
   });
   const controls = new BehaviorControls({ getElementById: el, createElement: () => new Element() }, () => {});
+  controls.setCatalog({ cues: [{ id: 'chuckle', band: 'conversational' }, { id: 'knowing_grin', band: 'conversational' }] });
   await controls.load();
   const amusedFour = el('behavior-heatmap').children[1].children[0].children[4].children[0];
   assert.equal(amusedFour.textContent, '2');
   amusedFour.listeners.click();
   assert.equal(el('behavior-turn-list').children.length, 2);
+  assert.equal(el('behavior-scope').textContent, 'Amused 4/5 · 2 turns');
+  assert.deepEqual(el('behavior-cue-mix').children.map(row => row.children.map(cell => cell.textContent)),
+    [['Chuckle', '×1'], ['Knowing grin', '×1']]);
+  assert.equal(el('behavior-mood').children[1].children[0].textContent, 'Curious');
+  el('behavior-turn-list').children[1].listeners.click();
+  const panel = el('behavior-turn-playback');
+  const grin = panel.children.at(-1).children[1];
+  assert.match(grin.children[0].children[1].textContent, /Conversational · 54% strength · \+1.25 s start/);
+  const replayGrin = grin.children[1];
+  assert.equal(replayGrin.disabled, true, 'requires an open stage');
+  controls.setPerformanceState({ stageReady: true, activeId: 'live', receipts: [] });
+  assert.equal(replayGrin.disabled, true, 'preserves a live performance');
+  controls.setPerformanceState({ stageReady: true, activeId: null, receipts: [] });
+  assert.equal(replayGrin.disabled, false);
+  await replayGrin.listeners.click();
+  controls.setPerformanceState({ stageReady: true, activeId: null, receipts: [{ id: 'replay-1', cues: [{ status: 'played' }] }] });
+  assert.equal(el('behavior-replay-status').textContent, 'Replayed Knowing grin.');
+  await panel.children[0].children[1].children[0].listeners.click();
+  assert.deepEqual(replayed, [{ url: '/api/behavior/second/replay', cueIndex: 1 }, { url: '/api/behavior/second/replay' }]);
   el('behavior-activity').value = 'premise';
   el('behavior-filters').listeners.change({ target: { id: 'behavior-activity' } });
   assert.equal(el('behavior-turn-list').children.length, 1);

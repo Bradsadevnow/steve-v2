@@ -44,6 +44,9 @@ export class BehaviorControls {
     this.fields = new Map();
     this.turns = [];
     this.families = [];
+    this.cueBands = new Map();
+    this.stage = { stageReady: false, activeId: null, receipts: [] };
+    this.replayButtons = [];
     this.limit = 30;
     this.listRequest = 0;
     this.detailRequest = 0;
@@ -104,6 +107,19 @@ export class BehaviorControls {
   setVisible(visible) {
     this.visible = visible;
     if (visible) this.load();
+  }
+
+  setCatalog({ cues = [] } = {}) {
+    this.cueBands = new Map(cues.map(cue => [cue.id, cue.band]));
+    if (this.filtered && this.visible) {
+      this.renderPlaybackSummary();
+      this.renderTurnPlayback(this.selectedTurn);
+    }
+  }
+
+  setPerformanceState(stage) {
+    this.stage = stage;
+    this.updateReplayControls();
   }
 
   updated({ id, feedbackTarget, quickRating }) {
@@ -245,9 +261,33 @@ export class BehaviorControls {
       card.append(this.element('h2', label), this.element('strong', value), this.element('span', description, 'subtext'));
       metrics.append(card);
     }
+    this.renderPlaybackSummary();
+    const selectedCell = this.renderHeatmap(committed);
+    this.renderTurnList();
+    return selectedCell;
+  }
+
+  matchesCell(turn) {
+    return !this.cell || (turn.status === 'committed' && turn.reaction === this.cell.reaction && turn.intensity === this.cell.intensity);
+  }
+
+  cellLabel() {
+    const family = this.families.find(item => item.id === this.cell.reaction);
+    return `${family?.label || title(this.cell.reaction)} ${this.cell.intensity}/5`;
+  }
+
+  cueBand(cue) {
+    const band = cue.band || this.cueBands.get(cue.id);
+    return band ? title(band) : '';
+  }
+
+  renderPlaybackSummary() {
+    const turns = this.filtered.filter(turn => turn.status === 'committed' && this.matchesCell(turn));
+    const scope = this.cell ? this.cellLabel() : 'All reactions';
+    this.byId('scope').textContent = `${scope} · ${turns.length} ${turns.length === 1 ? 'turn' : 'turns'}`;
     const mood = this.byId('mood');
     mood.innerHTML = '';
-    const recent = committed.filter(turn => turn.affectAfter).slice(0, 6).reverse();
+    const recent = turns.filter(turn => turn.affectAfter?.mood).slice(0, 6).reverse();
     if (recent.length) {
       const points = this.element('div', undefined, 'behavior-mood-trend');
       for (const turn of recent) {
@@ -256,14 +296,32 @@ export class BehaviorControls {
         points.append(point);
       }
       mood.append(this.element('p', 'Recent mood · oldest to newest', 'subtext'), points);
-    } else mood.append(this.element('p', 'Mood history appears as turns commit.', 'subtext'));
-    this.byId('playback').textContent = playbackCounts(committed) || 'No stage cues yet.';
-    this.renderHeatmap(committed);
-    this.renderTurnList();
+    } else mood.append(this.element('p', 'No mood history in this selection.', 'subtext'));
+    this.byId('playback').textContent = playbackCounts(turns) || 'No stage cues in this selection.';
+
+    const mix = new Map();
+    for (const turn of turns) {
+      for (const cue of turn.playback?.cues || []) {
+        if (cue.status !== 'played') continue;
+        const entry = mix.get(cue.id) || { label: cue.label || title(cue.id), band: this.cueBand(cue), plays: 0 };
+        entry.plays++;
+        mix.set(cue.id, entry);
+      }
+    }
+    const list = this.byId('cue-mix');
+    list.innerHTML = '';
+    for (const { label, band, plays } of [...mix.values()].sort((a, b) => b.plays - a.plays || a.label.localeCompare(b.label))) {
+      const row = this.element('li');
+      const text = this.element('span', label);
+      if (band) text.append(this.element('small', band, 'subtext'));
+      row.append(text, this.element('strong', `×${plays}`));
+      list.append(row);
+    }
   }
 
   renderHeatmap(turns) {
     const table = this.byId('heatmap');
+    let selectedCell;
     table.innerHTML = '';
     const head = this.element('thead');
     const headings = this.element('tr');
@@ -287,34 +345,37 @@ export class BehaviorControls {
         button.disabled = hits === 0;
         button.dataset.level = Math.min(hits, 5);
         button.setAttribute('aria-label', `${family.label}, intensity ${intensity}, ${hits} turns`);
-        button.setAttribute('aria-pressed', String(this.cell?.reaction === family.id && this.cell.intensity === intensity));
-        button.addEventListener('click', () => {
-          this.selectCell({ reaction: family.id, intensity });
-          this.byId('turns-title').focus();
-        });
+        const selected = this.cell?.reaction === family.id && this.cell.intensity === intensity;
+        button.setAttribute('aria-pressed', String(selected));
+        if (selected) selectedCell = button;
+        button.addEventListener('click', () => this.selectCell({ reaction: family.id, intensity }));
         cell.append(button);
         row.append(cell);
       }
       body.append(row);
     }
     table.append(head, body);
+    return selectedCell;
   }
 
   selectCell(cell) {
     this.cell = cell;
     this.limit = 30;
-    this.render();
+    this.selectedTurn = null;
+    this.render()?.focus({ preventScroll: true });
   }
 
   renderTurnList() {
-    const turns = this.filtered.filter(turn => !this.cell || (turn.reaction === this.cell.reaction && turn.intensity === this.cell.intensity));
+    const turns = this.filtered.filter(turn => this.matchesCell(turn));
+    const displayed = turns.slice(0, this.limit);
+    this.selectedTurn = displayed.find(turn => turn.id === this.selectedTurn?.id) || (this.cell ? displayed[0] : null);
     const list = this.byId('turn-list');
     list.innerHTML = '';
-    this.byId('turns-title').textContent = `${this.cell ? `${title(this.cell.reaction)} ${this.cell.intensity}/5` : 'Turns'} · ${turns.length}`;
+    this.byId('turns-title').textContent = `${this.cell ? this.cellLabel() : 'Turns'} · ${turns.length}`;
     this.byId('reset-cell').hidden = !this.cell;
     this.byId('show-more').hidden = turns.length <= this.limit;
     if (!turns.length) list.append(this.element('p', 'No turns match these filters.', 'subtext'));
-    for (const turn of turns.slice(0, this.limit)) {
+    for (const turn of displayed) {
       const row = this.element('button', undefined, 'behavior-turn');
       row.type = 'button';
       const reaction = turn.reaction ? `${title(turn.reaction)} ${turn.intensity}/5` : title(turn.status);
@@ -325,8 +386,103 @@ export class BehaviorControls {
       row.append(this.element('strong', turnLabel(turn.number)), context,
         this.element('span', [mood, playbackCounts([turn]), rating].filter(Boolean).join(' · ') || '—', 'subtext'));
       row.title = localDate(turn.started_at);
-      row.addEventListener('click', () => this.openDetail(turn.id));
+      row.setAttribute('aria-pressed', String(turn.id === this.selectedTurn?.id));
+      row.addEventListener('click', () => {
+        this.selectedTurn = turn;
+        for (const button of list.children) button.setAttribute('aria-pressed', String(button === row));
+        this.renderTurnPlayback(turn);
+      });
       list.append(row);
+    }
+    this.renderTurnPlayback(this.selectedTurn);
+  }
+
+  renderTurnPlayback(turn) {
+    const panel = this.byId('turn-playback');
+    panel.innerHTML = '';
+    this.replayButtons = [];
+    if (!turn) {
+      panel.append(this.element('p', 'Select a turn to inspect its stage cues.', 'subtext'));
+      this.updateReplayControls();
+      return;
+    }
+    const actions = this.element('div', undefined, 'row');
+    const details = this.element('button', 'Turn details', 'btn quiet sm');
+    details.type = 'button';
+    details.addEventListener('click', () => this.openDetail(turn.id));
+    const cues = turn.playback?.cues || [];
+    const played = cues.filter(cue => cue.status === 'played');
+    if (played.length > 1 || (played.length === 1 && played[0].startMs > 0)) {
+      actions.append(this.replayButton('Replay sequence', turn));
+    }
+    actions.append(details);
+    const header = this.element('div', undefined, 'behavior-heading');
+    header.append(this.element('h3', turnLabel(turn.number)), actions);
+    panel.append(header);
+    if (turn.affectAfter?.mood) {
+      const after = title(turn.affectAfter.mood);
+      const before = turn.affectBefore?.mood ? title(turn.affectBefore.mood) : null;
+      panel.append(this.element('p', `Mood · ${before && before !== after ? `${before} → ` : ''}${after}`, 'subtext'));
+    }
+    if (turn.stimulus) panel.append(this.element('p', turn.stimulus, 'behavior-turn-prompt'));
+    if (!cues.length) panel.append(this.element('p', 'No stage cues recorded for this turn.', 'subtext'));
+    const list = this.element('ul', undefined, 'behavior-cue-timeline');
+    for (const cue of cues) {
+      const item = this.element('li');
+      const name = cue.label || title(cue.id);
+      const label = this.element('div');
+      label.append(this.element('strong', name));
+      const description = [this.cueBand(cue), Number.isFinite(cue.intensity) ? `${Math.round(cue.intensity * 100)}% strength` : '',
+        Number.isFinite(cue.startMs) ? `+${cue.startMs / 1000} s start` : '',
+        Number.isFinite(cue.durationMs) ? `${cue.durationMs / 1000} s long` : '', title(cue.status)];
+      label.append(this.element('div', description.filter(Boolean).join(' · '), 'subtext'));
+      item.append(label);
+      if (cue.status === 'played') item.append(this.replayButton('Replay', turn, cue));
+      list.append(item);
+    }
+    if (cues.length) panel.append(list);
+    this.updateReplayControls();
+  }
+
+  replayButton(label, turn, cue) {
+    const button = this.element('button', label, 'btn quiet sm');
+    button.type = 'button';
+    if (cue) button.setAttribute('aria-label', `Replay ${cue.label || title(cue.id)}`);
+    button.addEventListener('click', () => this.replayTurn(turn, cue));
+    this.replayButtons.push(button);
+    return button;
+  }
+
+  updateReplayControls() {
+    for (const button of this.replayButtons) {
+      button.disabled = !this.stage.stageReady || Boolean(this.stage.activeId) || this.replayPending === true;
+    }
+    const status = this.byId('replay-status');
+    let message = this.replayError;
+    const receipt = this.stage.receipts.find(item => item.id === this.replay?.id);
+    if (this.replayPending) message = 'Sending replay to the stage…';
+    else if (receipt?.reason) message = `${this.replay.label} · ${receipt.reason}`;
+    else if (receipt?.id && receipt.id === this.stage.activeId) message = `Replaying ${this.replay.label}…`;
+    else if (receipt?.cues.every(cue => cue.status === 'played')) message = `Replayed ${this.replay.label}.`;
+    else if (receipt) message = `${this.replay.label} · ${playbackCounts([{ playback: receipt }])}`;
+    status.textContent = message || (this.replayButtons.length
+      ? !this.stage.stageReady ? 'Open Steve’s stage to replay.' : this.stage.activeId ? 'Stage busy.' : 'Replay plays on the live stage.' : '');
+  }
+
+  async replayTurn(turn, cue) {
+    if (!this.stage.stageReady || this.stage.activeId || this.replayPending) return;
+    this.replayPending = true;
+    this.replayError = '';
+    this.replay = null;
+    this.updateReplayControls();
+    try {
+      const { id } = await request(`/${turn.id}/replay`, cue ? { cueIndex: cue.index } : {});
+      this.replay = { id, label: cue ? cue.label || title(cue.id) : `${turnLabel(turn.number)}’s sequence` };
+    } catch (error) {
+      this.replayError = error.message;
+    } finally {
+      this.replayPending = false;
+      this.updateReplayControls();
     }
   }
 

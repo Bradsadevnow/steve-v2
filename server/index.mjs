@@ -27,15 +27,18 @@ import {
 import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
+import { generateDreamPreview, getDreamConsole, resolveDreamPreview } from './dream-preview.mjs';
+import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { runGovernedTurn } from './turn.mjs';
 import { getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
 import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
 import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
 import { createStageSpeech } from './speech.mjs';
+import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
-import { getBehaviorDetail, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
-import { keepEpisode, listMemoryLibrary, refreshMemoryIndex } from './memory-recall.mjs';
+import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
+import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 
 initMemoryStore();
 initAffect();
@@ -112,28 +115,31 @@ const stageSpeech = createStageSpeech({
     }
   },
 });
+function getPerformanceStages() {
+  const voiceOwner = stageSpeech.getOwner();
+  const stages = [...clients].filter(client => client.role === 'stage' && client.performanceReady && client.readyState === 1);
+  if (stages.includes(voiceOwner)) return [voiceOwner, ...stages.filter(stage => stage !== voiceOwner)];
+  return stages;
+}
+
 const stagePerformance = createStagePerformance({
-  getStages: () => {
-    const voiceOwner = stageSpeech.getOwner();
-    const stages = [...clients].filter(client => client.role === 'stage' && client.performanceReady && client.readyState === 1);
-    if (stages.includes(voiceOwner)) return [voiceOwner, ...stages.filter(stage => stage !== voiceOwner)];
-    return stages;
-  },
+  getStages: getPerformanceStages,
   publish(payload) {
     const message = JSON.stringify(payload);
     for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(message);
   },
   onPlayback(trace, outcome) {
-    recordBehaviorEvent(trace, 'performance', outcome);
-    broadcastBehavior(trace.id);
+    const eventId = recordBehaviorEvent(trace, 'performance', outcome);
+    broadcastBehavior(trace.id, null, { ...outcome, eventId });
   },
 });
 let chatsInProgress = 0;
 let manualStageRevision = 0;
+let deliveryUntil = 0;
 let feedbackTarget = null;
 
-function broadcastBehavior(id, quickRating = null) {
-  const event = JSON.stringify({ type: 'behavior_update', id, feedbackTarget, quickRating });
+function broadcastBehavior(id, quickRating = null, playback) {
+  const event = JSON.stringify({ type: 'behavior_update', id, feedbackTarget, quickRating, playback });
   for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(event);
 }
 
@@ -189,8 +195,10 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
   const interrupted = impulseTimer !== null;
 
   if (source !== 'ai' && source !== 'lifecycle-return') manualStageRevision++;
-
-  if (source !== 'lifecycle-return') stagePerformance.stop(source === 'ai' ? 'Replaced by a chat pose' : 'Manual pose override');
+  if (source !== 'lifecycle-return') {
+    deliveryUntil = 0;
+    stagePerformance.stop(source === 'ai' ? 'Replaced by a chat pose' : 'Manual pose override');
+  }
 
   clearImpulseTimer();
 
@@ -309,6 +317,8 @@ function getBrainSnapshot() {
   const openAi = getOpenAiConfig();
   const activity = getCurrentActivity();
   const pressure = getContextPressure('main');
+  const stmTurns = getActiveStmTurns('main', -1, { tokenBudget: pressure.thresholdTokens, minTurns: 24 });
+  const latestReply = stmTurns.findLast(turn => turn.role === 'assistant');
   return {
     activity,
     ...(activity.activity_id === 'conversation_starters' ? { starterDraws: listStarterDraws(activity) } : {}),
@@ -320,7 +330,8 @@ function getBrainSnapshot() {
       baseline: AFFECT_BASELINE,
     },
     pressure,
-    stmTurns: getActiveStmTurns('main', -1, { tokenBudget: pressure.thresholdTokens, minTurns: 24 }),
+    stmTurns,
+    replyPlayback: latestReply?.trace_id ? getBehaviorPlayback(latestReply.trace_id) : null,
     proposals: listProposals('pending', 25),
     facts: listActiveFacts(40),
     dreams: getRecentDreams(8),
@@ -390,6 +401,23 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/reactions') {
     return sendJson(res, 200, reactionCatalog());
   }
+  if (req.method === 'GET' && pathname === '/api/stage/speaking') {
+    if (!isLocalDeckRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Stream Deck speaking previews are local only.' });
+    }
+    const reaction = reqUrl.searchParams.get('reaction');
+    if (!APPRAISAL_FAMILIES.some(family => family.id === reaction)) {
+      return sendJson(res, 400, { ok: false, error: 'Choose one of Steve’s reaction families.' });
+    }
+    if (chatsInProgress || performance.now() < deliveryUntil) {
+      return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish his live reply.' });
+    }
+    if (!getPerformanceStages().length) {
+      return sendJson(res, 409, { ok: false, error: 'Open Steve’s stage to preview speaking.' });
+    }
+    broadcast({ type: 'stage_delivery', reaction, intensity: 3, durationMs: 4200 });
+    return sendJson(res, 200, { ok: true, reaction });
+  }
   if (pathname === '/api/performance' && (req.method === 'POST' || req.method === 'GET')) {
     if (req.method === 'GET' && !isLocalDeckRequest(req)) {
       return sendJson(res, 403, { ok: false, error: 'Stream Deck performance keys are local only.' });
@@ -437,27 +465,69 @@ const server = http.createServer(async (req, res) => {
         broadcastBehavior(target.id, { number: saved.number, rating });
         return sendJson(res, 200, { ok: true, ...saved });
       }
-      const behaviorId = /^\/api\/behavior\/([a-f0-9-]{36})(\/feedback)?$/.exec(pathname);
+      const behaviorId = /^\/api\/behavior\/([a-f0-9-]{36})(\/(?:feedback|replay))?$/.exec(pathname);
       if (behaviorId && req.method === 'GET' && !behaviorId[2]) {
         const detail = getBehaviorDetail(behaviorId[1]);
         return sendJson(res, detail ? 200 : 404, detail ? { ok: true, ...detail, feedbackTarget } : { ok: false, error: 'Turn not found.' });
       }
-      if (behaviorId && req.method === 'POST' && behaviorId[2]) {
+      if (behaviorId?.[2] === '/feedback' && req.method === 'POST') {
         const saved = saveBehaviorFeedback(behaviorId[1], await readJsonBody(req));
         broadcastBehavior(behaviorId[1]);
         return sendJson(res, 200, { ok: true, ...saved });
+      }
+      if (behaviorId?.[2] === '/replay' && req.method === 'POST') {
+        const { cueIndex } = await readJsonBody(req);
+        const playback = getBehaviorPlayback(behaviorId[1]);
+        if (!playback) return sendJson(res, 404, { ok: false, error: 'No recorded playback for this turn.' });
+        const single = cueIndex !== undefined;
+        const cues = playback.cues.filter(cue => cue.status === 'played' && (!single || cue.index === cueIndex));
+        if (!cues.length) return sendJson(res, 400, { ok: false, error: 'Choose a cue the stage finished playing.' });
+        if (chatsInProgress || impulseTimer || stagePerformance.active || performance.now() < deliveryUntil) {
+          return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish the live turn or movement.' });
+        }
+        const id = stagePerformance.play(cues.map(({ id, intensity, startMs }) => ({
+          id, intensity, startMs: single ? 0 : startMs,
+        })));
+        manualStageRevision++;
+        return sendJson(res, 200, { ok: true, id });
       }
       return sendJson(res, 404, { ok: false, error: 'Behavior route not found.' });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
   }
-  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes') {
+  const memoryExchange = pathname.match(/^\/api\/memory\/exchanges(?:\/([1-9][0-9]*)(\/extract)?)?$/u);
+  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
       return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
     }
     if (req.method === 'GET' && pathname === '/api/memory/library') {
-      return sendJson(res, 200, { ok: true, memories: listMemoryLibrary() });
+      return sendJson(res, 200, { ok: true, memories: listMemoryLibrary({ includeRecallHistory: true }), recallWindow: MEMORY_RECALL_WINDOW });
+    }
+    if (memoryExchange) {
+      const [, id, extract] = memoryExchange;
+      if (req.method === 'GET' && !id) return sendJson(res, 200, { ok: true, ...listMemoryExchanges() });
+      if (req.method === 'GET' && !extract) {
+        const exchange = getMemoryExchange(Number(id));
+        return exchange ? sendJson(res, 200, { ok: true, exchange })
+          : sendJson(res, 404, { ok: false, error: 'That saved conversation was not found.' });
+      }
+      if (req.method === 'DELETE' && id && !extract) {
+        try {
+          return sendJson(res, 200, { ok: true, ...deleteMemoryExchange(Number(id)) });
+        } catch (error) {
+          return sendJson(res, 400, { ok: false, error: error.message });
+        }
+      }
+      if (req.method === 'POST' && extract) {
+        try {
+          const result = await extractMemoryExchange(Number(id));
+          if (!result.replayed) broadcastBrain();
+          return sendJson(res, result.exchange.status === 'processing' ? 202 : 200, { ok: true, ...result });
+        } catch (error) {
+          return sendJson(res, 400, { ok: false, error: error.message });
+        }
+      }
     }
     if (req.method === 'POST' && pathname === '/api/memory/episodes') {
       try {
@@ -513,6 +583,29 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/training-exchanges') {
     return sendJson(res, 200, { ok: true, exchanges: listTrainingExchanges() });
   }
+  if (pathname === '/api/dreams' || pathname.startsWith('/api/dreams/')) {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Dream controls are available locally.' });
+    }
+    try {
+      if (req.method === 'GET' && pathname === '/api/dreams') {
+        return sendJson(res, 200, { ok: true, ...getDreamConsole() });
+      }
+      if (req.method === 'POST' && pathname === '/api/dreams/preview') {
+        const { exchangeId } = await readJsonBody(req);
+        const draft = await generateDreamPreview(exchangeId);
+        return sendJson(res, 200, { ok: true, draft });
+      }
+      if (req.method === 'POST' && ['/api/dreams/keep', '/api/dreams/discard'].includes(pathname)) {
+        const { draftId } = await readJsonBody(req);
+        const state = resolveDreamPreview(draftId, pathname === '/api/dreams/keep');
+        return sendJson(res, 200, { ok: true, ...state });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Dream route not found.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
   if (req.method === 'POST' && pathname === '/api/chat/clear') {
     try {
       const { disposition, expected_turn_id } = await readJsonBody(req);
@@ -522,6 +615,8 @@ const server = http.createServer(async (req, res) => {
       const result = clearActiveExchange({ disposition, expectedTurnId: expected_turn_id });
       if (!result.ok) return sendJson(res, result.conflict ? 409 : 400, result);
       stageSpeech.clear();
+      deliveryUntil = 0;
+      broadcast({ type: 'stage_delivery_stop' });
       broadcastBrain();
       return sendJson(res, 200, { ...result, brain: getBrainSnapshot() });
     } catch (err) {
@@ -570,6 +665,12 @@ const server = http.createServer(async (req, res) => {
             broadcast({ type: 'state_update', reason: 'stage_settings', state });
           }
           recordBehaviorEvent(trace, 'stage_pose', { status: overridden ? 'overridden' : 'applied', pose, activePose: state.activePose });
+          if (options.delivery) {
+            const words = options.response.trim().split(/\s+/u).length;
+            const durationMs = Math.min(9500, Math.max(1100, 600 + words * 285));
+            deliveryUntil = performance.now() + durationMs;
+            broadcast({ type: 'stage_delivery', turnId: trace.id, ...options.delivery, durationMs });
+          }
         },
         playPerformance: (cues, trace) => {
           if (cues.length) {
@@ -662,7 +763,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/proposals/review') {
     try {
       const body = await readJsonBody(req);
-      const result = reviewProposal(body.id, body.decision);
+      const allowExtraction = isLocalRequest(req) && (!req.headers.origin || req.headers.origin === `http://${req.headers.host}`);
+      const result = reviewProposal(body.id, body.decision, { allowExtraction });
+      if (result.forbidden) return sendJson(res, 403, { ok: false, error: result.error });
       if (result.admittedFact) updateMemoryIndex();
       broadcastBrain();
       return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });

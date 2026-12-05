@@ -488,11 +488,15 @@ export function isValidPoseId(poseId) {
   return typeof poseId === 'string' && Object.prototype.hasOwnProperty.call(POSES, poseId);
 }
 
+export function isModelPoseId(poseId) {
+  return poseId !== 'speaking' && isValidPoseId(poseId);
+}
+
 /**
  * Minimal catalog meant for Phase 2 AI prompt injection.
  */
 export function getModelFacingCatalog() {
-  return POSE_IDS.map((id) => ({
+  return POSE_IDS.filter(isModelPoseId).map((id) => ({
     id: POSES[id].id,
     description: POSES[id].description,
   }));

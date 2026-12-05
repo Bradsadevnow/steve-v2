@@ -315,10 +315,24 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(saved.brain.activity.activity_context_id, firstCard.activity.activity_context_id);
   const { exchanges } = await (await fetch(base + '/api/training-exchanges')).json();
   assert.equal(exchanges.length, 1);
+  const dreamConsole = await (await fetch(base + '/api/dreams')).json();
+  assert.equal(dreamConsole.sources[0].id, saved.archiveId);
+  assert.equal(dreamConsole.available, false);
+  assert.equal(dreamConsole.draft, null);
+  assert.equal((await post('/api/dreams/preview', { exchangeId: saved.archiveId })).status, 400);
+  assert.equal((await fetch(base + '/api/dreams', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   assert.equal(exchanges[0].id, saved.archiveId);
   assert.ok(exchanges[0].activity_refs.some(ref => ref.activity_context_id === firstCard.activity.activity_context_id));
   assert.ok(exchanges[0].turns.some(turn => turn.content === 'Keep this for training.'));
   assert.equal(exchanges[0].turns.at(-1).generation.promptVersion, archiveMe.receipt.promptVersion);
+  const memoryConversations = await (await fetch(base + '/api/memory/exchanges')).json();
+  assert.equal(memoryConversations.exchanges[0].status, 'unprocessed');
+  assert.equal(memoryConversations.exchanges[0].id, saved.archiveId);
+  const conversationPath = `/api/memory/exchanges/${saved.archiveId}`;
+  const memoryConversation = await (await fetch(base + conversationPath)).json();
+  assert.ok(memoryConversation.exchange.turns.some(item => item.text === 'Keep this for training.'));
+  assert.equal((await post(conversationPath + '/extract', {})).status, 400, 'extraction needs the configured GPT connection');
+  assert.equal((await fetch(base + conversationPath, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
 
   const binMe = await (await post('/api/chat', { message: 'This should never reach training.' })).json();
   const delayed = await (await post(`/api/behavior/${archiveMe.traceId}/feedback`, { note: 'This note belongs to the earlier turn.', ratings: { expression: 'worked' } })).json();
@@ -374,6 +388,18 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     send(controls, { type: 'hello', role: 'controls' });
     send(stage, { type: 'hello', role: 'stage', performanceReady: true });
     await Promise.all([stageReady, initialStageVoice, initialCockpitVoice]);
+    await post('/api/pose', { pose: 'neutral' });
+    const speakingRoute = base + '/api/stage/speaking?reaction=';
+    for (const reaction of ['amused', 'happy', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad']) {
+      const preview = nextStageEvent(stage, 'stage_delivery', event => event.reaction === reaction);
+      assert.deepEqual(await (await fetch(speakingRoute + reaction)).json(), { ok: true, reaction });
+      const motion = await preview;
+      assert.equal(motion.intensity, 3);
+      assert.equal(motion.durationMs, 4200);
+      assert.equal(motion.turnId, undefined, 'a preview does not belong to a chat turn');
+    }
+    assert.equal((await fetch(speakingRoute + 'unknown')).status, 400);
+    assert.equal((await fetch(speakingRoute + 'amused', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     for (const cameraPreset of ['full', 'face', 'bust']) {
       const cameraUpdate = nextStageEvent(stage, 'state_update', event => event.reason === 'stage_settings');
       const camera = await fetch(base + '/api/stage?cameraPreset=' + cameraPreset);
@@ -391,8 +417,18 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     }
     const stageMood = nextStageEvent(stage, 'brain_update');
     const chatMood = nextStageEvent(controls, 'brain_update');
+    const deliveryEvent = nextStageEvent(stage, 'stage_delivery');
     const committed = (await chat({ message: 'Commit this reply with voice deferred.' })).at(-1).data;
     assert.equal(committed.ok, true);
+    assert.equal(committed.brain.replyPlayback, null);
+    const delivery = await deliveryEvent;
+    assert.equal(delivery.turnId, committed.traceId);
+    assert.equal(delivery.reaction, null);
+    assert.equal(delivery.intensity, null);
+    assert.ok(delivery.durationMs > 2200);
+    assert.equal((await fetch(speakingRoute + 'amused')).status, 409, 'preview leaves a live reply alone');
+    assert.equal((await behaviorDetail(committed.traceId)).events.some(event => event.kind === 'performance'), false);
+    assert.equal((await post(`/api/behavior/${committed.traceId}/replay`, {})).status, 404);
     for (const update of await Promise.all([stageMood, chatMood])) {
       assert.deepEqual(update.brain.affect, committed.brain.affect);
       assert.deepEqual(update.brain.affect.baseline, { valence: 0.25, arousal: 0.35, irritation: 0.05 });
@@ -429,6 +465,52 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     assert.equal((await fetch(base + '/api/performance?stop=1')).status, 200);
     assert.equal((await streamDeckStop).id, signature.id);
     assert.equal((await fetch(base + '/api/performance?cue=chuckle', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+
+    const currentAttempt = (await behaviorDetail(committed.traceId)).events.find(event => event.kind === 'commit').attempt_id;
+    const history = new DatabaseSync(dbPath);
+    const attempt = retried.events.find(event => event.kind === 'commit').attempt_id;
+    const savedCues = [
+      { index: 0, id: 'side_eye', intensity: 0.65, startMs: 0, status: 'played' },
+      { index: 1, id: 'open_palm', intensity: 0.71, startMs: 450, status: 'skipped' },
+      { index: 2, id: 'palm_down', intensity: 0.55, startMs: 1500, status: 'played' },
+    ];
+    const currentCues = [{ ...savedCues[0], label: 'Side-eye' }];
+    try {
+      const insert = history.prepare('INSERT INTO behavior_events (turn_id, attempt_id, kind, data_json, created_at) VALUES (?, ?, ?, ?, ?)');
+      insert.run(retryId, attempt, 'performance', JSON.stringify({ cues: savedCues }), new Date().toISOString());
+      insert.run(committed.traceId, currentAttempt, 'performance', JSON.stringify({ cues: currentCues }), new Date().toISOString());
+    } finally {
+      history.close();
+    }
+    const beforeReplay = await behaviorDetail(retryId);
+    const replayRoute = `/api/behavior/${retryId}/replay`;
+    assert.equal((await post(replayRoute, { cueIndex: 1 })).status, 400, 'skipped cues cannot be replayed');
+    const singleReplay = nextStageEvent(stage, 'performance_play');
+    const response = await (await post(replayRoute, { cueIndex: 2 })).json();
+    const single = await singleReplay;
+    assert.equal(response.id, single.id);
+    assert.deepEqual(single.cues.map(({ id, intensity, startMs }) => ({ id, intensity, startMs })),
+      [{ id: 'palm_down', intensity: 0.55, startMs: 0 }]);
+    assert.equal((await post(replayRoute, {})).status, 409, 'replay cannot replace a running performance');
+    const singleDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === single.id);
+    send(stage, { type: 'performance_status', id: single.id, index: 0, status: 'playing' });
+    send(stage, { type: 'performance_status', id: single.id, index: 0, status: 'played' });
+    await singleDone;
+    const sequenceReplay = nextStageEvent(stage, 'performance_play');
+    assert.equal((await post(replayRoute, {})).status, 200);
+    const replay = await sequenceReplay;
+    assert.deepEqual(replay.cues.map(({ id, intensity, startMs }) => ({ id, intensity, startMs })),
+      savedCues.filter(cue => cue.status === 'played').map(({ id, intensity, startMs }) => ({ id, intensity, startMs })));
+    const replayDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === replay.id);
+    for (const cue of replay.cues) {
+      send(stage, { type: 'performance_status', id: replay.id, index: cue.index, status: 'playing' });
+      send(stage, { type: 'performance_status', id: replay.id, index: cue.index, status: 'played' });
+    }
+    await replayDone;
+    assert.deepEqual(await behaviorDetail(retryId), beforeReplay, 'replay leaves the original trace and feedback intact');
+    const restored = (await (await fetch(base + '/api/brain')).json()).brain;
+    assert.deepEqual(restored.replyPlayback.cues, currentCues, 'manual playback does not replace the latest reply receipt');
+    assert.ok(restored.replyPlayback.eventId > 0);
     assert.equal(speechRequests.length, 0, 'chat and stage cues stay silent even after voice enable commands');
   } finally {
     stage.close();
@@ -505,4 +587,15 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(opened.ok, true);
   assert.equal(opened.activity.context.data.premise_id, updatedPositions.cards.find(card => card.enabled).id);
   assert.notEqual(opened.activity.context.data.premise_id, deletedPosition);
+
+  const mapFact = await (await post('/api/facts', { key: 'planetarium_ticket_stubs', fact: 'I keep planetarium ticket stubs.' })).json();
+  assert.equal(mapFact.ok, true);
+  const recallsFact = await (await post('/api/chat', { message: 'Tell me about planetarium ticket stubs.' })).json();
+  assert.equal(recallsFact.ok, true);
+  const mapLibrary = await (await fetch(base + '/api/memory/library')).json();
+  assert.equal(mapLibrary.recallWindow, 50);
+  const mapped = mapLibrary.memories.find(memory => memory.key === 'planetarium_ticket_stubs');
+  assert.equal(mapped.recallHistory[0].id, recallsFact.traceId);
+  assert.equal(mapped.recallHistory[0].bucket, 'context');
+  assert.deepEqual(mapped.sources, [], 'a recall receipt is independent from source evidence');
 });

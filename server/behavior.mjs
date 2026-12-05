@@ -5,8 +5,8 @@ import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 export const FEEDBACK_CRITERIA = ['appraisal', 'recall', 'expression', 'mood', 'repetition'];
 
 export function recordBehaviorEvent(turn, kind, data = {}) {
-  getDb().prepare('INSERT INTO behavior_events (turn_id, attempt_id, kind, data_json, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(turn.id, turn.attemptId, kind, JSON.stringify(data), new Date().toISOString());
+  return getDb().prepare('INSERT INTO behavior_events (turn_id, attempt_id, kind, data_json, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(turn.id, turn.attemptId, kind, JSON.stringify(data), new Date().toISOString()).lastInsertRowid;
 }
 
 export function beginBehaviorTurn({ activity, sessionId, trigger, retryId }) {
@@ -89,6 +89,13 @@ export function saveBehaviorFeedback(turnId, { note = '', ratings = {} } = {}, s
 
 export function latestCommittedBehaviorTurn() {
   return getDb().prepare("SELECT id, number FROM behavior_turns WHERE status = 'committed' ORDER BY number DESC LIMIT 1").get() || null;
+}
+
+export function getBehaviorPlayback(id) {
+  const event = getDb().prepare(`SELECT e.id, e.data_json FROM behavior_events e
+    JOIN behavior_turns b ON b.id = e.turn_id
+    WHERE b.id = ? AND b.status = 'committed' AND e.kind = 'performance' ORDER BY e.id DESC LIMIT 1`).get(id);
+  return event ? { ...JSON.parse(event.data_json), eventId: event.id } : null;
 }
 
 function serializeEvent(row) {

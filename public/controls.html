@@ -20,6 +20,7 @@
             <span class="sticker sticker-memory"><span>Memory &amp; Identity</span></span>
             <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
           </button>
+          <button type="button" class="view-btn" data-view="dreams" aria-pressed="false" aria-controls="dreams-panel"><span class="sticker sticker-dreams"><span>Dreams</span></span></button>
           <button type="button" class="view-btn" data-view="behavior" aria-pressed="false" aria-controls="behavior-panel"><span class="sticker sticker-behavior"><span>Behavior</span></span></button>
           <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
         </nav>
@@ -78,6 +79,17 @@
                 </form>
               </details>
               <p id="starter-error" class="error-msg" role="alert" hidden></p>
+            </section>
+            <section id="steve-reaction" aria-labelledby="steve-reaction-title" hidden>
+              <div class="steve-reaction-heading">
+                <h3 id="steve-reaction-title" class="field-label">Last reaction</h3>
+                <button id="steve-reaction-turn" class="turn-inspect" type="button"></button>
+              </div>
+              <div class="steve-reaction-body" role="status">
+                <span id="steve-reaction-appraisal" class="activity-pill"></span>
+                <ul id="steve-reaction-cues" class="steve-reaction-cues"></ul>
+                <span id="steve-reaction-status" class="subtext"></span>
+              </div>
             </section>
             <div class="row">
               <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Stage voice is deferred">Stage voice paused</button>
@@ -188,54 +200,125 @@
         </details>
       </section>
 
+      <section id="dreams-panel" class="settings dream-page" aria-labelledby="dreams-title" hidden>
+        <h1 id="dreams-title">Dreams</h1>
+        <form id="dream-source-form" class="card dream-source">
+          <label for="dream-exchange">Saved exchange</label>
+          <div class="row">
+            <select id="dream-exchange" disabled></select>
+            <button id="dream-generate" class="btn primary" type="submit" disabled>Generate preview</button>
+          </div>
+          <p id="dream-status" class="subtext" role="status"></p>
+        </form>
+        <article id="dream-draft" class="card dream-draft" aria-labelledby="dream-draft-title" hidden>
+          <p class="field-label">Dream preview</p>
+          <h2 id="dream-draft-title"></h2>
+          <p id="dream-draft-source" class="subtext"></p>
+          <div id="dream-draft-story" class="dream-story"></div>
+          <p id="dream-draft-motifs" class="subtext" hidden></p>
+          <div class="row">
+            <button id="dream-keep" class="btn primary" type="button">Keep dream</button>
+            <button id="dream-discard" class="btn quiet" type="button">Discard preview</button>
+          </div>
+        </article>
+        <section class="card dream-archive" aria-labelledby="dream-archive-title">
+          <h2 id="dream-archive-title">Saved dreams</h2>
+          <div id="dream-archive"></div>
+        </section>
+      </section>
+
       <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
         <div class="memory-hero">
           <div class="memory-hero-copy">
             <h1 id="memory-title">Memory &amp; Identity</h1>
           </div>
           <div class="memory-hero-stats">
-            <span id="proposal-count" class="memory-stat-pill">0 pending</span>
-            <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 active</span>
+            <a id="proposal-count" class="memory-stat-pill" href="#memory-proposals">0 pending</a>
+            <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 saved</span>
           </div>
         </div>
-        <div class="settings-columns memory-library-layout">
-          <section class="stack" aria-label="Memory">
-            <div class="card memory-card memory-card--facts">
-              <h2>Memory library</h2>
-              <form id="memory-filters" class="behavior-filters" aria-label="Memory filters">
-                <label class="memory-search">Search <input id="memory-search" type="search" placeholder="Keywords or memory text" /></label>
-                <label>Day <input id="memory-date" type="date" /></label>
-                <label>Reaction <select id="memory-reaction"><option value="">All</option></select></label>
-                <label>Activity <select id="memory-activity"><option value="">All</option></select></label>
-                <label>Type <select id="memory-kind"><option value="">All</option><option value="fact">Facts</option><option value="episode">Episodes</option></select></label>
-              </form>
-              <details id="memory-fact-editor">
-                <summary>Add or correct a fact</summary>
-                <div class="row memory-fact-row">
-                  <input id="fact-key-input" type="text" maxlength="64" placeholder="Key" aria-label="Fact key" />
-                  <input id="fact-val-input" type="text" maxlength="1200" placeholder="Fact to remember" aria-label="Fact to remember" />
-                  <button id="add-fact-btn" class="btn sm primary" type="button">Save fact</button>
+        <section class="card memory-card memory-card--facts memory-explorer" aria-labelledby="memory-map-title">
+          <div class="memory-map-heading">
+            <h2 id="memory-map-title">Memory map</h2>
+            <div class="memory-view-switch" role="group" aria-label="Memory view">
+              <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
+              <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
+            </div>
+          </div>
+          <form id="memory-filters" class="memory-map-filters" aria-label="Memory filters">
+            <label class="memory-search">Search <input id="memory-search" type="search" placeholder="Find a memory or keyword" /></label>
+            <label>Day <input id="memory-date" type="date" /></label>
+            <label>Reaction <select id="memory-reaction"><option value="">All</option></select></label>
+            <label>Activity <select id="memory-activity"><option value="">All</option></select></label>
+            <label>Type <select id="memory-kind"><option value="">All</option><option value="fact">Facts</option><option value="episode">Episodes</option></select></label>
+          </form>
+          <div class="memory-map-layout">
+            <div class="memory-map-main">
+              <div id="memory-map-tools" class="memory-map-toolbar">
+                <label>Connect by <select id="memory-map-lens"><option value="reaction">Reaction</option><option value="keyword">Keyword</option><option value="activity">Activity</option></select></label>
+                <ul class="memory-map-legend" aria-label="Connection types">
+                  <li data-edge="tag">Tag</li>
+                  <li data-edge="source">Source</li>
+                  <li data-edge="recall">Recalled</li>
+                </ul>
+              </div>
+              <div id="memory-map-scroll" class="memory-map-scroll" role="region" aria-label="Memory map" tabindex="0">
+                <div id="memory-map" class="memory-map"></div>
+              </div>
+              <div id="facts-list" class="memory-map-list" hidden></div>
+              <p id="memory-map-note" class="subtext"></p>
+              <div class="memory-map-footer">
+                <p id="memory-status" class="subtext" role="status">Loading memories…</p>
+                <div id="memory-map-pagination" class="row" aria-label="Memory pages" hidden>
+                  <button id="memory-map-prev" class="btn sm quiet" type="button">Previous</button>
+                  <button id="memory-map-next" class="btn sm quiet" type="button">Next</button>
                 </div>
-              </details>
-              <p id="memory-status" class="subtext" role="status"></p>
-              <div id="facts-list" class="list-box memory-list"></div>
+              </div>
             </div>
-            <details class="card memory-card memory-card--proposals">
-              <summary>Pending proposals</summary>
-              <div id="proposals-list" class="list-box memory-list"></div>
+            <aside id="memory-inspector" class="memory-inspector" aria-label="Selected memory or connection"></aside>
+          </div>
+          <details id="memory-fact-editor" class="memory-fact-editor">
+            <summary>Add or correct a fact</summary>
+            <div class="row memory-fact-row">
+              <input id="fact-key-input" type="text" maxlength="64" placeholder="Key" aria-label="Fact key" />
+              <input id="fact-val-input" type="text" maxlength="1200" placeholder="Fact to remember" aria-label="Fact to remember" />
+              <button id="add-fact-btn" class="btn sm primary" type="button">Save fact</button>
+            </div>
+          </details>
+        </section>
+        <section id="memory-conversations" class="card memory-card memory-conversations" aria-labelledby="memory-conversations-title">
+          <div class="memory-map-heading">
+            <h2 id="memory-conversations-title">Conversations</h2>
+            <span id="memory-exchange-state" class="memory-stat-pill" hidden></span>
+          </div>
+          <form id="memory-exchange-form" class="memory-exchange-form">
+            <label>Saved conversation <select id="memory-exchange-select" disabled></select></label>
+            <button id="memory-exchange-extract" class="btn primary" type="submit" disabled>Extract memories</button>
+            <button id="memory-exchange-delete" class="btn quiet" type="button" title="Delete this saved conversation. Its chat lines are binned." disabled>Delete</button>
+          </form>
+          <p id="memory-exchange-status" class="subtext" role="status"></p>
+          <p id="memory-exchange-summary" class="subtext"></p>
+          <details id="memory-exchange-preview" hidden>
+            <summary>Preview conversation</summary>
+            <div id="memory-exchange-turns" class="list-box"></div>
+          </details>
+          <div id="memory-exchange-proposals" class="memory-exchange-proposals"></div>
+        </section>
+        <div class="settings-columns memory-library-layout">
+          <details id="memory-proposals" class="card memory-card memory-card--proposals">
+            <summary>Pending proposals</summary>
+            <div id="proposals-list" class="list-box memory-list"></div>
+          </details>
+          <div class="card memory-card memory-card--identity">
+            <h2>Steve’s identity</h2>
+            <details id="identity-pinned" hidden>
+              <summary>Pinned notes</summary>
+              <ul id="identity-anchors"></ul>
             </details>
-          </section>
-          <section class="stack" aria-label="Identity">
-            <div class="card memory-card memory-card--identity">
-              <h2>Steve’s identity</h2>
-              <details id="identity-pinned" hidden>
-                <summary>Pinned notes</summary>
-                <ul id="identity-anchors"></ul>
-              </details>
-              <h3>Learned notes</h3>
-              <div id="identity-dossier" class="identity-dossier list-box"></div>
-            </div>
-          </section>
+            <h3>Learned notes</h3>
+            <p id="identity-evidence" class="subtext"></p>
+            <div id="identity-dossier" class="identity-dossier list-box"></div>
+          </div>
         </div>
       </section>
 
@@ -297,14 +380,24 @@
           </section>
           <section class="card">
             <h2>Mood and playback</h2>
+            <p id="behavior-scope" class="behavior-scope" role="status"></p>
             <div id="behavior-mood"></div>
             <div id="behavior-playback" class="behavior-counts"></div>
+            <ul id="behavior-cue-mix" class="behavior-cue-mix"></ul>
           </section>
         </div>
         <section class="card">
           <div class="behavior-heading"><h2 id="behavior-turns-title" tabindex="-1">Turns</h2><button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button></div>
-          <div id="behavior-turn-list" class="behavior-turn-list"></div>
-          <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+          <div class="behavior-turns">
+            <div>
+              <div id="behavior-turn-list" class="behavior-turn-list"></div>
+              <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+            </div>
+            <div class="behavior-turn-preview">
+              <div id="behavior-turn-playback"></div>
+              <p id="behavior-replay-status" class="subtext" role="status"></p>
+            </div>
+          </div>
         </section>
       </section>
 

@@ -1,3 +1,5 @@
+import { AudioLipSync } from './lip-sync.js';
+
 export class StageVoice {
   constructor(button, audio, report, setEnabled) {
     this.button = button;
@@ -11,17 +13,37 @@ export class StageVoice {
     this.playing = false;
     this.playbackId = 0;
     this.context = null;
-    this.analyser = null;
-    this.samples = null;
+    this.lipSync = null;
+    this.previewUrl = null;
 
     this.audio.addEventListener('ended', () => {
+      if (this.previewUrl) {
+        this.stopPreview();
+        return;
+      }
       this.playing = false;
       void this.playNext();
     });
     this.audio.addEventListener('error', () => {
-      if (this.playing) this.failPlayback();
+      if (this.previewUrl) {
+        this.stopPreview();
+        this.report('Could not play that audio clip.', 'error', false);
+      } else if (this.playing) this.failPlayback();
     });
     button.addEventListener('click', () => this.toggle());
+  }
+
+  async prepareAudio() {
+    if (!this.context) {
+      this.context = new AudioContext();
+      const source = this.context.createMediaElementSource(this.audio);
+      const analyser = this.context.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0;
+      source.connect(analyser).connect(this.context.destination);
+      this.lipSync = new AudioLipSync(analyser, this.context.sampleRate);
+    }
+    await this.context.resume();
   }
 
   async toggle() {
@@ -32,15 +54,7 @@ export class StageVoice {
     }
     if (!this.connected || !this.available) return;
     try {
-      if (!this.context) {
-        this.context = new AudioContext();
-        const source = this.context.createMediaElementSource(this.audio);
-        this.analyser = this.context.createAnalyser();
-        this.analyser.fftSize = 256;
-        this.samples = new Float32Array(this.analyser.fftSize);
-        source.connect(this.analyser).connect(this.context.destination);
-      }
-      await this.context.resume();
+      await this.prepareAudio();
       this.requestEnabled(true);
     } catch {
       this.report('Could not enable stage audio.', 'error', false);
@@ -68,12 +82,44 @@ export class StageVoice {
   }
 
   clear() {
+    if (this.previewUrl) this.stopPreview();
+    else this.clearPlayer();
+  }
+
+  clearPlayer() {
     this.playbackId++;
     this.pending = null;
     this.playing = false;
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.audio.load();
+    this.lipSync?.reset();
+  }
+
+  async playPreview(file) {
+    if (this.enabled) throw new Error('Mute live stage audio before previewing a clip.');
+    this.stopPreview();
+    const url = URL.createObjectURL(file);
+    this.previewUrl = url;
+    try {
+      await this.prepareAudio();
+      if (this.previewUrl !== url) return;
+      this.lipSync.reset();
+      this.audio.src = url;
+      await this.audio.play();
+    } catch (error) {
+      if (this.previewUrl !== url) return;
+      this.stopPreview();
+      throw error;
+    }
+  }
+
+  stopPreview() {
+    if (!this.previewUrl) return;
+    const url = this.previewUrl;
+    this.previewUrl = null;
+    this.clearPlayer();
+    URL.revokeObjectURL(url);
   }
 
   enqueue(url) {
@@ -88,6 +134,7 @@ export class StageVoice {
     this.audio.src = this.pending;
     this.pending = null;
     this.playing = true;
+    this.lipSync?.reset();
     try {
       await this.audio.play();
     } catch {
@@ -101,12 +148,9 @@ export class StageVoice {
     this.report('Could not play Steve’s voice. Enable audio to try again.', 'error', false);
   }
 
-  mouthLevel() {
-    if (!this.analyser || this.context.state !== 'running' || !this.playing || this.audio.paused) return null;
-    this.analyser.getFloatTimeDomainData(this.samples);
-    let power = 0;
-    for (const sample of this.samples) power += sample * sample;
-    const rms = Math.sqrt(power / this.samples.length);
-    return Math.min(0.92, Math.max(0, (rms - 0.012) * 4.5));
+  mouthShapes() {
+    if ((!this.previewUrl && !this.playing) || this.context?.state !== 'running'
+      || this.audio.paused || this.audio.ended || this.audio.readyState < 2) return null;
+    return this.lipSync?.read(this.audio.currentTime) ?? null;
   }
 }

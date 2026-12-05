@@ -1,4 +1,38 @@
 import test from 'node:test';
+import { AudioLipSync } from '../public/js/lip-sync.js';
+
+test('lip sync reads the playing audio clock, separates mouth shapes, and closes on silence', () => {
+  let reads = 0;
+  let sound = [730, 1200];
+  const sampleRate = 48000;
+  const analyser = {
+    fftSize: 2048,
+    frequencyBinCount: 1024,
+    getFloatTimeDomainData(buffer) {
+      reads++;
+      buffer.fill(sound ? 0.14 : 0);
+    },
+    getFloatFrequencyData(buffer) {
+      for (let i = 0; i < buffer.length; i++) {
+        const frequency = i * sampleRate / this.fftSize;
+        buffer[i] = Math.max(-95, -16 - Math.abs(frequency - sound[0]) * 0.23, -15 - Math.abs(frequency - sound[1]) * 0.13);
+      }
+    },
+  };
+  const sync = new AudioLipSync(analyser, sampleRate);
+  const dominant = weights => Object.entries(weights).sort((a, b) => b[1] - a[1])[0][0];
+  assert.equal(dominant(sync.read(0)), 'aa');
+  sync.read(0.01);
+  assert.equal(reads, 1);
+  for (const [i, [shape, formants]] of [['ih', [310, 2250]], ['ou', [300, 850]], ['ee', [510, 1930]], ['oh', [470, 990]]].entries()) {
+    sound = formants;
+    assert.equal(dominant(sync.read((i + 1) * 0.1)), shape);
+  }
+  sound = null;
+  assert.ok(Object.values(sync.read(0.6)).every(weight => weight === 0));
+  sound = [310, 2250];
+  assert.equal(dominant(sync.read(0.15)), 'ih', 'seeking backward reads the new audio frame');
+});
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { synthesizeOpenAiSpeech } from '../server/speech.mjs';
