@@ -1,6 +1,7 @@
 import { SteveStageRuntime } from '/js/vrm-runtime.js';
 import { StageVoice } from '/js/stage-voice.js';
 import { StageMoodDemo } from '/js/stage-mood-demo.js';
+import { sparkleLevel } from '/js/sparkle.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -17,6 +18,11 @@ let voiceSocket = null;
 let movementPerformance = null;
 let hideMovementTimer = null;
 const runtime = new SteveStageRuntime(canvas, cue => {
+  // A gesture starting on the stage twinkles where it happens.
+  if (cue.status === 'playing' && cue.id === runtime.timeline.id) {
+    const playing = runtime.timeline.cues.find(item => item.index === cue.index);
+    if (playing) runtime.vfx.cueTwinkle(playing.regions ?? [playing.lane]);
+  }
   if (movementPerformance?.id === cue.id) {
     const move = movementPerformance.cues.get(cue.index);
     if (move) {
@@ -36,6 +42,11 @@ const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
   if (voiceSocket?.readyState === WebSocket.OPEN) voiceSocket.send(JSON.stringify(report));
 });
 runtime.readVoiceMouth = () => voice.mouthShapes();
+// The stage follows the cockpit's Sparkle setting, including changes made while it's open.
+runtime.vfx.setSparkleLevel(sparkleLevel());
+addEventListener('storage', event => {
+  if (event.key === 'steve.sparkle') runtime.vfx.setSparkleLevel(sparkleLevel());
+});
 
 // How Steve is delivering the current reply. While his voice is audible the speaking motion follows the
 // audio; with the voice muted it falls back to the server's estimate of how long the reply takes to say.
@@ -54,7 +65,13 @@ voice.onSentence = (turnId, sentence) => {
   heardSentences.set(sentence, now);
   runtime.timeline.hear(turnId, sentence, now);
 };
+let lastSwirlAt = -Infinity;
 voice.onSound = sounding => {
+  // A swirl of glitter as he starts talking, not again after every pause between phrases.
+  if (sounding && avatarLoaded && performance.now() - lastSwirlAt > 8000) {
+    lastSwirlAt = performance.now();
+    runtime.vfx.speechSwirl();
+  }
   if (sounding && clipFallbackTurn && runtime.timeline.turnId === clipFallbackTurn && runtime.timeline.anchor === 'voice') {
     runtime.timeline.estimate(runtime.timeline.sentenceStartsMs, performance.now());
   }
@@ -259,6 +276,7 @@ function connectWebSocket() {
       return;
     }
 
+    if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
       if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);

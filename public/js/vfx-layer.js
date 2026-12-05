@@ -360,6 +360,21 @@ function makeThoughtBubbleTexture() {
   });
 }
 
+// Stage sparkle follows the cockpit's Sparkle level and tints itself with Steve's mood.
+const SPARKLE_RATE = { off: 0, cozy: 1, max: 2.2 };
+const MOOD_COLORS = {
+  warm: ['#ff9fdc', '#ffd1ee', '#f58ad5', '#ffffff'],
+  hyped: ['#ffd98a', '#ffe9a8', '#ff9ef0', '#ffffff'],
+  steady: ['#c9a6ff', '#e5d4ff', '#ffa5dc', '#ffffff'],
+  stressed: ['#f6a36b', '#ffd1a8', '#c9a6ff', '#ffffff'],
+  irritated: ['#ff7a8a', '#ffb3bd', '#ffd98a', '#ffffff'],
+};
+// Where each body part's gestures happen, relative to the head anchor.
+const REGION_SPOTS = {
+  head: [[0, 0.16]], face: [[0, 0.1]], brows: [[0, 0.2]], gaze: [[-0.08, 0.16], [0.08, 0.16]],
+  arms: [[-0.26, -0.34], [0.26, -0.34]], torso: [[0, -0.32]],
+};
+
 export class SteveVfxLayer {
   constructor(scene) {
     this.group = new THREE.Group();
@@ -387,7 +402,10 @@ export class SteveVfxLayer {
     };
 
     this.particles = [];
-    this.maxParticles = 340;
+    this.maxParticles = 460;
+    this.sparkleRate = SPARKLE_RATE.cozy;
+    this.moodColors = MOOD_COLORS.steady.map(hex => new THREE.Color(hex));
+    this.sparkleTimers = { ambient: 0, speech: 0 };
     this.pendingBursts = [];
 
     this.timers = {
@@ -401,6 +419,88 @@ export class SteveVfxLayer {
       annoyed: 0,
       scared: 0,
     };
+  }
+
+  /** Off, cozy or max, from the cockpit's Sparkle setting. */
+  setSparkleLevel(level) {
+    this.sparkleRate = SPARKLE_RATE[level] ?? SPARKLE_RATE.cozy;
+  }
+
+  setMood(mood) {
+    const colors = MOOD_COLORS[mood];
+    if (colors) this.moodColors = colors.map(hex => new THREE.Color(hex));
+  }
+
+  moodColor() {
+    return this.moodColors[Math.floor(Math.random() * this.moodColors.length)];
+  }
+
+  /** A swirl of glitter rising around Steve as he starts to talk. */
+  speechSwirl() {
+    if (!this.enabled || !this.sparkleRate) return;
+    const count = Math.round(16 * this.sparkleRate);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const radius = 0.3 + Math.random() * 0.08;
+      this.spawnParticle({
+        texKey: i % 3 === 0 ? 'sparkle4' : 'glitter', additive: true,
+        x: Math.cos(angle) * radius, y: this.anchorY - 0.5 + (i / count) * 0.2, z: Math.sin(angle) * radius * 0.6,
+        vx: -Math.sin(angle) * 0.22, vy: 0.42 + Math.random() * 0.2, vz: Math.cos(angle) * 0.12, drag: 0.9,
+        size: 0.05 + Math.random() * 0.04, endSize: 0.012, life: 1.3 + Math.random() * 0.5,
+        color: this.moodColor(), twinkle: true, spin: (Math.random() - 0.5) * 3, opacity: 0.9,
+      });
+    }
+  }
+
+  /** A little twinkle where a gesture is happening. */
+  cueTwinkle(regions = []) {
+    if (!this.enabled || !this.sparkleRate) return;
+    const spots = [...new Set(regions)].flatMap(region => REGION_SPOTS[region] || []).slice(0, 3);
+    for (const [sx, sy] of spots) {
+      const count = Math.round(5 * this.sparkleRate);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        this.spawnParticle({
+          texKey: i === 0 ? 'sparkle4' : 'glitter', additive: true,
+          x: sx + (Math.random() - 0.5) * 0.08, y: this.anchorY + sy + (Math.random() - 0.5) * 0.06, z: 0.16,
+          vx: Math.cos(angle) * 0.18, vy: Math.sin(angle) * 0.18 + 0.06, drag: 2.4,
+          size: i === 0 ? 0.075 : 0.035 + Math.random() * 0.025, endSize: 0.01, life: 0.6 + Math.random() * 0.3,
+          color: this.moodColor(), twinkle: true, opacity: 0.95,
+        });
+      }
+    }
+  }
+
+  /** Called every frame: mood-tinted glitter drifting around him, and sparkles off his words while he talks. */
+  emitSparkle(dt, mouth = 0) {
+    if (!this.sparkleRate) return;
+    this.sparkleTimers.ambient += dt * 2.6 * this.sparkleRate;
+    while (this.sparkleTimers.ambient >= 1) {
+      this.sparkleTimers.ambient -= 1;
+      const behind = Math.random() < 0.5;
+      this.spawnParticle({
+        texKey: Math.random() < 0.25 ? 'sparkle4' : 'glitter', additive: true,
+        x: (Math.random() - 0.5) * (behind ? 1.4 : 1.0), y: this.anchorY - 0.7 + Math.random() * 1.1,
+        z: behind ? -0.4 + Math.random() * 0.2 : 0.18 + Math.random() * 0.12,
+        vx: (Math.random() - 0.5) * 0.03, vy: 0.04 + Math.random() * 0.05, wobble: 1.2,
+        size: 0.02 + Math.random() * 0.03, endSize: 0.008, life: 3 + Math.random() * 2.5,
+        color: this.moodColor(), twinkle: true, opacity: 0.55 + Math.random() * 0.3,
+      });
+    }
+    if (mouth > 0.08) {
+      this.sparkleTimers.speech += dt * mouth * 14 * this.sparkleRate;
+      while (this.sparkleTimers.speech >= 1) {
+        this.sparkleTimers.speech -= 1;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        this.spawnParticle({
+          texKey: Math.random() < 0.3 ? 'sparkle4' : 'glitter', additive: true,
+          x: side * (0.03 + Math.random() * 0.05), y: this.anchorY + 0.06 + Math.random() * 0.04, z: 0.16,
+          vx: side * (0.12 + Math.random() * 0.14), vy: 0.08 + Math.random() * 0.14, vz: 0.06, drag: 1.6,
+          size: 0.018 + Math.random() * 0.024, endSize: 0.006, life: 0.7 + Math.random() * 0.5,
+          color: this.moodColor(), twinkle: true, opacity: 0.85,
+        });
+      }
+    } else this.sparkleTimers.speech = 0;
   }
 
   setAnchorY(headWorldY) {

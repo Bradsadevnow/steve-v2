@@ -996,6 +996,9 @@ export class SteveStageRuntime {
         this.updateMorphs(dt, poseDef);
       }
 
+      // Sparkles come off his words in time with how open his mouth is.
+      const mouthOpen = this.voiceBlend * Math.max(0, ...Object.values(this.voiceWeights));
+      if (this.vfx.enabled) this.vfx.emitSparkle(dt, mouthOpen);
       this.vfx.update(dt);
       this.controls.update();
       this.updateLightingAndCamera(dt);
