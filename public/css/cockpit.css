@@ -1124,3 +1124,10 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 @media (prefers-reduced-motion: reduce) { .snapshot-row[data-newest="true"]::after { animation: none; } }
 .recall-link-note { margin: 2px 0 0; font-size: .78rem; color: #d8c4ff; }
 .recall-link-note::before { content: "✦ "; color: #c9a6ff; }
+.convo-group-label--waiting { color: #fbcfe8; }
+.convo-reviewed { display: grid; gap: 8px; }
+.convo-reviewed > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 2px; }
+.convo-reviewed > summary::-webkit-details-marker { display: none; }
+.convo-reviewed > summary::before { content: "▸"; transition: transform .18s ease; }
+.convo-reviewed[open] > summary::before { transform: rotate(90deg); }
+.convo-reviewed > .memory-exchange-proposal { opacity: .82; }

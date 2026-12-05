@@ -145,7 +145,7 @@ export class MemoryConversations {
     const done = this.exchanges.filter(isDone);
     const toReview = todo.reduce((sum, exchange) => sum + (exchange.status === 'pending' ? exchange.pendingCount : 0), 0);
     const toExtract = todo.filter(exchange => exchange.status !== 'pending').length;
-    this.count.textContent = toReview ? `${toReview} to review` : toExtract ? `${toExtract} to extract` : `${this.exchanges.length} saved`;
+    this.count.textContent = toReview ? `${plural(toReview, 'suggestion')} to review` : toExtract ? `${toExtract} to extract` : `${this.exchanges.length} saved`;
     this.count.hidden = !this.exchanges.length;
     this.todoLabel.textContent = !todo.length ? 'All caught up'
       : toExtract && toReview ? `To do · ${todo.length}` : toReview ? `To review · ${todo.length}` : `To extract · ${todo.length}`;
@@ -239,7 +239,7 @@ export class MemoryConversations {
       ? [when(detail.createdAt), plural(detail.turnCount, 'message'), detail.activities.map(this.activityLabel).join(' → ')].join(' · ') : '';
     this.proposals.innerHTML = '';
     this.proposalsBox.hidden = !detail?.proposals?.length;
-    if (detail) for (const proposal of detail.proposals) this.renderProposal(proposal);
+    if (detail) this.renderProposals(detail.proposals);
     this.renderTranscript();
   }
 
@@ -267,6 +267,22 @@ export class MemoryConversations {
     return bubble;
   }
 
+  /** Suggestions waiting for you come first; ones already decided fold away below them. */
+  renderProposals(proposals) {
+    const waiting = proposals.filter(proposal => proposal.status === 'pending');
+    const reviewed = proposals.filter(proposal => proposal.status !== 'pending');
+    if (waiting.length) {
+      this.proposals.append(element(this.document, 'p', `Waiting for you · ${waiting.length}`, 'convo-group-label convo-group-label--waiting'));
+      for (const proposal of waiting) this.proposals.append(this.renderProposal(proposal));
+    }
+    if (!reviewed.length) return;
+    const folded = element(this.document, 'details', undefined, 'convo-reviewed');
+    folded.open = !waiting.length;
+    folded.append(element(this.document, 'summary', `Already reviewed · ${reviewed.length}`, 'convo-group-label'));
+    for (const proposal of reviewed) folded.append(this.renderProposal(proposal));
+    this.proposals.append(folded);
+  }
+
   renderProposal(proposal) {
     const pending = proposal.status === 'pending';
     const row = element(this.document, 'article', undefined, 'memory-item memory-exchange-proposal');
@@ -289,7 +305,7 @@ export class MemoryConversations {
       }
       row.append(actions);
     }
-    this.proposals.append(row);
+    return row;
   }
 
   async extractSelected() {
