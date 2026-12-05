@@ -4,6 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { getModelFacingCatalog, resolveModelPose } from './poses.mjs';
 import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
+import { SPEECH_TAGS, spokenWithTags, stripSpeechTags } from './voice-stream.mjs';
 import {
   appendReceipt,
   appendStmTurn,
@@ -26,11 +27,12 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 13; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 14; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
   'The stage handles speaking motion automatically. Choose a base pose that fits, or use neutral.',
+  `Your voice can perform one speech tag where it truly fits: ${SPEECH_TAGS.map(tag => `[${tag}]`).join(', ')}. At most one per sentence, and most lines need none. [laughing] lands best at the end of a line. [sigh] and [whisper] are strong: use them only when the moment calls for it.`,
   '{',
   '  "response": "",',
   '  "pose": "<pose_id>",',
@@ -175,7 +177,7 @@ export async function runGovernedTurn({
   const trace = beginBehaviorTurn({ activity, sessionId, retryId, trigger: isOpening ? 'activity_opening' : 'message' });
   const started = performance.now();
   try {
-    onProgress?.({ type: 'turn_started', id: trace.id, number: trace.number });
+    onProgress?.({ type: 'turn_started', id: trace.id, attemptId: trace.attemptId, number: trace.number });
     return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
       applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, signal, rehearsalCatalog });
   } catch (error) {
@@ -231,6 +233,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   const [appraisal, vector] = await Promise.all([appraisalPending, vectorPending]);
   signal?.throwIfAborted();
   recordBehaviorEvent(trace, 'appraisal', appraisal);
+  onProgress?.({ type: 'appraised', reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null });
   const recalled = searchMemories(queryText, appraisal, vector);
   recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy,
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
@@ -278,7 +281,8 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
           if (text && text !== lastPreview) {
             firstTextMs ??= Math.round(performance.now() - started);
             lastPreview = text;
-            onProgress({ type: 'dialogue', text });
+            // The chat shows the words; the voice also gets the speech tags.
+            onProgress({ type: 'dialogue', text: stripSpeechTags(text.replace(/\[[a-z ]*$/iu, '')), spoken: text });
           }
         }
       } : undefined,
@@ -379,6 +383,10 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     }
   }
 
+  // Speech tags are for the voice. The chat, memory, and records keep the plain words.
+  const spokenResponse = llmError ? '' : spokenWithTags(finalResponse);
+  finalResponse = stripSpeechTags(finalResponse) || finalResponse;
+
   recordBehaviorEvent(trace, 'gate', { decision: gateDecision, reason: gateReason,
     proposedPose: typeof proposedPose === 'string' ? proposedPose.slice(0, 64) : null,
     acceptedPose: committedPose, requestedShift: affectShift, cues: performanceProposal.cues,
@@ -473,6 +481,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     assistantTurn,
     pose: committedPose,
     response: finalResponse,
+    spokenResponse,
     gateDecision,
     gateReason,
     affect: affectAfter,

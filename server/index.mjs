@@ -34,6 +34,8 @@ import { getConversationActivity, getCurrentActivity, changeActivity, listActivi
 import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
 import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
 import { createStageSpeech } from './speech.mjs';
+import { createVoiceEngine } from './voice-engine.mjs';
+import { createVoiceStream, stripSpeechTags } from './voice-stream.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
@@ -106,12 +108,21 @@ const state = {
 let impulseTimer = null;
 const impulseReturnStack = [];
 const clients = new Set();
+// STEVE_VOICE_ENGINE: "vox" (default) streams VoxCPM2 while Steve writes; "clip" speaks one clip after
+// the reply; "off" keeps Steve silent.
+const voiceMode = ['vox', 'clip', 'off'].includes(process.env.STEVE_VOICE_ENGINE) ? process.env.STEVE_VOICE_ENGINE : 'vox';
+const voiceEngine = createVoiceEngine({ found: voiceMode === 'vox' ? undefined : null });
 const stageSpeech = createStageSpeech({
-  available: false,
+  available: voiceMode !== 'off',
+  onClear: () => voiceStream?.cancel('Steve’s audio was cleared.'),
   onState(payload) {
     for (const client of wss.clients) {
       if (client.readyState === 1 && client.role === 'controls') {
         client.send(JSON.stringify(payload));
+      }
+      // Nobody holds Steve's voice: tell the other stages, so one can take it.
+      else if (client.readyState === 1 && client.role === 'stage' && !payload.stageReady) {
+        client.send(JSON.stringify(stageSpeech.getState(client)));
       }
     }
   },
@@ -123,6 +134,25 @@ function getPerformanceStages() {
   return stages;
 }
 
+// A stage page loaded before streaming existed ignores voice chunks; it gets the clip voice instead.
+const streamingStageLive = () => stageSpeech.isLive() && stageSpeech.getOwner()?.voiceStream === true;
+const voiceStream = createVoiceStream({
+  engine: voiceEngine,
+  send(message) {
+    if (!streamingStageLive()) return false;
+    stageSpeech.getOwner().send(JSON.stringify(message));
+    return true;
+  },
+  // Only used when nothing was heard yet, so Steve never repeats himself in another voice.
+  fallback: text => stageSpeech.say(stripSpeechTags(text)),
+  record(turn, summary) {
+    recordBehaviorEvent(turn, 'voice', summary);
+    broadcastBehavior(turn.id);
+  },
+});
+if (voiceMode === 'vox') void voiceEngine.start();
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { voiceEngine.stop(); process.exit(0); });
+process.once('exit', () => voiceEngine.stop());
 const stagePerformance = createStagePerformance({
   getStages: getPerformanceStages,
   publish(payload) {
@@ -650,6 +680,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/chat') {
     let streaming = false;
     let turnStarted = false;
+    let voiceTurn = null;
     const controller = new AbortController();
     const disconnected = () => {
       if (!res.writableEnded) controller.abort();
@@ -673,6 +704,13 @@ const server = http.createServer(async (req, res) => {
       chatsInProgress++;
       turnStarted = true;
       const stageRevision = manualStageRevision;
+      // Steve's voice follows the reply as GPT writes it, tagged with this turn's ID.
+      let voiceTrace = null;
+      const followVoice = event => {
+        if (event.type === 'turn_started') voiceTrace = { id: event.id, attemptId: event.attemptId };
+        else if (event.type === 'appraised' && voiceTrace && streamingStageLive()) voiceTurn = voiceStream.begin(voiceTrace, event);
+        else if (event.type === 'dialogue') voiceTurn?.push(event.spoken ?? event.text);
+      };
       const result = await runGovernedTurn({
         message: body.message,
         openingContextId: body.opening_context_id,
@@ -680,7 +718,12 @@ const server = http.createServer(async (req, res) => {
         speaker: body.speaker || 'Brad',
         thinking: body.thinking,
         signal: controller.signal,
-        onProgress: streaming ? (event) => sendEvent(event.type, event) : undefined,
+        // Stream from GPT when the chat is streaming or the voice can follow along; otherwise keep the plain request.
+        onProgress: (streaming || (voiceEngine.state === 'ready' && streamingStageLive())) ? (event) => {
+          followVoice(event);
+          // `appraised` only feeds the voice; the chat stream stays as it was.
+          if (streaming && event.type !== 'appraised') sendEvent(event.type, event);
+        } : undefined,
         applyPoseFn: (pose, options, trace) => {
           const overridden = stageRevision !== manualStageRevision;
           if (!overridden) applyPose(pose, options);
@@ -710,13 +753,17 @@ const server = http.createServer(async (req, res) => {
         },
         onBrainUpdate: broadcastBrain,
       });
-      if (result.ok && result.response) stageSpeech.say(result.response);
+      if (result.ok && result.response) {
+        if (voiceTurn) voiceTurn.finish(result.spokenResponse || result.response);
+        else stageSpeech.say(result.response);
+      } else voiceTurn?.cancel('The turn did not finish.');
       if (streaming) {
         sendEvent('done', { ...result, brain: getBrainSnapshot() });
         return res.end();
       }
       return sendJson(res, result.ok ? 200 : 502, { ...result, brain: getBrainSnapshot() });
     } catch (err) {
+      voiceTurn?.cancel(controller.signal.aborted ? 'The turn was cancelled.' : 'The turn failed.');
       if (controller.signal.aborted) return;
       if (streaming && res.headersSent) {
         sendEvent('error', { error: err.message || 'Chat request failed.' });
@@ -884,6 +931,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'hello') {
       ws.role = ['stage', 'controls', 'agent'].includes(msg.role) ? msg.role : 'unknown';
       ws.performanceReady = ws.role === 'stage' && msg.performanceReady === true;
+      ws.voiceStream = ws.role === 'stage' && msg.voiceStream === true;
       broadcast({ type: 'presence', state });
       if (ws.role === 'controls' || ws.role === 'stage') {
         ws.send(JSON.stringify(stageSpeech.getState(ws.role === 'stage' ? ws : undefined)));
@@ -910,6 +958,11 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'performance_status' && ws.role === 'stage') {
       stagePerformance.report(ws, msg);
+      return;
+    }
+
+    if (msg.type === 'voice_played' && ws.role === 'stage' && ws === stageSpeech.getOwner()) {
+      voiceStream.played({ turnId: String(msg.turnId), seq: Number(msg.seq), complete: msg.complete === true });
       return;
     }
 

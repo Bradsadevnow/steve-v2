@@ -1,7 +1,17 @@
 import { AudioLipSync } from './lip-sync.js';
 
+const LEAD_SECONDS = 0.06;      // a little cushion before the first chunk of a phrase
+const REJECTED_LIMIT = 32;
+const MUTED_KEY = 'steve.stageVoice.muted';   // set only when someone mutes Steve on purpose
+
+const storedMute = () => { try { return localStorage.getItem(MUTED_KEY) === '1'; } catch { return false; } };
+const rememberMute = muted => { try { muted ? localStorage.setItem(MUTED_KEY, '1') : localStorage.removeItem(MUTED_KEY); } catch { /* private mode */ } };
+
 export class StageVoice {
-  constructor(button, audio, report, setEnabled) {
+  constructor(button, audio, report, setEnabled, sendReport = () => {}) {
+    this.sendReport = sendReport;
+    this.stream = null;
+    this.rejected = new Set();
     this.button = button;
     this.report = report;
     this.requestEnabled = setEnabled;
@@ -41,6 +51,9 @@ export class StageVoice {
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0;
       source.connect(analyser).connect(this.context.destination);
+      // Streamed speech joins the same analyser, so lip sync follows it too.
+      this.streamBus = this.context.createGain();
+      this.streamBus.connect(analyser);
       this.lipSync = new AudioLipSync(analyser, this.context.sampleRate);
     }
     await this.context.resume();
@@ -48,11 +61,13 @@ export class StageVoice {
 
   async toggle() {
     if (this.enabled) {
+      rememberMute(true);
       this.setEnabled(false);
       this.requestEnabled(false);
       return;
     }
     if (!this.connected || !this.available) return;
+    rememberMute(false);
     try {
       await this.prepareAudio();
       this.requestEnabled(true);
@@ -61,14 +76,63 @@ export class StageVoice {
     }
   }
 
+  /**
+   * Audio is on by default. The stage claims Steve's voice when it loads, unless it was muted on purpose
+   * or another stage already has it. Browsers only allow sound after a click or key press on the page,
+   * so if this one says no, the first click or key anywhere turns it on.
+   */
+  async autoEnable() {
+    if (this.enabled || this.autoPending || storedMute() || !this.connected || !this.available) return;
+    this.autoPending = true;
+    try {
+      await this.prepareAudioQuietly();
+      if (this.context?.state === 'running') {
+        this.requestEnabled(true);
+        return;
+      }
+      this.button.textContent = 'Click anywhere for Steve’s voice';
+      if (this.unlockArmed) return;
+      this.unlockArmed = true;
+      const unlock = async event => {
+        // The button does its own thing on click.
+        if (this.button.contains(event.target)) return;
+        this.unlockArmed = false;
+        window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+        if (this.enabled || storedMute() || !this.connected || !this.available) return;
+        try {
+          await this.prepareAudio();
+          this.requestEnabled(true);
+        } catch {
+          this.report('Could not enable stage audio.', 'error', false);
+        }
+      };
+      window.addEventListener('pointerdown', unlock, true);
+      window.addEventListener('keydown', unlock, true);
+    } finally {
+      this.autoPending = false;
+    }
+  }
+
+  /** Like prepareAudio, but doesn't wait forever when the browser holds audio until a click. */
+  async prepareAudioQuietly() {
+    try {
+      await Promise.race([this.prepareAudio(), new Promise(resolve => setTimeout(resolve, 300))]);
+    } catch {
+      // Left suspended; the first click will start it.
+    }
+  }
+
   setConnected(connected) {
     this.connected = connected;
     this.setEnabled(connected && this.enabled);
   }
 
-  setState({ available, enabled }) {
+  setState({ available, enabled, stageReady }) {
     this.available = available === true;
     this.setEnabled(this.available && enabled === true);
+    // Nobody has Steve's voice yet: take it.
+    if (this.available && !this.enabled && stageReady !== true) void this.autoEnable();
   }
 
   setEnabled(enabled) {
@@ -82,8 +146,67 @@ export class StageVoice {
   }
 
   clear() {
+    if (this.stream) this.stopStream(this.stream.turnId);
     if (this.previewUrl) this.stopPreview();
     else this.clearPlayer();
+  }
+
+  /** One chunk of a streamed phrase. Chunks from a stopped turn are refused, even if already in flight. */
+  streamChunk({ turnId, seq, rate, pcm }) {
+    if (!this.enabled || !this.context || this.rejected.has(turnId)) return;
+    if (this.stream && this.stream.turnId !== turnId) this.stopStream(this.stream.turnId);
+    this.stream ??= { turnId, nextTime: 0, phrases: new Map() };
+    const bytes = Uint8Array.from(atob(pcm), char => char.charCodeAt(0));
+    const ints = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+    if (!ints.length) return;
+    const buffer = this.context.createBuffer(1, ints.length, rate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < ints.length; i++) channel[i] = ints[i] / 32768;
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.streamBus);
+    const at = Math.max(this.stream.nextTime, this.context.currentTime + LEAD_SECONDS);
+    source.start(at);
+    this.stream.nextTime = at + buffer.duration;
+    let phrase = this.stream.phrases.get(seq);
+    if (!phrase) {
+      phrase = { seq, startTime: at, endTime: 0, sources: [], timer: null, reported: false };
+      this.stream.phrases.set(seq, phrase);
+    }
+    phrase.sources.push(source);
+    phrase.endTime = this.stream.nextTime;
+  }
+
+  /** The engine finished a phrase. Report it as played once the stage has actually played its last sample. */
+  streamPhraseEnd({ turnId, seq }) {
+    const phrase = this.stream?.turnId === turnId ? this.stream.phrases.get(seq) : null;
+    if (!phrase) return;
+    const wait = Math.max(0, phrase.endTime - this.context.currentTime) * 1000 + 30;
+    phrase.timer = setTimeout(() => this.reportPhrase(turnId, phrase, true), wait);
+  }
+
+  reportPhrase(turnId, phrase, complete) {
+    if (phrase.reported) return;
+    phrase.reported = true;
+    clearTimeout(phrase.timer);
+    this.sendReport({ type: 'voice_played', turnId, seq: phrase.seq, complete });
+  }
+
+  /** Stop playing a turn now and refuse anything else it sends. Phrases already started count as cut off. */
+  stopStream(turnId) {
+    this.rejected.add(turnId);
+    if (this.rejected.size > REJECTED_LIMIT) this.rejected.delete(this.rejected.values().next().value);
+    if (this.stream?.turnId !== turnId) return;
+    const now = this.context?.currentTime ?? 0;
+    for (const phrase of this.stream.phrases.values()) {
+      for (const source of phrase.sources) {
+        try { source.stop(); } catch { /* already stopped */ }
+      }
+      if (phrase.startTime <= now && !phrase.reported) this.reportPhrase(turnId, phrase, now >= phrase.endTime && phrase.endTime > 0);
+      clearTimeout(phrase.timer);
+    }
+    this.stream = null;
+    this.lipSync?.reset();
   }
 
   clearPlayer() {
@@ -149,6 +272,9 @@ export class StageVoice {
   }
 
   mouthShapes() {
+    if (this.stream && this.context?.state === 'running' && this.context.currentTime < this.stream.nextTime) {
+      return this.lipSync?.read(this.context.currentTime) ?? null;
+    }
     if ((!this.previewUrl && !this.playing) || this.context?.state !== 'running'
       || this.audio.paused || this.audio.ended || this.audio.readyState < 2) return null;
     return this.lipSync?.read(this.audio.currentTime) ?? null;

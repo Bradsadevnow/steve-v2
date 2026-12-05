@@ -32,6 +32,8 @@ const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
   if (voiceSocket?.readyState === WebSocket.OPEN) {
     voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled }));
   }
+}, report => {
+  if (voiceSocket?.readyState === WebSocket.OPEN) voiceSocket.send(JSON.stringify(report));
 });
 runtime.readVoiceMouth = () => voice.mouthShapes();
 runtime.start();
@@ -199,7 +201,7 @@ function connectWebSocket() {
   voiceSocket = ws;
 
   ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded, voiceStream: true }));
     voice.setConnected(true);
     if (avatarLoaded) {
       setStatus('Live · Stage connected', 'live', true);
@@ -271,6 +273,21 @@ function connectWebSocket() {
     }
     if (msg.type === 'stage_voice_audio') {
       voice.enqueue(msg.url);
+      return;
+    }
+    if (msg.type === 'voice_chunk') {
+      voice.streamChunk(msg);
+      return;
+    }
+    if (msg.type === 'voice_phrase_end') {
+      voice.streamPhraseEnd(msg);
+      return;
+    }
+    if (msg.type === 'voice_stop') {
+      voice.stopStream(msg.turnId);
+      return;
+    }
+    if (msg.type === 'voice_end') {
       return;
     }
     if (msg.type === 'stage_voice_clear') {

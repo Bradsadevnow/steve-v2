@@ -162,7 +162,7 @@ function pcmToWav(chunks, size, sampleRate) {
 
 // The most recently enabled stage owns audio playback. Keep only one queued
 // reply behind the in-flight synthesis so old turns don't pile up.
-export function createStageSpeech({ available = true, synthesize = synthesizeSteve, onState } = {}) {
+export function createStageSpeech({ available = true, synthesize = synthesizeSteve, onState, onClear } = {}) {
   let owner = null;
   let muted = false;
   let pending = null;
@@ -188,6 +188,7 @@ export function createStageSpeech({ available = true, synthesize = synthesizeSte
     pending = null;
     inFlight?.abort();
     clips.clear();
+    onClear?.();
     send(owner, { type: 'stage_voice_clear' });
   };
   const setEnabled = (socket, enabled) => {
@@ -247,6 +248,10 @@ export function createStageSpeech({ available = true, synthesize = synthesizeSte
     },
     getOwner() {
       return owner;
+    },
+    /** True when a stage has Steve's audio on and nothing is muted. */
+    isLive() {
+      return available && !muted && owner?.readyState === 1;
     },
     clear,
     disconnect(socket) {
