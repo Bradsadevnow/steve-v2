@@ -1,5 +1,22 @@
 node_modules/
+
+# Steve's mind stays local. Each copy of this project grows its own Steve.
+# data/ holds his identity notes, memories, saved conversations, dreams, mood,
+# Behavior history, receipts, model settings, voices, and backups. A fresh clone
+# starts with default identity notes and an empty database.
 data/
+
+# Safety net in case a database, identity file, or log ends up outside data/.
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+identity_anchors.json
+identity_context*.md
+llm_config.json
+receipts.jsonl
 
 # Environment files can contain credentials.
 .env
