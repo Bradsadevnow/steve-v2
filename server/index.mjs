@@ -826,7 +826,9 @@ const server = http.createServer(async (req, res) => {
           recordBehaviorEvent(trace, 'stage_pose', { status: overridden ? 'overridden' : 'applied', pose, activePose: state.activePose });
           if (options.delivery) {
             const words = options.response.trim().split(/\s+/u).length;
-            const durationMs = Math.min(9500, Math.max(1100, 600 + words * 285));
+            // An estimate of how long the reply takes to say. The stage follows the real audio when the
+            // voice is on and uses this only when it is muted.
+            const durationMs = Math.min(30000, Math.max(1100, 600 + words * 285));
             deliveryUntil = performance.now() + durationMs;
             broadcast({ type: 'stage_delivery', turnId: trace.id, ...options.delivery, durationMs });
           }

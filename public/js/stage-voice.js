@@ -2,6 +2,7 @@ import { AudioLipSync } from './lip-sync.js';
 
 const LEAD_SECONDS = 0.06;      // a little cushion before the first chunk of a phrase
 const REJECTED_LIMIT = 32;
+const QUIET_GRACE_MS = 650;      // a short pause between phrases is not the end of speech
 // Steve's voice comes out quiet; boost what reaches the speakers. Lip sync listens before the boost,
 // so his mouth moves the same, and a limiter catches loud peaks like laughs instead of letting them crackle.
 const OUTPUT_GAIN = 2.5;
@@ -28,13 +29,22 @@ export class StageVoice {
     this.context = null;
     this.lipSync = null;
     this.previewUrl = null;
+    /** Called with true when Steve's voice becomes audible and false once it has gone quiet. */
+    this.onSound = null;
+    this.sounding = false;
+    this.soundTimer = null;
+    this.quietTimer = null;
 
+    this.audio.addEventListener('playing', () => {
+      if (!this.previewUrl && this.playing) this.setSounding(true);
+    });
     this.audio.addEventListener('ended', () => {
       if (this.previewUrl) {
         this.stopPreview();
         return;
       }
       this.playing = false;
+      if (!this.pending) this.setSounding(false);
       void this.playNext();
     });
     this.audio.addEventListener('error', () => {
@@ -178,6 +188,8 @@ export class StageVoice {
     source.connect(this.streamBus);
     const at = Math.max(this.stream.nextTime, this.context.currentTime + LEAD_SECONDS);
     source.start(at);
+    source.onended = () => this.checkQuiet();
+    this.soundAt(at);
     this.stream.nextTime = at + buffer.duration;
     let phrase = this.stream.phrases.get(seq);
     if (!phrase) {
@@ -186,6 +198,41 @@ export class StageVoice {
     }
     phrase.sources.push(source);
     phrase.endTime = this.stream.nextTime;
+  }
+
+  setSounding(sounding) {
+    clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    if (!sounding) {
+      clearTimeout(this.soundTimer);
+      this.soundTimer = null;
+    }
+    if (this.sounding === sounding) return;
+    this.sounding = sounding;
+    this.onSound?.(sounding);
+  }
+
+  /** Audio is scheduled to start at a context time: report it audible when it actually is. */
+  soundAt(at) {
+    clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    if (this.sounding || this.soundTimer) return;
+    const wait = Math.max(0, at - this.context.currentTime) * 1000;
+    this.soundTimer = setTimeout(() => {
+      this.soundTimer = null;
+      this.setSounding(true);
+    }, wait);
+  }
+
+  /** A source ended. If nothing else is queued, call it quiet after a short grace for the next phrase. */
+  checkQuiet() {
+    if (!this.stream || this.quietTimer) return;
+    if (this.context.currentTime < this.stream.nextTime - 0.02) return;
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      if (this.stream && this.context.currentTime < this.stream.nextTime - 0.02) return;
+      this.setSounding(false);
+    }, QUIET_GRACE_MS);
   }
 
   /** The engine finished a phrase. Report it as played once the stage has actually played its last sample. */
@@ -218,6 +265,7 @@ export class StageVoice {
     }
     this.stream = null;
     this.lipSync?.reset();
+    this.setSounding(false);
   }
 
   clearPlayer() {
@@ -228,6 +276,7 @@ export class StageVoice {
     this.audio.removeAttribute('src');
     this.audio.load();
     this.lipSync?.reset();
+    this.setSounding(false);
   }
 
   async playPreview(file) {

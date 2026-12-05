@@ -23,6 +23,7 @@ function gesture(progress, start, rise, hold, finish) {
 
 export class SpeakingMotion {
   constructor() {
+    this.startedAt = 0;
     this.endsAt = 0;
     this.frame = {
       chest: [0, 0, 0], head: [0, 0, 0],
@@ -33,14 +34,25 @@ export class SpeakingMotion {
     this.bones = Object.keys(this.frame);
   }
 
-  start({ reaction, intensity, durationMs }, now) {
-    if (!Number.isFinite(durationMs) || durationMs <= 0) return;
+  /** Pass open: true to keep moving until stop(); otherwise the motion eases out after durationMs. */
+  start({ reaction, intensity, durationMs, open = false }, now) {
+    if (!open && (!Number.isFinite(durationMs) || durationMs <= 0)) return;
     const active = this.sample(now, this.lastEnergy);
     this.previous = active ? this.bones.map(name => [...active[name]]) : null;
     this.profile = PROFILES.get(reaction) ?? PROFILES.get('neutral');
     this.strength = Number.isFinite(intensity) ? 0.5 + clamp(intensity, 1, 5) * 0.16 : 0.82;
     this.startedAt = now;
-    this.endsAt = now + durationMs;
+    this.endsAt = open ? Infinity : now + durationMs;
+  }
+
+  /** Keep the current motion going until stop(), or start an open-ended one if he has gone still. */
+  sustain(delivery, now) {
+    if (this.isActive(now) && this.endsAt - now > RELEASE_MS) this.endsAt = Infinity;
+    else this.start({ ...delivery, open: true }, now);
+  }
+
+  isActive(now) {
+    return now >= this.startedAt && now < this.endsAt;
   }
 
   stop(now) {

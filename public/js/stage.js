@@ -36,6 +36,16 @@ const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
   if (voiceSocket?.readyState === WebSocket.OPEN) voiceSocket.send(JSON.stringify(report));
 });
 runtime.readVoiceMouth = () => voice.mouthShapes();
+
+// How Steve is delivering the current reply. While his voice is audible the speaking motion follows the
+// audio; with the voice muted it falls back to the server's estimate of how long the reply takes to say.
+let delivery = null;
+voice.onSound = sounding => {
+  if (!avatarLoaded || moodDemo.active) return;
+  const now = performance.now();
+  if (sounding) runtime.speaking.sustain(delivery ?? {}, now);
+  else runtime.speaking.stop(now);
+};
 runtime.start();
 
 let hidePillTimer = null;
@@ -247,10 +257,13 @@ function connectWebSocket() {
       return;
     }
     if (msg.type === 'stage_delivery' && avatarLoaded && !moodDemo.active) {
-      runtime.speaking.start(msg, performance.now());
+      delivery = { reaction: msg.reaction, intensity: msg.intensity };
+      if (voice.sounding) runtime.speaking.sustain(delivery, performance.now());
+      else runtime.speaking.start(msg, performance.now());
       return;
     }
     if (msg.type === 'stage_delivery_stop') {
+      delivery = null;
       runtime.speaking.stop(performance.now());
       return;
     }

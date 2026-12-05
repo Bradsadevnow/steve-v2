@@ -17,6 +17,8 @@ const MOTION_OVERLAY_BONES = [
 const BONE_CUE_LANES = ['head', 'torso', 'arms'];
 
 const EXPRESSION_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', ...MOUTH_SHAPES];
+// After a reaction pose returns, its face stays on at this strength for as long as he keeps talking.
+const AFTERGLOW_STRENGTH = 0.5;
 const CONTROLLED_BONES = [
   'spine',
   'chest',
@@ -136,6 +138,8 @@ export class SteveStageRuntime {
     this.expressionWeights = Object.fromEntries(EXPRESSION_KEYS.map((k) => [k, 0]));
     this.voiceWeights = Object.fromEntries(MOUTH_SHAPES.map((key) => [key, 0]));
     this.voiceBlend = 0;
+    this.afterglow = null;
+    this.afterglowWeight = 0;
     this.morphWeights = {};
     this.morphMeshes = [];
     this.allHumanoidBones = [...CONTROLLED_BONES];
@@ -528,6 +532,13 @@ export class SteveStageRuntime {
     if (!this.poses[poseId]) return;
 
     const reqSeq = ++this.poseRequestSeq;
+    const previous = this.poses[this.activePoseId];
+    // A reaction's body move is short, but its face carries on, softened, while he finishes talking.
+    if (this.poses[poseId].lifecycle === 'impulse' || immediate) this.afterglow = null;
+    else if (previous?.lifecycle === 'impulse' && this.speaking.isActive(performance.now())) {
+      this.afterglow = previous.expressions || null;
+      this.afterglowWeight = AFTERGLOW_STRENGTH;
+    }
     this.activePoseId = poseId;
     this.poseEnteredAt = this.elapsed;
     const poseDef = this.poses[poseId];
@@ -618,11 +629,16 @@ export class SteveStageRuntime {
     const mouth = this.readVoiceMouth?.();
     const mouthAlpha = dampFactor(dt, 100);
     this.voiceBlend = THREE.MathUtils.lerp(this.voiceBlend, mouth ? 1 : 0, mouthAlpha);
+    const glowing = this.afterglow && this.speaking.isActive(performance.now());
+    this.afterglowWeight = THREE.MathUtils.lerp(this.afterglowWeight, glowing ? AFTERGLOW_STRENGTH : 0, dampFactor(dt, 700));
+    if (!glowing && this.afterglowWeight < 0.01) this.afterglow = null;
 
     for (const key of EXPRESSION_KEYS) {
       let goal = targetExp[key] ?? 0;
       const face = this.cueFrame.face;
       if (face) goal += face.weight * (face.motion.expressions?.[key] ?? 0);
+      const glow = this.afterglow?.[key];
+      if (glow && !MOUTH_SHAPES.includes(key)) goal = Math.max(goal, glow * this.afterglowWeight);
       if (key === 'happy' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.outlook) * 0.14;
 
       // Dynamic laugh mouth pulse while laughing is active

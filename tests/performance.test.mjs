@@ -192,6 +192,22 @@ test('speaking styles follow the appraisal, affect, and delivery clock', () => {
   assert.equal(speaking.sample(1940, 0), null);
 });
 
+test('speaking motion follows audible voice past the estimate and eases out when it goes quiet', () => {
+  const speaking = new SpeakingMotion();
+  speaking.start({ reaction: 'happy', intensity: 3, durationMs: 2000 }, 1000);
+  speaking.sustain({ reaction: 'happy', intensity: 3 }, 1500);
+  assert.ok(speaking.sample(40000, 0), 'audible speech keeps him moving well past the estimate');
+  assert.ok(speaking.isActive(40000));
+  speaking.stop(40000);
+  assert.ok(speaking.sample(40200, 0));
+  assert.equal(speaking.sample(40500, 0), null);
+  assert.equal(speaking.isActive(40500), false);
+
+  speaking.sustain({ reaction: 'sad' }, 50000);
+  assert.ok(speaking.sample(50300, 0), 'audio after he went still starts a fresh open-ended motion');
+  assert.equal(speaking.profile.tempo, 0.34);
+});
+
 test('speaking previews ease between styles and hold between gestures', () => {
   const speaking = new SpeakingMotion();
   speaking.start({ reaction: 'amused', intensity: 5, durationMs: 4200 }, 1000);
