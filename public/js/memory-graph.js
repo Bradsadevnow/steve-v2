@@ -6,6 +6,13 @@ export const RELATIONS = {
   context_for: { label: 'context for', color: '#c9a6ff' },
   related: { label: 'related to', color: '#8ce5b6' },
 };
+// Each star glows in the color of the reaction Steve had when the memory was made.
+export const REACTION_COLORS = {
+  happy: '#ffd86b', amused: '#ffb27a', excited: '#ff9ef0', surprised: '#ff7ccf', curious: '#7fd4ff',
+  confused: '#a3f0e0', annoyed: '#ff8a73', angry: '#ff5f6d', nervous: '#d9b3ff', sad: '#8fa0ff',
+};
+const UNTAGGED_COLOR = '#ffa5dc';
+const reactionColor = id => REACTION_COLORS[id] || UNTAGGED_COLOR;
 const REPLACED_COLOR = '#f6c780';
 const LABEL_ALL_UNDER = 24;
 const LABEL_LIMIT = 30;
@@ -35,6 +42,51 @@ export function linksOf(links, id) {
     .sort((a, b) => statusRank(a.link) - statusRank(b.link) || a.id - b.id);
 }
 
+/**
+ * Colored threads between memories that share a reaction. Each feeling is drawn as its own
+ * constellation: the shortest set of threads that joins all of its memories. A chosen star
+ * also reaches out to every memory that shares one of its feelings; those threads are lit.
+ */
+export function feelingThreads(positions, reactions, { selected = null, feeling = null } = {}) {
+  const groups = new Map();
+  for (const [id, tags] of reactions) {
+    if (!positions.has(id)) continue;
+    for (const reaction of new Set(tags)) {
+      if (feeling && reaction !== feeling) continue;
+      groups.set(reaction, [...(groups.get(reaction) || []), id]);
+    }
+  }
+  const threads = new Map();
+  const add = (a, b, reaction, lit) => {
+    const key = `${Math.min(a, b)}:${Math.max(a, b)}:${reaction}`;
+    const known = threads.get(key);
+    if (known) known.lit ||= lit;
+    else threads.set(key, { a, b, reaction, lit });
+  };
+  const gap = (a, b) => Math.hypot(positions.get(a).x - positions.get(b).x, positions.get(a).y - positions.get(b).y);
+  for (const [reaction, members] of groups) {
+    // Prim's algorithm: grow from one memory, always adding the closest one not yet joined.
+    const nearest = new Map(members.slice(1).map(id => [id, { from: members[0], d: gap(members[0], id) }]));
+    while (nearest.size) {
+      let to = null;
+      for (const [id, best] of nearest) if (to == null || best.d < nearest.get(to).d) to = id;
+      const { from } = nearest.get(to);
+      nearest.delete(to);
+      add(from, to, reaction, Boolean(feeling) || from === selected || to === selected);
+      for (const [id, best] of nearest) {
+        const d = gap(to, id);
+        if (d < best.d) nearest.set(id, { from: to, d });
+      }
+    }
+  }
+  if (selected != null && positions.has(selected)) {
+    for (const reaction of new Set(reactions.get(selected) || [])) {
+      for (const id of groups.get(reaction) || []) if (id !== selected) add(selected, id, reaction, true);
+    }
+  }
+  return [...threads.values()];
+}
+
 /** Seed a position for a new star: beside a star it links to, or on the outskirts. */
 export function seedPosition(id, positions, links, count) {
   const anchor = linksOf(links, id).map(item => positions.get(item.id)).find(Boolean);
@@ -46,10 +98,31 @@ export function seedPosition(id, positions, links, count) {
 
 /**
  * One step of the layout. Stars push each other apart, links pull like springs, and a soft
- * gravity keeps the whole sky centered. `heat` cools toward zero as the layout settles.
+ * gravity keeps the whole sky centered. Memories that share a reaction drift gently toward
+ * each other, much more weakly than links pull, so emotional neighborhoods form without
+ * overriding the shape the links give. `heat` cools toward zero as the layout settles.
  */
-export function stepLayout(nodes, links, heat) {
+export function stepLayout(nodes, links, heat, reactions = new Map()) {
   const list = [...nodes.values()];
+  const centers = new Map();
+  for (const node of list) {
+    for (const reaction of reactions.get(node.id) || []) {
+      const center = centers.get(reaction) || { x: 0, y: 0, n: 0 };
+      center.x += node.x;
+      center.y += node.y;
+      center.n++;
+      centers.set(reaction, center);
+    }
+  }
+  for (const node of list) {
+    (reactions.get(node.id) || []).slice(0, 2).forEach((reaction, rank) => {
+      const center = centers.get(reaction);
+      if (center.n < 2) return;
+      const pull = (rank ? 0.002 : 0.006) * heat;
+      node.vx += (center.x / center.n - node.x) * pull;
+      node.vy += (center.y / center.n - node.y) * pull;
+    });
+  }
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
@@ -63,7 +136,7 @@ export function stepLayout(nodes, links, heat) {
         d2 = 1;
       }
       if (d2 > 160000) continue;
-      const push = Math.min(9, 2600 / d2) * heat;
+      const push = Math.min(9, 5200 / d2) * heat;
       const d = Math.sqrt(d2);
       a.vx -= dx / d * push; a.vy -= dy / d * push;
       b.vx += dx / d * push; b.vy += dy / d * push;
@@ -77,13 +150,13 @@ export function stepLayout(nodes, links, heat) {
     const dy = b.y - a.y;
     const d = Math.max(1, Math.hypot(dx, dy));
     const approved = link.status === 'approved';
-    const pull = (d - (approved ? 95 : 125)) * (approved ? 0.05 : 0.02) * heat;
+    const pull = (d - (approved ? 80 : 115)) * (approved ? 0.07 : 0.025) * heat;
     a.vx += dx / d * pull; a.vy += dy / d * pull;
     b.vx -= dx / d * pull; b.vy -= dy / d * pull;
   }
   for (const node of list) {
-    node.vx -= node.x * 0.006 * heat;
-    node.vy -= node.y * 0.006 * heat;
+    node.vx -= node.x * 0.004 * heat;
+    node.vy -= node.y * 0.004 * heat;
     if (node.pinned) {
       node.vx = 0;
       node.vy = 0;
@@ -107,6 +180,7 @@ export class MemoryGraph {
     this.replaced = [];
     this.view = 'map';
     this.selected = null;
+    this.reactionFocus = null;
     this.hover = null;
     this.visible = false;
     this.nodes = new Map();
@@ -115,7 +189,7 @@ export class MemoryGraph {
     this.bursts = [];
     this.camera = { x: 0, y: 0, scale: 1, tx: 0, ty: 0, tscale: 1, manual: false };
     this.ui = Object.fromEntries([
-      'sky', 'sky-canvas', 'sky-hint', 'popup', 'fit', 'zoom-in', 'zoom-out', 'view-map', 'view-list', 'status',
+      'sky', 'sky-canvas', 'sky-hint', 'reaction-legend', 'popup', 'fit', 'zoom-in', 'zoom-out', 'view-map', 'view-list', 'status',
       'find-links', 'link-review', 'link-list', 'link-status',
     ].map(id => [id, document.getElementById(`memory-${id}`)]));
     this.list = document.getElementById('facts-list');
@@ -162,6 +236,8 @@ export class MemoryGraph {
     this.recallWindow = recallWindow;
     this.byId = new Map(all.map(memory => [memory.id, memory]));
     this.matching = new Set(items.map(memory => memory.id));
+    this.reactions = new Map(all.map(memory => [memory.id, memory.reactions || []]));
+    if (this.reactionFocus && !all.some(memory => this.reactions.get(memory.id).includes(this.reactionFocus))) this.reactionFocus = null;
     this.links = links.filter(link => this.byId.has(link.from) && this.byId.has(link.to));
     this.replaced = replaced;
     this.seenLinks = new Set(this.links.filter(link => link.status === 'approved').map(link => link.id));
@@ -192,7 +268,7 @@ export class MemoryGraph {
   }
 
   settle(steps) {
-    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.links, Math.max(0.05, 1 - index / steps));
+    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.links, Math.max(0.05, 1 - index / steps), this.reactions);
     this.heat = this.reduced ? 0 : 0.15;
   }
 
@@ -231,10 +307,38 @@ export class MemoryGraph {
       : filtered && !this.items.length ? 'No memories match these filters.'
         : this.links.length ? 'Click a star to see its links. Drag to move around, pinch or Ctrl+scroll to zoom.'
           : 'No links yet. Find links to let Steve suggest some.';
+    this.renderLegend();
     this.renderList();
     this.renderReview();
     this.renderPopup();
     this.dirty = true;
+  }
+
+  // Click a reaction to light up every memory Steve made while feeling it.
+  renderLegend() {
+    const legend = this.ui['reaction-legend'];
+    legend.innerHTML = '';
+    const counts = new Map();
+    for (const memory of this.all) for (const reaction of new Set(memory.reactions || [])) counts.set(reaction, (counts.get(reaction) || 0) + 1);
+    legend.hidden = !counts.size;
+    for (const [reaction, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      const item = this.element('li');
+      const button = this.button(`${memoryLabel(reaction)} ${count}`, () => this.focusReaction(reaction), 'memory-reaction-chip');
+      button.style.setProperty?.('--reaction', reactionColor(reaction));
+      button.setAttribute('aria-pressed', String(this.reactionFocus === reaction));
+      item.append(button);
+      legend.append(item);
+    }
+  }
+
+  focusReaction(reaction) {
+    this.reactionFocus = this.reactionFocus === reaction ? null : reaction;
+    this.selected = null;
+    this.popupMoved = false;
+    this.renderLegend();
+    this.renderPopup();
+    this.dirty = true;
+    this.syncLoop();
   }
 
   renderList() {
@@ -281,6 +385,11 @@ export class MemoryGraph {
   select(id, { focus = false, switchView = false } = {}) {
     if (id != null && !this.byId?.has(id)) return;
     this.selected = id;
+    if (id == null) this.popupMoved = false;
+    if (id != null && this.reactionFocus) {
+      this.reactionFocus = null;
+      this.renderLegend();
+    }
     if (switchView && this.view !== 'map') {
       this.view = 'map';
       this.draw();
@@ -308,8 +417,29 @@ export class MemoryGraph {
     title.tabIndex = -1;
     const close = this.button('×', () => this.select(null), 'memory-popup-close');
     close.setAttribute('aria-label', 'Close');
-    head.append(title, close);
-    popup.append(head, this.element('p', 'memory-popup-fact', memory.fact));
+    const grip = this.button('⠿', () => {}, 'memory-popup-grip');
+    grip.setAttribute('aria-label', 'Move card. Use the arrow keys.');
+    grip.title = 'Drag to move this card out of the way';
+    grip.addEventListener('keydown', event => {
+      const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      this.movePopup(this.popupLeft + step[0], this.popupTop + step[1]);
+    });
+    head.append(grip, title, close);
+    head.addEventListener('pointerdown', event => this.startPopupDrag(event, head));
+    popup.append(head);
+    if (memory.reactions?.length) {
+      const chips = this.element('div', 'memory-popup-reactions');
+      memory.reactions.forEach((reaction, index) => {
+        const chip = this.button(memoryLabel(reaction), () => this.focusReaction(reaction), 'memory-reaction-chip');
+        chip.style.setProperty?.('--reaction', reactionColor(reaction));
+        chip.title = `${index ? 'Also felt' : 'Steve felt'} ${reaction} when this came up. Show every ${reaction} memory.`;
+        chips.append(chip);
+      });
+      popup.append(chips);
+    }
+    popup.append(this.element('p', 'memory-popup-fact', memory.fact));
 
     const mine = linksOf(this.links, memory.id);
     const section = this.element('section', 'memory-links');
@@ -334,51 +464,41 @@ export class MemoryGraph {
     }
     popup.append(section);
 
-    const linking = this.element('details', 'memory-popup-more');
-    linking.append(this.element('summary', '', 'Link to another memory'), this.linkForm(memory));
     const details = this.element('details', 'memory-popup-more');
     details.append(this.element('summary', '', 'Details'));
     this.renderDetails(details, memory, this.recallWindow);
-    popup.append(linking, details);
+    popup.append(details);
     this.placePopup();
   }
 
-  linkForm(memory) {
-    const form = this.element('form', 'memory-link-form');
-    const relation = this.element('select');
-    relation.setAttribute('aria-label', 'How they relate');
-    for (const [id, { label }] of Object.entries(RELATIONS)) {
-      const option = this.element('option', '', `This ${label}…`);
-      option.value = id;
-      relation.append(option);
-    }
-    const target = this.element('select');
-    target.setAttribute('aria-label', 'Memory to link');
-    for (const other of this.all.filter(item => item.id !== memory.id)) {
-      const option = this.element('option', '', clip(memoryTitle(other)));
-      option.value = String(other.id);
-      target.append(option);
-    }
-    const reason = this.element('input');
-    reason.type = 'text';
-    reason.maxLength = 160;
-    reason.placeholder = 'Why they connect (optional)';
-    reason.setAttribute('aria-label', 'Why they connect');
-    const add = this.element('button', 'btn sm', 'Link');
-    add.type = 'submit';
-    const error = this.element('p', 'subtext memory-link-error');
-    form.append(relation, target, reason, add, error);
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (!target.value) {
-        error.textContent = 'Choose a memory to link.';
-        return;
-      }
-      error.textContent = '';
-      await this.request('/api/memory/links', 'POST', { from: memory.id, to: Number(target.value), relation: relation.value, reason: reason.value },
-        message => { error.textContent = message; });
-    });
-    return form;
+  // Drag the card by its top bar. Once moved, it stays where you put it until it's closed.
+  startPopupDrag(event, head) {
+    if (event.button > 0 || event.target?.closest?.('.memory-popup-close')) return;
+    event.preventDefault();
+    const start = { x: event.clientX, y: event.clientY, left: this.popupLeft || 0, top: this.popupTop || 0 };
+    head.setPointerCapture?.(event.pointerId);
+    head.classList.add('is-dragging');
+    const move = moveEvent => this.movePopup(start.left + moveEvent.clientX - start.x, start.top + moveEvent.clientY - start.y);
+    const end = () => {
+      head.classList.remove('is-dragging');
+      head.removeEventListener?.('pointermove', move);
+      head.removeEventListener?.('pointerup', end);
+      head.removeEventListener?.('pointercancel', end);
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+  }
+
+  movePopup(left, top) {
+    const popup = this.ui.popup;
+    const maxLeft = Math.max(8, (this.width || 0) - (popup.offsetWidth || 300) - 8);
+    const maxTop = Math.max(8, (this.height || 0) - 48);
+    this.popupLeft = Math.min(Math.max(8, left), maxLeft);
+    this.popupTop = Math.min(Math.max(8, top), maxTop);
+    popup.style.left = `${Math.round(this.popupLeft)}px`;
+    popup.style.top = `${Math.round(this.popupTop)}px`;
+    this.popupMoved = true;
   }
 
   // Keep the card beside its star, on whichever side has room.
@@ -386,6 +506,7 @@ export class MemoryGraph {
     const popup = this.ui.popup;
     const node = this.nodes.get(this.selected);
     if (popup.hidden || !node || !this.width) return;
+    if (this.popupMoved) return;
     const { x, y } = this.toScreen(node);
     const width = popup.offsetWidth || 300;
     const height = popup.offsetHeight || 200;
@@ -461,7 +582,7 @@ export class MemoryGraph {
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     camera.tx = (minX + maxX) / 2;
     camera.ty = (minY + maxY) / 2;
-    camera.tscale = Math.min(1.8, (this.width - 140) / Math.max(1, maxX - minX), (this.height - 110) / Math.max(1, maxY - minY));
+    camera.tscale = Math.min(1.8, (this.width - 260) / Math.max(1, maxX - minX), (this.height - 130) / Math.max(1, maxY - minY));
     if (instant || this.reduced) Object.assign(camera, { x: camera.tx, y: camera.ty, scale: camera.tscale });
     this.dirty = true;
   }
@@ -598,7 +719,7 @@ export class MemoryGraph {
     this.last = time;
     this.time = (this.time || 0) + dt;
     if (this.heat > 0.01) {
-      stepLayout(this.nodes, this.links, this.heat);
+      stepLayout(this.nodes, this.links, this.heat, this.reactions);
       this.heat *= 0.985;
       if (!this.camera.manual) this.fit();
       this.dirty = true;
@@ -659,7 +780,11 @@ export class MemoryGraph {
     camera.y += (camera.ty - camera.y) * ease;
     camera.scale += (camera.tscale - camera.scale) * ease;
 
-    const focus = this.selected != null ? new Set([this.selected, ...linksOf(this.links, this.selected).map(item => item.id)]) : null;
+    const feeling = this.reactionFocus;
+    const kindred = reactions => [...this.nodes.keys()].filter(id => (this.reactions.get(id) || []).some(reaction => reactions.includes(reaction)));
+    const focus = this.selected != null
+      ? new Set([this.selected, ...linksOf(this.links, this.selected).map(item => item.id), ...kindred(this.reactions.get(this.selected) || [])])
+      : feeling ? new Set(kindred([feeling])) : null;
     const lit = id => (!focus || focus.has(id) ? 1 : 0.16) * (this.matching.has(id) ? 1 : 0.22);
     const screen = new Map([...this.nodes].map(([id, node]) => [id, this.toScreen(node)]));
 
@@ -668,8 +793,9 @@ export class MemoryGraph {
     ctx.fillStyle = '#120d18';
     ctx.fillRect(0, 0, width, height);
     const glowAt = this.selected != null ? screen.get(this.selected) : { x: width / 2, y: height / 2 };
+    const tint = feeling ? reactionColor(feeling) : null;
     const nebula = ctx.createRadialGradient(glowAt.x, glowAt.y, 0, width / 2, height / 2, Math.max(width, height) * 0.75);
-    nebula.addColorStop(0, 'rgba(150, 60, 140, 0.38)');
+    nebula.addColorStop(0, tint ? `${tint}40` : 'rgba(150, 60, 140, 0.38)');
     nebula.addColorStop(0.45, 'rgba(70, 40, 110, 0.2)');
     nebula.addColorStop(1, 'rgba(18, 13, 24, 0)');
     ctx.fillStyle = nebula;
@@ -691,7 +817,7 @@ export class MemoryGraph {
       const a = screen.get(link.from);
       const b = screen.get(link.to);
       if (!a || !b) continue;
-      const touches = focus && (link.from === this.selected || link.to === this.selected);
+      const touches = focus && (feeling ? focus.has(link.from) && focus.has(link.to) : link.from === this.selected || link.to === this.selected);
       const alpha = (focus ? (touches ? 1 : 0.07) : 0.6) * Math.min(this.matching.has(link.from) ? 1 : 0.3, this.matching.has(link.to) ? 1 : 0.3);
       const { color } = RELATIONS[link.relation];
       const bend = this.curve(a, b);
@@ -717,6 +843,41 @@ export class MemoryGraph {
     }
     ctx.setLineDash([]);
 
+    // Feeling threads: memories Steve made while feeling the same way, joined in that color.
+    const offset = new Map();
+    for (const thread of feelingThreads(screen, this.reactions, { selected: this.selected, feeling })) {
+      const a = screen.get(thread.a);
+      const b = screen.get(thread.b);
+      const color = reactionColor(thread.reaction);
+      const filtered = this.matching.has(thread.a) && this.matching.has(thread.b) ? 1 : 0.3;
+      const shown = (focus ? (thread.lit ? 1 : 0.06) : 0.55) * filtered;
+      if (shown < 0.03) continue;
+      // Two feelings between the same pair bow apart so both colors show.
+      const pair = thread.a < thread.b ? `${thread.a}:${thread.b}` : `${thread.b}:${thread.a}`;
+      const lane = offset.get(pair) || 0;
+      offset.set(pair, lane + 1);
+      const bow = lane ? (lane % 2 ? 0.1 : -0.1) : 0;
+      const cx = (a.x + b.x) / 2 - (b.y - a.y) * bow;
+      const cy = (a.y + b.y) / 2 + (b.x - a.x) * bow;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      ctx.globalAlpha = (thread.lit ? 0.2 : 0.1) * shown;
+      ctx.lineWidth = thread.lit ? 7 : 5;
+      ctx.stroke();
+      ctx.globalAlpha = (thread.lit ? 0.75 : 0.5) * shown;
+      ctx.lineWidth = thread.lit ? 1.4 : 1;
+      ctx.stroke();
+      if (!this.reduced && shown > 0.3) {
+        const seed = thread.a * 7919 + thread.b * 104729 + thread.reaction.length;
+        const f = (t * (thread.lit ? 0.32 : 0.16) + hash(seed)) % 1;
+        const u = 1 - f;
+        this.sparkle(u * u * a.x + 2 * u * f * cx + f * f * b.x, u * u * a.y + 2 * u * f * cy + f * f * b.y,
+          thread.lit ? 3 : 2.2, color, Math.sin(f * Math.PI) * shown);
+      }
+    }
+
     const live = new Set(this.links);
     this.glitter = this.glitter.filter(spark => spark.t < 1 && live.has(spark.link));
     for (const spark of this.glitter) {
@@ -729,7 +890,7 @@ export class MemoryGraph {
       const u = 1 - spark.t;
       const x = u * u * a.x + 2 * u * spark.t * bend.cx + spark.t * spark.t * b.x;
       const y = u * u * a.y + 2 * u * spark.t * bend.cy + spark.t * spark.t * b.y;
-      const touches = focus && (spark.link.from === this.selected || spark.link.to === this.selected);
+      const touches = focus && (feeling ? focus.has(spark.link.from) && focus.has(spark.link.to) : spark.link.from === this.selected || spark.link.to === this.selected);
       this.sparkle(x + Math.sin(spark.t * 38) * 2, y, spark.size * 2, spark.color, Math.sin(spark.t * Math.PI) * (focus && !touches ? 0.1 : 1));
     }
 
@@ -762,17 +923,36 @@ export class MemoryGraph {
       const hovered = this.hover === id;
       const r = this.radius(node);
       const pulse = this.reduced ? 1 : 1 + 0.08 * Math.sin(t * 2 + hash(id) * 6);
-      const color = isSelected ? '#ff74c8' : '#ffa5dc';
+      const [primary, secondary] = this.reactions.get(id) || [];
+      const color = reactionColor(primary);
       const glow = r * (hovered || isSelected ? 4 : 3) * pulse;
       const halo = ctx.createRadialGradient(x, y, 0, x, y, glow);
       halo.addColorStop(0, color);
-      halo.addColorStop(0.35, 'rgba(255, 116, 200, 0.3)');
-      halo.addColorStop(1, 'rgba(255, 116, 200, 0)');
+      halo.addColorStop(0.35, `${color}4d`);
+      halo.addColorStop(1, `${color}00`);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(x, y, glow, 0, Math.PI * 2);
       ctx.fill();
+      if (secondary && secondary !== primary) {
+        ctx.strokeStyle = reactionColor(secondary);
+        ctx.globalAlpha = alpha * 0.75;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.6 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+      }
+      if (isSelected) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = alpha * 0.6;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+      }
       ctx.fillStyle = '#fff3ff';
       ctx.beginPath();
       ctx.arc(x, y, Math.max(1.4, r * 0.42), 0, Math.PI * 2);

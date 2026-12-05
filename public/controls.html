@@ -259,6 +259,7 @@
             <div class="memory-map-main">
               <div id="memory-sky" class="memory-sky" role="region" aria-label="Memory constellation. The List view has every memory as text.">
                 <canvas id="memory-sky-canvas" aria-hidden="true"></canvas>
+                <ul id="memory-reaction-legend" class="memory-reaction-legend" aria-label="Show memories by Steve's reaction" hidden></ul>
                 <div id="memory-popup" class="memory-popup" role="dialog" aria-label="Memory" hidden></div>
                 <div class="memory-sky-zoom" role="group" aria-label="Zoom">
                   <button id="memory-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
@@ -269,6 +270,7 @@
                   <li data-relation="explains">explains</li>
                   <li data-relation="context_for">context for</li>
                   <li data-relation="related">related</li>
+                  <li data-relation="feeling">shared feeling</li>
                   <li data-relation="suggested">suggested</li>
                   <li data-relation="replaced">replaced</li>
                 </ul>
@@ -286,14 +288,6 @@
               </section>
             </div>
           </div>
-          <details id="memory-fact-editor" class="memory-fact-editor">
-            <summary>Add or correct a fact</summary>
-            <div class="row memory-fact-row">
-              <input id="fact-key-input" type="text" maxlength="64" placeholder="Key" aria-label="Fact key" />
-              <input id="fact-val-input" type="text" maxlength="1200" placeholder="Fact to remember" aria-label="Fact to remember" />
-              <button id="add-fact-btn" class="btn sm primary" type="button">Save fact</button>
-            </div>
-          </details>
         </section>
         <section id="memory-conversations" class="card memory-card memory-conversations" aria-labelledby="memory-conversations-title">
           <div class="memory-map-heading">

@@ -73,9 +73,6 @@ const proposalCount = document.getElementById('proposal-count');
 const navProposalBadge = document.getElementById('nav-proposal-badge');
 const proposalsList = document.getElementById('proposals-list');
 const factsCount = document.getElementById('facts-count');
-const factKeyInput = document.getElementById('fact-key-input');
-const factValInput = document.getElementById('fact-val-input');
-const addFactBtn = document.getElementById('add-fact-btn');
 const identityDossier = document.getElementById('identity-dossier');
 const identityAnchors = document.getElementById('identity-anchors');
 const identityEvidence = document.getElementById('identity-evidence');
@@ -546,18 +543,6 @@ function renderMemoryDetails(inspector, memory, windowSize) {
 
   const actions = document.createElement('div');
   actions.className = 'row memory-inspector-actions';
-  if (memory.kind === 'fact') {
-    const correct = document.createElement('button');
-    correct.className = 'btn sm quiet';
-    correct.textContent = 'Correct';
-    correct.addEventListener('click', () => {
-      document.getElementById('memory-fact-editor').open = true;
-      factKeyInput.value = memory.key;
-      factValInput.value = memory.fact;
-      factValInput.focus();
-    });
-    actions.append(correct);
-  }
   const retire = document.createElement('button');
   retire.className = 'btn sm quiet';
   retire.textContent = 'Retire';
@@ -949,23 +934,6 @@ async function supersedeFact(id) {
   if (data.brain) renderBrain(data.brain);
 }
 
-async function addManualFact() {
-  const key = factKeyInput.value.trim();
-  const fact = factValInput.value.trim();
-  if (!key || !fact) return;
-  const res = await fetch('/api/facts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, fact, category: 'operator' }),
-  });
-  const data = await res.json();
-  if (data.ok) {
-    factKeyInput.value = '';
-    factValInput.value = '';
-  }
-  if (data.brain) renderBrain(data.brain);
-}
-
 async function runSleepNow() {
   sleepBtn.disabled = true;
   sleepStatus.textContent = 'Running Sleep / Dream Cycle…';
@@ -1243,7 +1211,6 @@ chatInput.addEventListener('keydown', (e) => {
   }
 });
 
-addFactBtn.addEventListener('click', addManualFact);
 sleepBtn.addEventListener('click', runSleepNow);
 saveLlmBtn.addEventListener('click', saveLlmSettings);
 testLlmBtn.addEventListener('click', testLlmConnection);
