@@ -116,12 +116,21 @@ export async function prepareMemoryQuery(queryText) {
   return embedMemoryText(queryText.slice(0, 1200));
 }
 
-// Recall runs three searches and sends up to 13 memories:
+// Recall runs three searches, then follows links, and sends up to 16 memories:
 // - topic: words, the appraisal's search phrases, or meaning, whatever the feeling (5)
 // - primary: memories made while Steve felt this turn's main reaction, no topic needed (5)
 // - secondary: memories made while he felt this turn's second reaction (3)
+// - linked: memories joined by an approved link to one already picked, topic picks first (3)
 // Recalled text goes into this one reply's prompt only. Nothing recalled is saved again.
-export const RECALL_SLOTS = { topic: 5, primary: 5, secondary: 3 };
+export const RECALL_SLOTS = { topic: 5, primary: 5, secondary: 3, linked: 3 };
+const LINK_ORDER = { explains: 0, context_for: 1, related: 2 };
+// How the linked memory relates to the one that came up, depending on which end of the link it is.
+const LINK_PHRASE = {
+  explains: ['explains', 'is explained by'],
+  context_for: ['gives context for', 'has context from'],
+  related: ['is related to', 'is related to'],
+};
+const clip = (text, length = 90) => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text);
 export const RECALL_TOKEN_BUDGET = 2500;
 const MEANING_THRESHOLD = 0.42;
 
@@ -139,8 +148,10 @@ export function searchMemories(queryText, appraisal, vector = null) {
       && item.memory.reactions.includes(appraisal.secondaryReaction),
   };
   const candidates = [];
+  const eligible = new Map();
   for (const memory of listMemoryLibrary()) {
     if (!memory.recallEligible) continue;
+    eligible.set(memory.id, memory);
     const words = [...terms(memoryText(memory))];
     const matchedWords = [...new Set(words.filter(word => query.has(word) || keywords.has(word)))];
     const matches = words.filter(word => query.has(word)).length;
@@ -185,18 +196,46 @@ export function searchMemories(queryText, appraisal, vector = null) {
     return picked;
   }
 
-  const selected = [...pick('topic'), ...pick('primary'), ...pick('secondary')];
-  const explain = ({ memory, matches, keywordMatches, similarity, matchedWords, score }) => ({
+  /** Memories one approved link away from those already picked, best-picked anchors first. */
+  function pickLinked(anchors) {
+    const links = getDb().prepare("SELECT from_id, to_id, relation FROM memory_links WHERE status = 'approved'").all();
+    const picked = [];
+    for (const anchor of anchors) {
+      const touching = links.filter(link => link.from_id === anchor.memory.id || link.to_id === anchor.memory.id)
+        .sort((a, b) => LINK_ORDER[a.relation] - LINK_ORDER[b.relation]);
+      for (const link of touching) {
+        if (picked.length >= RECALL_SLOTS.linked) return picked;
+        const outward = link.from_id !== anchor.memory.id;
+        const memory = eligible.get(outward ? link.from_id : link.to_id);
+        if (!memory || included.has(memory.id)) continue;
+        const text = normalizedMemory(memory.fact);
+        const tokens = estimateTokens(memory.fact) + 40;
+        if (texts.has(text)) { blocked.set(memory.id, 'duplicate'); continue; }
+        if (tokens > remainingTokens) { blocked.set(memory.id, 'budget'); continue; }
+        const linkNote = `${LINK_PHRASE[link.relation][outward ? 0 : 1]} “${clip(anchor.memory.fact.replace(/[.!?]+$/u, ''))}”`;
+        picked.push({ memory, matches: 0, keywordMatches: 0, similarity: null, matchedWords: [], score: 0,
+          bucket: 'linked', via: { id: anchor.memory.id, relation: link.relation }, linkNote });
+        remainingTokens -= tokens;
+        included.add(memory.id);
+        texts.add(text);
+      }
+    }
+    return picked;
+  }
+
+  const found = [...pick('topic'), ...pick('primary'), ...pick('secondary')];
+  const selected = [...found, ...pickLinked(found)];
+  const explain = ({ memory, matches, keywordMatches, similarity, matchedWords, score, via, linkNote }) => ({
     id: memory.id, kind: memory.kind, matches, keywordMatches, matchedWords: matchedWords.slice(0, 8),
     similarity: similarity === null ? null : Number(similarity.toFixed(3)), score: Number(score.toFixed(2)),
-    reactions: memory.reactions, recentlyUsed: memory.recentlyUsed > 0,
+    reactions: memory.reactions, recentlyUsed: memory.recentlyUsed > 0, ...(via ? { via, linkNote } : {}),
   });
   const skipped = candidates.filter(item => !included.has(item.memory.id)).slice(0, 6).map(item => ({
     ...explain(item), injected: false, reason: blocked.get(item.memory.id) || 'slots',
   }));
   return {
     candidates: candidates.length,
-    memories: selected.map(item => ({ ...item.memory, recallBucket: item.bucket })),
+    memories: selected.map(item => ({ ...item.memory, recallBucket: item.bucket, ...(item.linkNote ? { linkNote: item.linkNote } : {}) })),
     strategy: distances.size ? 'hybrid' : 'keywords',
     details: selected.map(item => ({ ...explain(item), bucket: item.bucket, injected: true })),
     skipped,

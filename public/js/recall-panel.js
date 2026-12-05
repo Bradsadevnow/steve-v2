@@ -113,6 +113,7 @@ export class RecallPanel {
       ['topic', 'On topic · words and meaning'],
       ['primary', `Main feeling · ${title(recall.primaryReaction) || '—'}`],
       ['secondary', `Second feeling · ${title(recall.secondaryReaction) || '—'}`],
+      ['linked', 'Connected · approved links'],
       // Older turns, recalled before the topic pass existed.
       ['cross', 'Cross-emotion · strong match'],
       ['context', 'Context · untagged'],
@@ -162,7 +163,8 @@ export class RecallPanel {
       item.reactions?.length ? `tagged ${item.reactions.map(title).join(', ')}` : 'untagged',
       Number.isFinite(item.score) ? `score ${item.score}` : null,
     ].filter(Boolean).join(' · ');
-    card.append(this.el('p', why, 'subtext'));
+    if (item.linkNote) card.append(this.el('p', `This ${item.linkNote}`, 'recall-link-note'));
+    else card.append(this.el('p', why, 'subtext'));
     if (reason) card.append(this.el('p', reason, 'recall-reason'));
     return card;
   }

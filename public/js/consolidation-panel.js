@@ -92,11 +92,13 @@ export class ConsolidationPanel {
   }
 
   setState(state) {
-    const wasRunning = this.state?.running;
+    const previous = this.state;
     this.state = state;
     this.render();
     if (state.running && this.visible) this.pollTimer = setTimeout(() => this.load(), 1500);
-    if (wasRunning && !state.running) this.onFinished(state);
+    // Also catches a run that finished while the tab was elsewhere.
+    const newRun = previous && state.lastRun?.id && state.lastRun.id !== previous.lastRun?.id;
+    if (!state.running && (previous?.running || newRun)) this.onFinished(state);
   }
 
   render() {

@@ -225,6 +225,8 @@ memoryFilters.addEventListener('input', () => renderMemoryLibrary());
 memoryFilters.addEventListener('submit', event => event.preventDefault());
 proposalCount.addEventListener('click', event => {
   event.preventDefault();
+  // Suggestions from conversations are reviewed in that conversation; anything else waits in the box below.
+  if (currentBrain?.proposals?.some(p => p.extraction_id)) return memoryConversations.openNextReview();
   const review = document.getElementById('memory-proposals');
   review.open = true;
   review.querySelector('summary').focus();

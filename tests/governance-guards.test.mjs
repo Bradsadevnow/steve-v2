@@ -409,6 +409,23 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
   assert.deepEqual([count(sparse, 'topic'), count(sparse, 'primary'), count(sparse, 'secondary')], [5, 5, 0]);
 
+  // An approved link brings back a memory nothing else would have found, and says how it connects.
+  const anchor = full.details.find(entry => entry.bucket === 'topic');
+  const addLink = (from, to, relation, status) => memory.getDb().prepare(`INSERT INTO memory_links
+    (from_id, to_id, relation, reason, status, source, created_at) VALUES (?, ?, ?, 'test', ?, 'operator', ?)`)
+    .run(from, to, relation, status, new Date().toISOString());
+  addLink(excluded.id, anchor.id, 'explains', 'approved');
+  const pendingOnly = memory.admitFact({ key: 'kayak', fact: 'Kayak paddles hang in the garage.', sourceScope: 'operator' });
+  addLink(anchor.id, pendingOnly.id, 'related', 'pending');
+  const linked = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'curious' });
+  const viaLink = linked.details.filter(entry => entry.bucket === 'linked');
+  assert.deepEqual(viaLink.map(entry => entry.id), [excluded.id], 'only approved links count');
+  assert.deepEqual(viaLink[0].via, { id: anchor.id, relation: 'explains' });
+  assert.match(viaLink[0].linkNote, /^explains “/u);
+  assert.match(linked.memories.find(entry => entry.id === excluded.id).linkNote, /^explains “/u);
+  assert.equal(linked.details.length, 14);
+  memory.getDb().exec('DELETE FROM memory_links');
+
   sleepReply = 'down';
   const turnsBefore = memory.getActiveStmTurns().map(item => item.id);
   const moodBefore = memory.getLatestAffectState();

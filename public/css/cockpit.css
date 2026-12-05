@@ -1122,3 +1122,5 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 #snapshot-status:empty { display: none; }
 @media (max-width: 620px) { .snapshot-row { flex-direction: column; align-items: stretch; } .snapshot-actions { justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .snapshot-row[data-newest="true"]::after { animation: none; } }
+.recall-link-note { margin: 2px 0 0; font-size: .78rem; color: #d8c4ff; }
+.recall-link-note::before { content: "✦ "; color: #c9a6ff; }

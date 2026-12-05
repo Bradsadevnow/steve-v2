@@ -119,6 +119,14 @@ export class MemoryConversations {
     }
   }
 
+  /** Opens the newest conversation with suggestions waiting, if any. Returns whether there was one. */
+  openNextReview() {
+    const next = this.exchanges.find(exchange => exchange.status === 'pending');
+    this.panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (next && !this.busy) this.load(next.id);
+    return Boolean(next);
+  }
+
   open(id) {
     this.panel.scrollIntoView({ block: 'nearest' });
     if (!this.busy) this.load(id);
@@ -135,9 +143,12 @@ export class MemoryConversations {
   renderList() {
     const todo = this.exchanges.filter(exchange => !isDone(exchange));
     const done = this.exchanges.filter(isDone);
-    this.count.textContent = todo.length ? `${todo.length} to extract` : `${this.exchanges.length} saved`;
+    const toReview = todo.reduce((sum, exchange) => sum + (exchange.status === 'pending' ? exchange.pendingCount : 0), 0);
+    const toExtract = todo.filter(exchange => exchange.status !== 'pending').length;
+    this.count.textContent = toReview ? `${toReview} to review` : toExtract ? `${toExtract} to extract` : `${this.exchanges.length} saved`;
     this.count.hidden = !this.exchanges.length;
-    this.todoLabel.textContent = todo.length ? `To extract · ${todo.length}` : 'All caught up';
+    this.todoLabel.textContent = !todo.length ? 'All caught up'
+      : toExtract && toReview ? `To do · ${todo.length}` : toReview ? `To review · ${todo.length}` : `To extract · ${todo.length}`;
     this.todoLabel.hidden = !this.exchanges.length;
     this.doneLabel.textContent = `Done · ${done.length}`;
     this.doneGroup.hidden = !done.length;

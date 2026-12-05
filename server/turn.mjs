@@ -27,7 +27,7 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 15; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 16; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
@@ -94,12 +94,13 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
   const memoryLine = memory =>
-    `- [${memory.kind === 'episode' ? 'past episode' : 'confirmed fact'}; sources: ${activitySources(memory)}] ${memory.fact}`;
+    `- [${memory.kind === 'episode' ? 'past episode' : 'confirmed fact'}; sources: ${activitySources(memory)}] ${memory.fact}${memory.linkNote ? ` (This ${memory.linkNote}.)` : ''}`;
   // Group memories by why they came up: the topic, or a feeling Steve has had before.
   const memoryGroups = [
     ['topic', 'On topic'],
     ['primary', `Felt like this before (${appraisal?.reaction || 'this reaction'})`],
     ['secondary', `Also felt (${appraisal?.secondaryReaction || 'the second reaction'})`],
+    ['linked', 'Connected to what came up'],
   ].map(([bucket, heading]) => [heading, recalled.memories.filter(memory => memory.recallBucket === bucket)])
     .filter(([, memories]) => memories.length);
   const memoryLines = memoryGroups.length
