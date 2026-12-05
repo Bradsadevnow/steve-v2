@@ -127,6 +127,10 @@ async function step(steps, name, work) {
 
 const RUN_STEPS = ['self', 'links', 'dream', 'identity'];
 
+let dreamListener = null;
+/** Called with each dream a run records, e.g. to make its show. A failing listener never fails the run. */
+export function onRunDream(listener) { dreamListener = listener; }
+
 async function execute(runId, config, snapshot, trigger) {
   const d = getDb();
   const steps = { snapshot, trigger };
@@ -152,6 +156,7 @@ async function execute(runId, config, snapshot, trigger) {
     await step(steps, 'dream', async () => {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };
       const dream = await writeRunDream(runId, scope.exchanges, config);
+      try { dreamListener?.(dream.id); } catch { /* the show is extra; the dream is saved */ }
       return { id: dream.id, title: dream.title };
     });
     await step(steps, 'identity', () => proposeIdentity(runId, config));

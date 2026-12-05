@@ -71,7 +71,7 @@ function activitySources(memory) {
   return [...new Set(memory.activity_refs.map(ref => ref.activity_id))].join(', ') || memory.source_scope;
 }
 
-function gestureMenu({ cues, bodyParts, authored }) {
+export function gestureMenu({ cues, bodyParts, authored }) {
   const groups = bodyParts.flatMap(part => {
     const name = part.id === 'gaze' ? 'eyes' : part.id;
     const ids = cues.filter(cue => cue.lane === part.id).map(cue => cue.id);

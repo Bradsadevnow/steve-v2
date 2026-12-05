@@ -228,6 +228,20 @@ export function initMemoryStore() {
     if (!dreamColumns.some(column => column.name === name)) db.exec(`ALTER TABLE dreams ADD COLUMN ${name} ${type}`);
   }
   db.exec(`
+    -- A dream performed as a four-scene show. Not a memory: deleting one never touches its dream.
+    CREATE TABLE IF NOT EXISTS dream_shows (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dream_id INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      trigger TEXT NOT NULL DEFAULT 'manual',
+      script_json TEXT,
+      chat_model TEXT,
+      image_model TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+  db.exec(`
     -- One consolidation run: links for new memories, a dream, and an identity proposal.
     CREATE TABLE IF NOT EXISTS consolidation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

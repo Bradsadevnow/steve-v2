@@ -31,7 +31,8 @@ import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from 
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
-import { getConsolidation, maybeAutoConsolidate, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { getConversationPrompt, getLastPrompt, runGovernedTurn } from './turn.mjs';
@@ -188,9 +189,24 @@ const stagePerformance = createStagePerformance({
     for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(message);
   },
   onPlayback(trace, outcome) {
+    if (showPlayer.isShowTurn(trace.id)) return;   // dream shows aren't chat turns
     const eventId = recordBehaviorEvent(trace, 'performance', outcome);
     broadcastBehavior(trace.id, null, { ...outcome, eventId });
   },
+});
+// Dream Theater: every consolidation dream gets a show; Brad starts each one himself.
+setShowVoiceEngine(voiceEngine);
+onRunDream(dreamId => queueShowForDream(dreamId));
+const showPlayer = createShowPlayer({
+  send(message) {
+    if (!streamingStageLive()) return false;
+    stageSpeech.getOwner().send(JSON.stringify(message));
+    return true;
+  },
+  isLive: streamingStageLive,
+  perform: (cues, trace, options) => stagePerformance.play(cues, trace, options),
+  stopPerformance: reason => stagePerformance.stop(reason),
+  broadcast: payload => broadcast(payload),
 });
 let chatsInProgress = 0;
 let manualStageRevision = 0;
@@ -755,7 +771,53 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       if (req.method === 'GET' && pathname === '/api/dreams') {
-        return sendJson(res, 200, { ok: true, ...getDreamConsole() });
+        return sendJson(res, 200, { ok: true, ...getDreamConsole(), ...getShowConsole(), playing: showPlayer.status() });
+      }
+      const makeShow = /^\/api\/dreams\/(\d+)\/show$/.exec(pathname);
+      if (req.method === 'POST' && makeShow) {
+        const { showId } = startShow(Number(makeShow[1]));
+        return sendJson(res, 202, { ok: true, showId });
+      }
+      const media = /^\/api\/dreams\/shows\/(\d+)\/scene-([1-4])\.(wav|png)$/.exec(pathname);
+      if (req.method === 'GET' && media) {
+        const [id, n, kind] = [Number(media[1]), Number(media[2]), media[3]];
+        const file = kind === 'wav' ? sceneAudioPath(id, n) : scenePicturePath(id, n);
+        if (!fsSync.existsSync(file)) return sendJson(res, 404, { ok: false, error: 'Nothing saved for that scene yet.' });
+        const bytes = fsSync.readFileSync(file);
+        res.writeHead(200, { 'Content-Type': kind === 'wav' ? 'audio/wav' : 'image/png', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+        return res.end(bytes);
+      }
+      if (req.method === 'POST' && pathname === '/api/dreams/shows/stop') {
+        return sendJson(res, 200, { ok: true, stopped: showPlayer.stop('Stopped from the cockpit.') });
+      }
+      const show = /^\/api\/dreams\/shows\/(\d+)(?:\/(voice|play|pictures|scenes\/([1-4])\/(actions|image)))?$/.exec(pathname);
+      if (show) {
+        const id = Number(show[1]);
+        if (req.method === 'DELETE' && !show[2]) {
+          if (showPlayer.status()?.showId === id) showPlayer.stop('The show was deleted.');
+          deleteShow(id);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (req.method === 'POST' && show[2] === 'voice') {
+          startVoice(id);
+          return sendJson(res, 202, { ok: true });
+        }
+        if (req.method === 'POST' && show[2] === 'play') {
+          if (chatsInProgress) return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish his reply.' });
+          showPlayer.play(id);
+          return sendJson(res, 200, { ok: true, playing: showPlayer.status() });
+        }
+        if (req.method === 'POST' && show[2] === 'pictures') {
+          startPainting(id);
+          return sendJson(res, 202, { ok: true });
+        }
+        if (req.method === 'POST' && show[4] === 'image') {
+          startPainting(id, Number(show[3]));
+          return sendJson(res, 202, { ok: true });
+        }
+        if (req.method === 'POST' && show[4] === 'actions') {
+          return sendJson(res, 200, { ok: true, show: await redoActions(id, Number(show[3])) });
+        }
       }
       return sendJson(res, 404, { ok: false, error: 'Dream route not found.' });
     } catch (error) {
@@ -804,6 +866,7 @@ const server = http.createServer(async (req, res) => {
         res.flushHeaders();
       }
       chatsInProgress++;
+      showPlayer.stop('Brad started a chat turn.');
       turnStarted = true;
       const stageRevision = manualStageRevision;
       // Steve's voice follows the reply as GPT writes it, tagged with this turn's ID.
@@ -1068,6 +1131,10 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'voice_played' && ws.role === 'stage' && ws === stageSpeech.getOwner() && showPlayer.isShowTurn(msg.turnId)) {
+      showPlayer.played({ turnId: msg.turnId, seq: Number(msg.seq), complete: msg.complete === true });
+      return;
+    }
     if (msg.type === 'voice_played' && ws.role === 'stage' && ws === stageSpeech.getOwner()) {
       voiceStream.played({ turnId: String(msg.turnId), seq: Number(msg.seq), complete: msg.complete === true });
       return;

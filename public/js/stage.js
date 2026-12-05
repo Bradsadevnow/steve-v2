@@ -2,6 +2,7 @@ import { SteveStageRuntime } from '/js/vrm-runtime.js';
 import { StageVoice } from '/js/stage-voice.js';
 import { StageMoodDemo } from '/js/stage-mood-demo.js';
 import { sparkleLevel } from '/js/sparkle.js';
+import { DreamFrame } from '/js/dream-frame.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -66,6 +67,8 @@ voice.onSentence = (turnId, sentence) => {
   runtime.timeline.hear(turnId, sentence, now);
 };
 let lastSwirlAt = -Infinity;
+// Dream shows play their pictures in the bottom third while Steve tells the dream.
+const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
 voice.onSound = sounding => {
   // A swirl of glitter as he starts talking, not again after every pause between phrases.
   if (sounding && avatarLoaded && performance.now() - lastSwirlAt > 8000) {
@@ -276,6 +279,24 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'dream_show_start') {
+      dreamFrame.start(msg);
+      return;
+    }
+    if (msg.type === 'dream_scene') {
+      dreamFrame.scene(msg);
+      if (avatarLoaded) {
+        // Every new picture arrives with a swirl of glitter and twinkles where he moves.
+        lastSwirlAt = performance.now();
+        runtime.vfx.speechSwirl();
+        runtime.vfx.cueTwinkle(['head', 'arms', 'torso']);
+      }
+      return;
+    }
+    if (msg.type === 'dream_show_end') {
+      dreamFrame.end();
+      return;
+    }
     if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);

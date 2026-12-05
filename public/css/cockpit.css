@@ -477,6 +477,46 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .dream-story { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; margin: 12px 0; }
 .dream-record { padding: 8px 0; border-top: 1px solid var(--border); }
 .dream-record summary { cursor: pointer; }
+/* Dream Theater: a show's four scenes, with his feeling and actions. */
+.dream-show-bar { margin: 6px 0 10px; }
+.dream-show { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid #6d3f74; border-radius: 14px;
+  background: linear-gradient(150deg, #2a1834ee, #1d1630ee); box-shadow: 0 0 22px #b45bb522; }
+.dream-show.status-scripting, .dream-show.status-voicing { animation: dream-show-breathe 2.4s ease-in-out infinite; }
+@keyframes dream-show-breathe { 50% { box-shadow: 0 0 30px #e58fd955; border-color: #b46aa8; } }
+.dream-show.status-failed { border-color: #8d4256; }
+.dream-show-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dream-show-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.dream-show-error { color: #fda4af; }
+.dream-scenes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.dream-scene { padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: #17121fcc; display: grid; gap: 6px; align-content: start;
+  transition: border-color .3s, box-shadow .3s; }
+.dream-scene.playing { border-color: #f0a6dc; box-shadow: 0 0 18px #f0a6dc66; }
+.dream-scene-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dream-scene-number { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: linear-gradient(135deg, #ff9bd8, #a78bfa); color: #1b1024; font-weight: 700; font-size: .75rem; }
+.dream-redo { margin-left: auto; }
+.dream-scene-lines { margin: 0; line-height: 1.55; }
+.dream-scene-image { margin: 0; font-size: .78rem; }
+.dream-actions { display: grid; gap: 4px; }
+.dream-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dream-action-sentence { font-size: .7rem; color: var(--muted); min-width: 1.2em; }
+.dream-action { font-size: .72rem; }
+.dream-action.rejected { text-decoration: line-through; opacity: .6; }
+.dream-scene-audio { width: 100%; height: 30px; }
+.dream-picture { position: relative; aspect-ratio: 3 / 2; border-radius: 10px; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--feeling) 38%, transparent), transparent 60%),
+    linear-gradient(140deg, color-mix(in srgb, var(--feeling) 22%, #241830), #1a1426); border: 1px solid #ffffff14; }
+.dream-picture img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; animation: dream-picture-in .6s ease-out; }
+@keyframes dream-picture-in { from { opacity: 0; transform: scale(1.04); filter: blur(6px); } }
+.dream-picture-note { padding: 0 12px; text-align: center; font-size: .78rem; color: var(--muted); }
+.dream-picture.is-painting::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(110deg, transparent 30%, #ffffff22 50%, transparent 70%); background-size: 220% 100%;
+  animation: dream-picture-shimmer 1.6s linear infinite; }
+@keyframes dream-picture-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.dream-picture.is-failed .dream-picture-note { color: #fda4af; }
+.dream-picture-redo { position: absolute; right: 6px; bottom: 6px; opacity: 0; transition: opacity .2s; background: #1b1424dd; }
+.dream-picture:hover .dream-picture-redo, .dream-picture-redo:focus-visible, .dream-picture:not(.is-ready) .dream-picture-redo { opacity: 1; }
 .memory-hero {
   display: flex;
   flex-wrap: wrap;
