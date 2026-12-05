@@ -4,6 +4,7 @@ import { CueTimeline } from '../public/js/cue-timeline.js';
 import { SpeakingMotion } from '../public/js/speaking-motion.js';
 import { AmbientMotion, AMBIENT_CYCLES, sampleCycle } from '../public/js/ambient-motion.js';
 import { AffectPosture } from '../public/js/affect-posture.js';
+import { createStagePerformance } from '../server/stage-performance.mjs';
 import { cuesForReaction, governedCues, reactionCatalog, rehearsalGestureCatalog, scheduleCues } from '../server/reactions.mjs';
 import { resolveModelPose } from '../server/poses.mjs';
 import { gestureComparison, scoreGestureComparison } from '../scripts/gesture-comparison.mjs';
@@ -403,4 +404,31 @@ test('reaction words the model uses as poses map to the nearest authored pose', 
   assert.equal(resolveModelPose('sad'), null, 'Steve has no sad pose yet, so the gate still falls back to neutral');
   assert.equal(resolveModelPose('speaking'), null, 'speaking stays automatic');
   assert.equal(resolveModelPose(42), null);
+});
+
+test('each move records what Steve asked for, what the stage did, and when it started', () => {
+  const { cues, rejected } = governedCues([
+    { id: 'head_turn_left', holdMs: 400 }, { id: 'brow_raise', timing: 'together' }, { id: 'head_shake', timing: 'together' },
+  ]);
+  assert.deepEqual(rejected, []);
+  const sent = [];
+  const recorded = [];
+  const stage = { readyState: 1, send: message => sent.push(JSON.parse(message)) };
+  const performance = createStagePerformance({ getStages: () => [stage], publish() {}, onPlayback: (trace, outcome) => recorded.push(outcome) });
+  const id = performance.play(cues, { id: 'turn-1', committedAt: globalThis.performance.now() });
+  const receipt = recorded.at(-1).cues;
+  const turn = receipt.find(cue => cue.id === 'head_turn_left');
+  const brows = receipt.find(cue => cue.id === 'brow_raise');
+  const shake = receipt.find(cue => cue.id === 'head_shake');
+  assert.equal(turn.holdMs, 400);
+  assert.equal(turn.enterMs, Math.round(850 * 0.23));
+  assert.equal(turn.independent, true);
+  assert.deepEqual([brows.timing, brows.requestedStartMs, brows.startMs, brows.waitedFor], ['together', 0, 0, []],
+    'brows run alongside the head turn');
+  assert.deepEqual([shake.requestedStartMs, shake.waitedFor], [0, ['head']], 'the shake waits for the head to be free');
+  assert.equal(shake.startMs, turn.durationMs);
+  assert.equal(sent[0].type, 'performance_play');
+  performance.report(stage, { id, index: brows.index, status: 'playing' });
+  assert.ok(Number.isInteger(recorded.at(-1).cues.find(cue => cue.id === 'brow_raise').playedAtMs));
+  performance.stop('test over');
 });

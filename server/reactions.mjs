@@ -176,7 +176,8 @@ export function scheduleCues(requested) {
       || !Number.isInteger(startMs) || startMs < 0 || startMs > 5000) {
       throw new Error('Choose a known cue with a valid intensity and start time.');
     }
-    const cue = { ...entry, index, startMs, intensity };
+    const cue = { ...entry, index, startMs, intensity, requestedStartMs: startMs,
+      ...(['then', 'together'].includes(request.timing) && { timing: request.timing }) };
     if (request.holdMs === undefined) return cue;
     const { holdMs } = request;
     if (!entry.holdTiming || !Number.isInteger(holdMs) || holdMs < 0 || holdMs > MAX_HOLD_MS) {
@@ -193,6 +194,9 @@ export function scheduleCues(requested) {
   for (const entry of sequence) {
     const regions = entry.regions.includes('face') ? [...entry.regions, 'brows'] : entry.regions;
     entry.startMs = Math.max(entry.startMs, ...regions.map(region => laneEnds.get(region) || 0));
+    // Record which busy body parts pushed this move later than Steve asked for.
+    entry.waitedFor = entry.startMs > entry.requestedStartMs
+      ? regions.filter(region => (laneEnds.get(region) || 0) > entry.requestedStartMs) : [];
     if (entry.startMs > 5000) throw new Error('Keep the start of each cue within five seconds.');
     for (const region of regions) laneEnds.set(region, entry.startMs + entry.durationMs);
   }
@@ -223,7 +227,8 @@ export function governedCues(requested, rehearsalIds) {
       const startMs = item.timing
         ? (previous ? previous.startMs + (item.timing === 'then' ? previous.durationMs : 0) : 0)
         : item.startMs;
-      const cue = { id, intensity: item.intensity, startMs, ...(item.holdMs !== undefined && { holdMs: item.holdMs }) };
+      const cue = { id, intensity: item.intensity, startMs, ...(item.holdMs !== undefined && { holdMs: item.holdMs }),
+        ...(item.timing && { timing: item.timing }) };
       scheduled = scheduleCues([...cues, cue]);
       cues.push(cue);
     } catch {

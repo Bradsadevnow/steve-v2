@@ -9,6 +9,52 @@ const title = value => String(value || '—').replaceAll('_', ' ').replace(/^./,
 const count = (value, suffix = '') => value == null ? '—' : value.toLocaleString() + suffix;
 const turnLabel = number => `Turn #${number}`;
 const localDate = time => new Date(time).toLocaleString();
+const seconds = ms => `${Math.round(ms / 100) / 10} s`;
+
+// Body parts in the order the timeline stacks them, top to bottom.
+export const BODY_PARTS = [['gaze', 'Eyes'], ['brows', 'Brows'], ['face', 'Face'], ['head', 'Head'], ['torso', 'Body'], ['arms', 'Arms']];
+const partName = new Map(BODY_PARTS);
+const partList = regions => (regions || []).map(region => partName.get(region) || title(region)).join(', ');
+const ran = cue => ['played', 'interrupted', 'playing'].includes(cue.status);
+// How late the stage started a move compared with its scheduled start. Only newer turns record this.
+const lateness = cue => Number.isFinite(cue.playedAtMs) && Number.isFinite(cue.startMs) ? Math.max(0, cue.playedAtMs - cue.startMs) : null;
+export const ON_TIME_MS = 250;
+
+/** The most moves running at the same moment in one turn. */
+export function peakOverlap(cues) {
+  const edges = cues.filter(ran).filter(cue => Number.isFinite(cue.startMs) && Number.isFinite(cue.durationMs))
+    .flatMap(cue => [[cue.startMs, 1], [cue.startMs + cue.durationMs, -1]])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let now = 0;
+  let peak = 0;
+  for (const [, step] of edges) peak = Math.max(peak, now += step);
+  return peak;
+}
+
+/** Stats for the new move system across a set of turns. */
+export function movementStats(turns) {
+  const cueSets = turns.map(turn => (turn.playback?.cues || []));
+  const peaks = cueSets.map(peakOverlap).filter(peak => peak > 0);
+  const moves = cueSets.flat().filter(ran);
+  const timed = moves.filter(cue => lateness(cue) !== null);
+  const held = moves.filter(cue => cue.holdMs > 0);
+  return {
+    turnsWithMoves: peaks.length,
+    averagePeak: peaks.length ? Math.round(10 * peaks.reduce((sum, peak) => sum + peak, 0) / peaks.length) / 10 : null,
+    peak: peaks.length ? Math.max(...peaks) : 0,
+    stacked: peaks.filter(peak => peak > 1).length,
+    timed: timed.length,
+    onTime: timed.filter(cue => lateness(cue) <= ON_TIME_MS).length,
+    waited: moves.filter(cue => cue.waitedFor?.length).length,
+    held: held.length,
+    averageHoldMs: held.length ? Math.round(held.reduce((sum, cue) => sum + cue.holdMs, 0) / held.length) : null,
+    simple: moves.filter(cue => cue.independent === true).length,
+    acted: moves.filter(cue => cue.independent === false).length,
+  };
+}
+
+/** The set of moves a turn ran, ignoring order: two turns with the same pattern did the same thing. */
+export const movePattern = turn => (turn.playback?.cues || []).filter(ran).map(cue => cue.id).sort().join('+');
 
 function average(values) {
   const numbers = values.filter(Number.isFinite);
@@ -44,6 +90,7 @@ export class BehaviorControls {
     this.turns = [];
     this.families = [];
     this.cueBands = new Map();
+    this.cueRegions = new Map();
     this.stage = { stageReady: false, activeId: null, receipts: [] };
     this.replayButtons = [];
     this.limit = 30;
@@ -114,6 +161,7 @@ export class BehaviorControls {
 
   setCatalog({ cues = [] } = {}) {
     this.cueBands = new Map(cues.map(cue => [cue.id, cue.band]));
+    this.cueRegions = new Map(cues.filter(cue => cue.regions).map(cue => [cue.id, cue.regions]));
     if (this.visible) {
       this.renderPlaybackSummary();
       this.renderTurnPlayback(this.selectedTurn);
@@ -224,12 +272,14 @@ export class BehaviorControls {
     const repetitions = committed.reduce((result, turn, index) => {
       const earlier = committed[index + 1];
       if (!earlier || earlier.number + 1 !== turn.number) return result;
-      const played = item => (item.playback?.cues || []).filter(cue => ['played', 'interrupted'].includes(cue.status));
-      if (played(turn).some(cue => played(earlier).some(prior => cue.id === prior.id))) result.cues++;
+      // Repeating one simple move is normal now; the same whole pattern twice in a row is the repeat worth catching.
+      const pattern = movePattern(turn);
+      if (pattern && pattern === movePattern(earlier)) result.cues++;
       if (turn.recallRefs?.some(ref => earlier.recallRefs?.some(prior => ref.id === prior.id && ref.kind === prior.kind))) result.memories++;
       return result;
     }, { cues: 0, memories: 0 });
     this.byId('status').textContent = this.clipped ? 'Showing the 500 most recent turns.' : '';
+    const moves = movementStats(committed);
     const stats = [
       ['Reaction fit', scored ? `${fit}/${scored} · ${Math.round(100 * fit / scored)}%` : 'Unrated', `${committed.length} committed turns`],
       ['Memory helped', recallScored ? `${recallWorked}/${recallScored}` : 'Unrated', `${committed.filter(turn => turn.recallCount > 0).length} turns recalled memory`],
@@ -237,7 +287,11 @@ export class BehaviorControls {
       ['Avg. first text / commit', `${count(average(committed.map(turn => turn.firstTextMs)), ' ms')} / ${count(average(committed.map(turn => turn.commitMs)), ' ms')}`, `${committed.filter(turn => Number.isFinite(turn.firstTextMs)).length} first-text samples`],
       ['Avg. stage start', count(average(committed.map(turn => turn.playback?.firstPlayedMs)), ' ms'), 'From commit to stage confirmation'],
       ['Avg. tokens per call', `${count(average(committed.map(turn => turn.appraisalUsage?.total_tokens)))} / ${count(average(committed.map(turn => turn.usage?.total_tokens)))}`, 'Appraisal / composition'],
-      ['Back-to-back reuse', `${repetitions.cues} cue · ${repetitions.memories} memory`, 'Consecutive turns sharing a played cue or recalled item'],
+      ['Moves at once', moves.averagePeak === null ? '—' : `${moves.averagePeak} avg · ${moves.peak} peak`,
+        `${moves.stacked} of ${moves.turnsWithMoves} turns stacked moves`],
+      ['Stage timing', moves.timed ? `${moves.onTime}/${moves.timed} on time` : 'Not recorded yet',
+        `${moves.waited} waited for a busy body part · ${moves.held} held${moves.averageHoldMs === null ? '' : `, avg ${seconds(moves.averageHoldMs)}`}`],
+      ['Back-to-back reuse', `${repetitions.cues} pattern · ${repetitions.memories} memory`, 'Consecutive turns with the same set of moves or a shared recalled item'],
     ];
     const metrics = this.byId('metrics');
     metrics.innerHTML = '';
@@ -262,6 +316,8 @@ export class BehaviorControls {
   }
 
   cueBand(cue) {
+    const regions = cue.regions || this.cueRegions.get(cue.id);
+    if (regions?.length) return partList(regions);
     const band = cue.band || this.cueBands.get(cue.id);
     return band ? title(band) : '';
   }
@@ -285,7 +341,9 @@ export class BehaviorControls {
       }
       mood.append(this.element('p', expanded ? 'Recent mood · oldest to newest' : 'Recent mood', 'subtext'), points);
     } else mood.append(this.element('p', expanded ? 'No mood history in this selection.' : 'No mood history yet.', 'subtext'));
-    this.byId('playback').textContent = playbackCounts(turns) || (expanded ? 'No stage cues in this selection.' : 'No stage cues yet.');
+    const kinds = movementStats(turns);
+    const kindLine = kinds.simple || kinds.acted ? ` · ${kinds.simple} simple · ${kinds.acted} acted` : '';
+    this.byId('playback').textContent = playbackCounts(turns) ? playbackCounts(turns) + kindLine : (expanded ? 'No stage cues in this selection.' : 'No stage cues yet.');
 
     const list = this.byId('cue-mix');
     list.innerHTML = '';
@@ -416,6 +474,8 @@ export class BehaviorControls {
     }
     if (turn.stimulus) panel.append(this.element('p', turn.stimulus, 'behavior-turn-prompt'));
     if (!cues.length) panel.append(this.element('p', 'No stage cues recorded for this turn.', 'subtext'));
+    else panel.append(this.laneTimeline(cues));
+    if (turn.rejectedCues) panel.append(this.element('p', `${turn.rejectedCues} proposed ${turn.rejectedCues === 1 ? 'move was' : 'moves were'} rejected before the stage.`, 'subtext'));
     const list = this.element('ul', undefined, 'behavior-cue-timeline');
     for (const cue of cues) {
       const item = this.element('li');
@@ -424,7 +484,10 @@ export class BehaviorControls {
       label.append(this.element('strong', name));
       const description = [this.cueBand(cue), Number.isFinite(cue.intensity) ? `${Math.round(cue.intensity * 100)}% strength` : '',
         Number.isFinite(cue.startMs) ? `+${cue.startMs / 1000} s start` : '',
-        Number.isFinite(cue.durationMs) ? `${cue.durationMs / 1000} s long` : '', title(cue.status)];
+        Number.isFinite(cue.durationMs) ? `${cue.durationMs / 1000} s long` : '',
+        cue.holdMs > 0 ? `held ${seconds(cue.holdMs)}` : '', cue.timing ? `asked to start ${cue.timing === 'then' ? 'after the last move' : 'with the last move'}` : '',
+        cue.waitedFor?.length ? `waited ${seconds(cue.startMs - cue.requestedStartMs)} for ${partList(cue.waitedFor).toLowerCase()}` : '',
+        lateness(cue) > ON_TIME_MS ? `stage started ${seconds(lateness(cue))} late` : '', title(cue.status)];
       label.append(this.element('div', description.filter(Boolean).join(' · '), 'subtext'));
       item.append(label);
       if (cue.status === 'played') item.append(this.replayButton('Replay', turn, cue));
@@ -432,6 +495,61 @@ export class BehaviorControls {
     }
     if (cues.length) panel.append(list);
     this.updateReplayControls();
+  }
+
+  /** One row per body part; each move is a bar, its hold a bright plateau, and a faint ghost marks where Steve asked for a delayed move. */
+  laneTimeline(cues) {
+    const ends = cues.flatMap(cue => [(cue.startMs || 0) + (cue.durationMs || 0), (cue.requestedStartMs ?? 0) + (cue.durationMs || 0)]);
+    const spanMs = Math.max(1000, Math.ceil(Math.max(...ends) / 500) * 500);
+    const pct = ms => `${(100 * ms / spanMs).toFixed(2)}%`;
+    const used = new Set(cues.flatMap(cue => cue.regions || this.cueRegions.get(cue.id) || []));
+    const rows = BODY_PARTS.filter(([region]) => used.has(region));
+    const chart = this.element('div', undefined, 'behavior-lanes');
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', `Timeline of ${cues.length} ${cues.length === 1 ? 'move' : 'moves'} over ${seconds(spanMs)}: `
+      + cues.map(cue => `${cue.label || title(cue.id)} on ${partList(cue.regions).toLowerCase() || 'the stage'} at ${seconds(cue.startMs || 0)}`).join('; '));
+    const axis = this.element('div', undefined, 'behavior-lane-axis');
+    for (let ms = 0; ms <= spanMs; ms += 500) {
+      const tick = this.element('span', ms % 1000 === 0 ? `${ms / 1000}s` : '', ms % 1000 === 0 ? 'major' : undefined);
+      tick.style.left = pct(ms);
+      axis.append(tick);
+    }
+    for (const [region, name] of rows) {
+      const row = this.element('div', undefined, 'behavior-lane');
+      row.append(this.element('span', name, 'behavior-lane-label'));
+      const track = this.element('div', undefined, 'behavior-lane-track');
+      for (const cue of cues.filter(item => (item.regions || this.cueRegions.get(item.id) || []).includes(region))) {
+        const label = cue.label || title(cue.id);
+        const duration = cue.durationMs || 0;
+        if (Number.isFinite(cue.requestedStartMs) && cue.startMs > cue.requestedStartMs) {
+          const ghost = this.element('div', undefined, 'behavior-move-ghost');
+          ghost.style.left = pct(cue.requestedStartMs);
+          ghost.style.width = pct(duration);
+          ghost.title = `${label} was asked for at ${seconds(cue.requestedStartMs)}`;
+          track.append(ghost);
+        }
+        const bar = this.element('div', undefined, 'behavior-move');
+        bar.dataset.status = cue.status || 'selected';
+        bar.dataset.kind = cue.independent === false ? 'acted' : cue.independent ? 'simple' : 'unknown';
+        bar.style.left = pct(cue.startMs || 0);
+        bar.style.width = pct(duration);
+        if (cue.holdMs > 0 && Number.isFinite(cue.enterMs) && duration) {
+          const hold = this.element('span', undefined, 'behavior-move-hold');
+          hold.style.left = `${(100 * cue.enterMs / duration).toFixed(2)}%`;
+          hold.style.width = `${(100 * cue.holdMs / duration).toFixed(2)}%`;
+          bar.append(hold);
+        }
+        bar.append(this.element('span', label, 'behavior-move-label'));
+        bar.title = [label, `${seconds(cue.startMs || 0)} → ${seconds((cue.startMs || 0) + duration)}`,
+          cue.holdMs > 0 ? `held ${seconds(cue.holdMs)}` : null,
+          cue.waitedFor?.length ? `waited for ${partList(cue.waitedFor).toLowerCase()}` : null, title(cue.status)].filter(Boolean).join(' · ');
+        track.append(bar);
+      }
+      row.append(track);
+      chart.append(row);
+    }
+    chart.append(axis);
+    return chart;
   }
 
   replayButton(label, turn, cue) {

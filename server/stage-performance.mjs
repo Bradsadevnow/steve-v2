@@ -53,8 +53,11 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const id = randomUUID();
     const receipt = {
       id, timestamp: new Date().toISOString(),
-      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs }) => ({
-        id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs, status: 'queued',
+      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
+        requestedStartMs, timing, waitedFor, independent, holdTiming }) => ({
+        id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
+        ...(holdMs !== undefined && holdTiming && { enterMs: holdTiming.enterMs }),
+        requestedStartMs, timing, waitedFor, independent: Boolean(independent), status: 'queued',
       })),
     };
     receipts.unshift(receipt);
@@ -62,7 +65,8 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const duration = Math.max(...cues.map(cue => cue.startMs + cue.durationMs));
     const timer = setTimeout(() => stop('Stage did not confirm playback in time'), duration + 2500);
     timer.unref();
-    active = { id, receipt, stages, timer, reporter: stages[0], trace, startedAt: trace?.committedAt ?? performance.now(), firstPlayedMs: null };
+    active = { id, receipt, stages, timer, reporter: stages[0], trace, startedAt: trace?.committedAt ?? performance.now(),
+      sentAt: performance.now(), firstPlayedMs: null };
     recordPlayback(active);
     send(stages, { type: 'performance_play', id, cues });
     notify();
@@ -74,7 +78,11 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const cue = active.receipt.cues.find(item => item.index === event.index);
     if (cue?.status === 'queued' && (event.status === 'playing' || event.status === 'skipped')) {
       cue.status = event.status;
-      if (event.status === 'playing') active.firstPlayedMs ??= Math.round(performance.now() - active.startedAt);
+      if (event.status === 'playing') {
+        active.firstPlayedMs ??= Math.round(performance.now() - active.startedAt);
+        // When the stage actually started this move, from the moment the performance was sent.
+        cue.playedAtMs = Math.round(performance.now() - active.sentAt);
+      }
     } else if (cue?.status === 'playing' && event.status === 'played') {
       cue.status = event.status;
     } else {

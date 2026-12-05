@@ -6,7 +6,7 @@ import { readSseEvents } from '../public/js/sse.js';
 import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { StarterControls } from '../public/js/starter-controls.js';
-import { BehaviorControls } from '../public/js/behavior-controls.js';
+import { BehaviorControls, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { RecallPanel } from '../public/js/recall-panel.js';
 import { ReactionsCard } from '../public/js/reactions-card.js';
@@ -660,4 +660,34 @@ test('Starters sends the drawn card to Steve while keeping its raw text in histo
   assert.match(get('starter-history').children[0].textContent, /A space question\?/);
   get('starter-repeat').listeners.click();
   assert.deepEqual(requests, ['card', 'card']);
+});
+
+test('Behavior tracks stacked moves, holds, waits, and repeated patterns', () => {
+  const move = (id, startMs, durationMs, extra = {}) => ({ id, startMs, durationMs, status: 'played', independent: true, ...extra });
+  const stacked = [move('eyes_glance_left', 0, 1000, { playedAtMs: 40 }), move('brow_raise', 0, 850, { holdMs: 300, playedAtMs: 60 }),
+    move('head_shake', 1000, 920, { requestedStartMs: 0, waitedFor: ['head'], playedAtMs: 1500 }),
+    move('double_take', 2000, 1400, { independent: false, status: 'skipped' })];
+  assert.equal(peakOverlap(stacked), 2);
+  assert.equal(peakOverlap([move('a', 0, 500), move('b', 500, 500)]), 1, 'a move that starts as another ends is not stacked');
+  const stats = movementStats([{ playback: { cues: stacked } }, { playback: { cues: [move('head_turn_left', 0, 850)] } }, {}]);
+  assert.deepEqual(stats, { turnsWithMoves: 2, averagePeak: 1.5, peak: 2, stacked: 1, timed: 3, onTime: 2, waited: 1,
+    held: 1, averageHoldMs: 300, simple: 4, acted: 0 });
+  assert.equal(movePattern({ playback: { cues: [move('b', 0, 1), move('a', 0, 1)] } }), movePattern({ playback: { cues: [move('a', 0, 1), move('b', 5, 1)] } }));
+
+  const elements = new Map();
+  const el = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
+  const controls = new BehaviorControls({ getElementById: el, createElement: () => new Element() }, () => {});
+  const chart = controls.laneTimeline([
+    { ...move('head_turn_left', 0, 1250, { regions: ['head'], holdMs: 400, enterMs: 196, label: 'Head left' }) },
+    { ...move('brow_raise', 0, 850, { regions: ['brows'], label: 'Brow raise' }) },
+    { ...move('head_shake', 1250, 920, { regions: ['head'], requestedStartMs: 0, waitedFor: ['head'], label: 'Head shake' }) },
+  ]);
+  const rows = chart.children.filter(child => child.className === 'behavior-lane');
+  assert.deepEqual(rows.map(row => row.children[0].textContent), ['Brows', 'Head'], 'rows follow the body, top to bottom');
+  const head = rows[1].children[1].children;
+  assert.deepEqual(head.map(node => node.className), ['behavior-move', 'behavior-move-ghost', 'behavior-move']);
+  assert.equal(head[0].children[0].className, 'behavior-move-hold');
+  assert.equal(head[1].style.left, '0.00%', 'the ghost sits where Steve asked for the shake');
+  assert.equal(head[2].style.left, '50.00%');
+  assert.match(chart['aria-label'], /Head shake on head at 1.3 s/);
 });
