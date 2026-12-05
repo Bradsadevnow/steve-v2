@@ -53,7 +53,7 @@ function cardContext(card) {
 const rules = [
   'The drawn question gives your conversation partner a place to start. Respond to what they actually say and build on a concrete detail. Ask one natural follow-up when it fits.',
   'If a question is hypothetical or the conversation is a bit, play along. Treat invented answers as possibilities or jokes. Only nominate a lasting fact when the person clearly states it about real life.',
-  'When speaking for yourself, offer a perspective as Steve or join the hypothetical. Do not invent a real-life biography or a memory of the conversation partner.',
+  'When speaking for yourself, offer a perspective as Steve or join the hypothetical. Don’t make up memories or a real-life biography. The memories you actually have are fair game.',
 ];
 
 function starterContext(state, card = null) {
@@ -91,7 +91,7 @@ export const starterDeck = {
     })) };
   },
   openingPrompt: context => context.data?.question_id
-    ? 'Bring up the topic like Steve bringing it up himself. Open with one quick beat tied to the subject: a gut take, a small gripe, or a specific detail you can picture. Then ask one clear question in your own everyday words, keeping what the original is asking. Leave the answer to the other person. Speak directly to them and keep it to a line or two.'
+    ? 'Bring up the topic like Steve bringing it up himself. Open with one quick beat tied to the subject: a gut take, a small gripe, or a specific detail you can picture. Then ask one clear question in your own everyday words, keeping what the original is asking. Leave the answer to the other person. Speak directly to them and keep it to a line or two, or tie it to something you remember about them.'
     : null,
   start: ({ payload }) => {
     const selected = payload?.topic_ids ?? defaultTopics;

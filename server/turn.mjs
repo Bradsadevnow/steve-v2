@@ -122,7 +122,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(identityParagraph ? [identityParagraph] : []),
     ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
-    `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true: rely on them, and answer from them when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
+    `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true. Bring them up yourself when they connect to what's being said, not only when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
     `Poses (set "pose" to one of these IDs exactly. Reaction names like amused or curious are not poses):\n${catalogLines}`,
     ...(appraisal.reaction ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5`] : []),
