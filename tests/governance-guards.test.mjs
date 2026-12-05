@@ -543,9 +543,10 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
 
   selectedCues = [{ id: 'eyes_glance_left', holdMs: 1200 }, { id: 'brow_raise', timing: 'together', holdMs: 800 }];
   await runGovernedTurn({ message: 'Glance left and raise your eyebrows together.', playPerformance: cues => played.push({ cues }) });
-  assert.deepEqual(played.at(-1).cues.map(({ id, holdMs, startMs }) => ({ id, holdMs, startMs })), [
-    { id: 'eyes_glance_left', holdMs: 1200, startMs: undefined }, { id: 'brow_raise', holdMs: 800, startMs: 0 },
+  assert.deepEqual(played.at(-1).cues.map(({ id, holdMs, startMs, sentence }) => ({ id, holdMs, startMs, sentence })), [
+    { id: 'eyes_glance_left', holdMs: 1200, startMs: 0, sentence: 1 }, { id: 'brow_raise', holdMs: 800, startMs: 0, sentence: 1 },
   ]);
+  assert.match(gesturePrompt, /Add "sentence": N to land a cue on sentence N of your reply/);
 
   selectedCues = [];
   await runGovernedTurn({ message: 'Could you give me a double take?',

@@ -7,6 +7,7 @@ import { AffectPosture } from '../public/js/affect-posture.js';
 import { createStagePerformance } from '../server/stage-performance.mjs';
 import { cuesForReaction, governedCues, reactionCatalog, rehearsalGestureCatalog, scheduleCues } from '../server/reactions.mjs';
 import { resolveModelPose } from '../server/poses.mjs';
+import { sentenceStartsMs } from '../server/voice-stream.mjs';
 import { gestureComparison, scoreGestureComparison } from '../scripts/gesture-comparison.mjs';
 
 const request = (id, startMs = 0) => ({ id, startMs, intensity: 0.7 });
@@ -190,6 +191,89 @@ test('speaking styles follow the appraisal, affect, and delivery clock', () => {
   speaking.stop(1500);
   assert.ok(speaking.sample(1550, 0));
   assert.equal(speaking.sample(1940, 0), null);
+});
+
+test('gestures land on sentences: Steve names the sentence, never a start time', () => {
+  const { cues, rejected } = governedCues([
+    { id: 'brow_raise', startMs: 3000 }, { id: 'head_shake', sentence: 3 }, { id: 'brow_pop', sentence: 3, timing: 'then' },
+    { id: 'open_palm', sentence: 2, timing: 'then' }, { id: 'small_smile', sentence: 0 },
+  ]);
+  assert.deepEqual(rejected, ['Invalid intensity, timing, sentence, or hold for small_smile.']);
+  assert.deepEqual(cues.map(({ id, sentence, startMs }) => [id, sentence, startMs]), [
+    ['brow_raise', 1, 0], ['head_shake', 3, 0], ['brow_pop', 3, 920], ['open_palm', 2, 0],
+  ], 'a model start time is ignored, and "then" only follows a cue in the same sentence');
+  const scheduled = scheduleCues([{ id: 'brow_raise', sentence: 1 }, { id: 'brow_pop', sentence: 2 }]);
+  assert.deepEqual(scheduled.map(cue => cue.startMs), [0, 0], 'each sentence starts its own clock for busy body parts');
+});
+
+test('sentences are counted the way the voice splits them, with word-paced estimates', () => {
+  assert.deepEqual(sentenceStartsMs('Oh no. You did not, did you? [laughing] Okay fine'), [0, 2 * 285, 7 * 285]);
+  assert.deepEqual(sentenceStartsMs('One long thought, with a clause that keeps going and going for quite a while, and then ends.'), [0]);
+  assert.deepEqual(sentenceStartsMs(''), []);
+});
+
+test('anchored cues wait for their sentence, by estimate or by the voice', () => {
+  const cues = scheduleCues([{ id: 'brow_raise', sentence: 1 }, { id: 'head_shake', sentence: 2 }, { id: 'brow_pop', sentence: 3 }]);
+  const events = [];
+  const estimate = new CueTimeline(event => events.push(event));
+  estimate.play({ id: 'est', cues, anchor: 'estimate', sentenceStartsMs: [0, 2000, 5000] }, 1000);
+  assert.ok(estimate.sample(1100).brows);
+  assert.equal(estimate.sample(2900).head, null);
+  assert.ok(estimate.sample(3100).head, 'sentence 2 starts at its estimate');
+
+  const voiced = new CueTimeline(event => events.push(event));
+  voiced.play({ id: 'voiced', cues, anchor: 'voice', turnId: 't1', sentenceStartsMs: [0, 2000, 5000] }, 1000, new Map([[1, 400]]));
+  assert.ok(voiced.sample(1100).brows, 'a sentence already heard plays from when the cues arrived');
+  assert.equal(voiced.sample(9000).head, null, 'sentence 2 waits for the voice, however late it runs');
+  voiced.hear('other-turn', 2, 9000);
+  assert.equal(voiced.sample(9100).head, null, 'another turn’s voice does not move this one');
+  voiced.hear('t1', 2, 9000);
+  assert.ok(voiced.sample(9100).head);
+  voiced.abandon('t1');
+  voiced.afterRender();
+  assert.deepEqual(events.filter(e => e.id === 'voiced' && e.status === 'skipped').map(e => e.index), [2],
+    'when he stops talking, a sentence never reached skips its cues');
+
+  const late = new CueTimeline(event => events.push(event));
+  late.play({ id: 'late', cues, anchor: 'voice', turnId: 't2' }, 1000, new Map([[1, 0], [2, 500]]));
+  late.afterRender();
+  assert.deepEqual(events.filter(e => e.id === 'late').map(e => [e.index, e.status]), [[0, 'skipped']],
+    'cues for a sentence already passed are skipped');
+  assert.ok(late.sample(1100).head);
+
+  const plain = new CueTimeline(() => {});
+  plain.play({ id: 'plain', cues }, 0);
+  assert.ok(plain.sample(100).brows && plain.sample(100).head, 'without an anchor, sentences are ignored');
+});
+
+test('the stage performance tells the stage how to anchor and records each sentence', () => {
+  const sent = [];
+  const stage = { readyState: 1, send: message => sent.push(JSON.parse(message)) };
+  const player = createStagePerformance({ getStages: () => [stage], publish: message => sent.push(message), voiceStage: () => stage });
+  player.play([{ id: 'brow_raise', sentence: 1 }, { id: 'head_shake', sentence: 9 }], { id: 'turn-1' },
+    { text: 'Hey there. Big news today, honestly.', voice: true });
+  const play = sent.find(message => message.type === 'performance_play');
+  assert.equal(play.anchor, 'voice');
+  assert.equal(play.turnId, 'turn-1');
+  assert.deepEqual(play.sentenceStartsMs, [0, 2 * 285]);
+  assert.deepEqual(play.cues.map(cue => cue.sentence), [1, 2], 'a sentence past the end lands on the last one');
+  const state = sent.find(message => message.type === 'performance_state');
+  assert.deepEqual(state.receipts[0].cues.map(cue => [cue.sentence, cue.sentenceAtMs]), [[1, 0], [2, 570]]);
+  player.stop();
+
+  const plays = [];
+  const listener = { readyState: 1, send: message => plays.push(['voice', JSON.parse(message)]) };
+  const watcher = { readyState: 1, send: message => plays.push(['other', JSON.parse(message)]) };
+  const both = createStagePerformance({ getStages: () => [listener, watcher], publish() {}, voiceStage: () => listener });
+  both.play([{ id: 'brow_raise', sentence: 1 }], { id: 'turn-2' }, { text: 'Hi. Bye.', voice: true });
+  assert.deepEqual(plays.filter(([, m]) => m.type === 'performance_play').map(([who, m]) => [who, m.anchor]),
+    [['voice', 'voice'], ['other', 'estimate']], 'only the stage playing the voice waits for it');
+  both.stop();
+
+  sent.length = 0;
+  player.play([{ id: 'brow_raise' }]);
+  assert.equal(sent.find(message => message.type === 'performance_play').anchor, undefined);
+  player.stop();
 });
 
 test('speaking motion follows audible voice past the estimate and eases out when it goes quiet', () => {

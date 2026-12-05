@@ -69,6 +69,7 @@ test('a streamed turn tags every chunk with its turn and sequence, and records w
   assert.equal(chunks.length, 4);
   assert.ok(chunks.every(m => m.turnId === 't1'));
   assert.deepEqual(chunks.map(m => m.seq), [0, 0, 1, 1]);
+  assert.deepEqual(chunks.map(m => m.sentence), [1, 1, 2, 2], 'each chunk names the sentence it belongs to');
   assert.ok(sent.some(m => m.type === 'voice_end' && m.turnId === 't1'));
   stream.played({ turnId: 't1', seq: 0, complete: true });
   stream.played({ turnId: 't1', seq: 1, complete: true });
@@ -77,6 +78,15 @@ test('a streamed turn tags every chunk with its turn and sequence, and records w
   assert.equal(summary.outcome, 'complete');
   assert.equal(summary.playedText, 'Hello there. How are you?');
   assert.equal(summary.interrupted, false);
+});
+
+test('a phrase cut at a clause stays in its sentence', async () => {
+  const { stream, sent } = harness();
+  const session = stream.begin({ id: 't9' });
+  session.finish('Okay so here is the thing about that whole situation last week, it was wild. [laughing] Right?');
+  await settleQueue(session);
+  const sentences = new Map(sent.filter(m => m.type === 'voice_chunk').map(m => [m.seq, m.sentence]));
+  assert.deepEqual([...sentences.values()], [1, 1, 2]);
 });
 
 test('cancelling stops generation and playback, and keeps generated apart from played', async () => {

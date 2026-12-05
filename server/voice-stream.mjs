@@ -73,6 +73,31 @@ export function takePhrases(text, from = 0, { final = false } = {}) {
   return { phrases, consumed: start };
 }
 
+const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
+/** Speech is estimated at this pace when the stage can't follow the real voice. */
+export const MS_PER_WORD = 285;
+
+/** Whether a phrase finishes its sentence, the way the voice splits a reply. */
+export function endsSentence(phrase) {
+  return SENTENCE_END.test(stripSpeechTags(phrase));
+}
+
+/**
+ * When each sentence of a reply starts, estimated from the words before it. Sentences are counted the
+ * same way the voice numbers its phrases, so a gesture anchored to sentence 3 meets the voice's sentence 3.
+ */
+export function sentenceStartsMs(text) {
+  const starts = [];
+  let words = 0;
+  let open = true;
+  for (const phrase of takePhrases(String(text || ''), 0, { final: true }).phrases) {
+    if (open) starts.push(words * MS_PER_WORD);
+    words += stripSpeechTags(phrase).split(/\s+/u).filter(Boolean).length;
+    open = endsSentence(phrase);
+  }
+  return starts;
+}
+
 /**
  * One streaming voice per Steve turn.
  * - engine: { state, speak(text, {style, signal}) } yielding PCM buffers
@@ -92,7 +117,7 @@ export function createVoiceStream({ engine, send, fallback, record, sampleRate =
     const session = {
       turn, style: voiceStyle(appraisal.reaction, appraisal.intensity), startedAt: now(),
       phrases: [], consumed: 0, finished: false, outcome: null, firstAudioMs: null, spokeAny: false,
-      queue: Promise.resolve(), settleTimer: null, recorded: false, fullText: '',
+      queue: Promise.resolve(), settleTimer: null, recorded: false, fullText: '', sentence: 1,
     };
 
     const message = (type, extra = {}) => send({ type, turnId: turn.id, ...extra });
@@ -109,7 +134,7 @@ export function createVoiceStream({ engine, send, fallback, record, sampleRate =
           session.firstAudioMs ??= Math.round(now() - session.startedAt);
           session.spokeAny = true;
           samples += pcm.length / 2;
-          if (send({ type: 'voice_chunk', turnId: turn.id, seq: phrase.seq, index: index++, rate: sampleRate,
+          if (send({ type: 'voice_chunk', turnId: turn.id, seq: phrase.seq, sentence: phrase.sentence, index: index++, rate: sampleRate,
             pcm: pcm.toString('base64') }) === false) return stop('No stage is listening.');
         }
         phrase.status = 'generated';
@@ -133,7 +158,9 @@ export function createVoiceStream({ engine, send, fallback, record, sampleRate =
 
     function enqueue(texts) {
       for (const text of texts) {
-        const phrase = { seq: session.phrases.length, text, status: 'queued' };
+        // The sentence a phrase belongs to, so the stage can land gestures on it as it is heard.
+        const phrase = { seq: session.phrases.length, sentence: session.sentence, text, status: 'queued' };
+        if (endsSentence(text)) session.sentence++;
         session.phrases.push(phrase);
         session.queue = session.queue.then(() => speakPhrase(phrase));
       }

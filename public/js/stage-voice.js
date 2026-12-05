@@ -31,6 +31,8 @@ export class StageVoice {
     this.previewUrl = null;
     /** Called with true when Steve's voice becomes audible and false once it has gone quiet. */
     this.onSound = null;
+    /** Called with (turnId, sentence) the moment a sentence of a streamed reply becomes audible. */
+    this.onSentence = null;
     this.sounding = false;
     this.soundTimer = null;
     this.quietTimer = null;
@@ -173,10 +175,10 @@ export class StageVoice {
   }
 
   /** One chunk of a streamed phrase. Chunks from a stopped turn are refused, even if already in flight. */
-  streamChunk({ turnId, seq, rate, pcm }) {
+  streamChunk({ turnId, seq, sentence, rate, pcm }) {
     if (!this.enabled || !this.context || this.rejected.has(turnId)) return;
     if (this.stream && this.stream.turnId !== turnId) this.stopStream(this.stream.turnId);
-    this.stream ??= { turnId, nextTime: 0, phrases: new Map() };
+    this.stream ??= { turnId, nextTime: 0, phrases: new Map(), sentences: new Set(), timers: [] };
     const bytes = Uint8Array.from(atob(pcm), char => char.charCodeAt(0));
     const ints = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
     if (!ints.length) return;
@@ -195,6 +197,11 @@ export class StageVoice {
     if (!phrase) {
       phrase = { seq, startTime: at, endTime: 0, sources: [], timer: null, reported: false };
       this.stream.phrases.set(seq, phrase);
+      if (Number.isInteger(sentence) && !this.stream.sentences.has(sentence)) {
+        this.stream.sentences.add(sentence);
+        const wait = Math.max(0, at - this.context.currentTime) * 1000;
+        this.stream.timers.push(setTimeout(() => this.onSentence?.(turnId, sentence), wait));
+      }
     }
     phrase.sources.push(source);
     phrase.endTime = this.stream.nextTime;
@@ -256,6 +263,7 @@ export class StageVoice {
     if (this.rejected.size > REJECTED_LIMIT) this.rejected.delete(this.rejected.values().next().value);
     if (this.stream?.turnId !== turnId) return;
     const now = this.context?.currentTime ?? 0;
+    for (const timer of this.stream.timers) clearTimeout(timer);
     for (const phrase of this.stream.phrases.values()) {
       for (const source of phrase.sources) {
         try { source.stop(); } catch { /* already stopped */ }

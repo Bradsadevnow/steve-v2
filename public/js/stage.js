@@ -40,7 +40,25 @@ runtime.readVoiceMouth = () => voice.mouthShapes();
 // How Steve is delivering the current reply. While his voice is audible the speaking motion follows the
 // audio; with the voice muted it falls back to the server's estimate of how long the reply takes to say.
 let delivery = null;
+// The sentences of the current voiced reply Steve has reached, so gestures can land on them as he says them.
+let heardTurn = null;
+const heardSentences = new Map();
+let voiceFinishedTurn = null;   // every phrase of this turn has been generated
+let clipFallbackTurn = null;    // this turn's voice fell back to one whole clip
+voice.onSentence = (turnId, sentence) => {
+  if (heardTurn !== turnId) {
+    heardTurn = turnId;
+    heardSentences.clear();
+  }
+  const now = performance.now();
+  heardSentences.set(sentence, now);
+  runtime.timeline.hear(turnId, sentence, now);
+};
 voice.onSound = sounding => {
+  if (sounding && clipFallbackTurn && runtime.timeline.turnId === clipFallbackTurn && runtime.timeline.anchor === 'voice') {
+    runtime.timeline.estimate(runtime.timeline.sentenceStartsMs, performance.now());
+  }
+  if (!sounding && voiceFinishedTurn) runtime.timeline.abandon(voiceFinishedTurn);
   if (!avatarLoaded || moodDemo.active) return;
   const now = performance.now();
   if (sounding) runtime.speaking.sustain(delivery ?? {}, now);
@@ -205,13 +223,28 @@ async function boot() {
   connectWebSocket();
 }
 
+// The server asks a visible stage to report what it played: a hidden tab draws no frames, so it can't.
+document.addEventListener('visibilitychange', () => {
+  if (voiceSocket?.readyState === WebSocket.OPEN) {
+    voiceSocket.send(JSON.stringify({ type: 'stage_visibility', visible: document.visibilityState === 'visible' }));
+  }
+});
+
+// A hidden tab draws no frames, so keep the cue clock running and reporting while it's in the background.
+setInterval(() => {
+  if (document.visibilityState !== 'hidden') return;
+  runtime.timeline.sample(performance.now());
+  runtime.timeline.afterRender();
+}, 250);
+
 function connectWebSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(`${proto}//${location.host}/ws`);
   voiceSocket = ws;
 
   ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded, voiceStream: true }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded, voiceStream: true,
+      visible: document.visibilityState === 'visible' }));
     voice.setConnected(true);
     if (avatarLoaded) {
       setStatus('Live · Stage connected', 'live', true);
@@ -273,7 +306,10 @@ function connectWebSocket() {
         cues: new Map(msg.cues.map(cue => [cue.index, { label: cue.label || cue.id, playing: false }])),
       };
       renderStageMovement();
-      runtime.timeline.play(msg, performance.now());
+      // A stage with the voice off can't hear sentences, so it times them by estimate.
+      const anchored = msg.anchor === 'voice' && !voice.enabled ? { ...msg, anchor: 'estimate' } : msg;
+      runtime.timeline.play(anchored, performance.now(), msg.turnId && msg.turnId === heardTurn ? heardSentences : undefined);
+      if (msg.turnId && msg.turnId === voiceFinishedTurn && !voice.sounding) runtime.timeline.abandon(msg.turnId);
       return;
     }
     if (msg.type === 'performance_stop') {
@@ -298,9 +334,15 @@ function connectWebSocket() {
     }
     if (msg.type === 'voice_stop') {
       voice.stopStream(msg.turnId);
+      runtime.timeline.abandon(msg.turnId);
       return;
     }
     if (msg.type === 'voice_end') {
+      if (msg.reason === 'fallback') clipFallbackTurn = msg.turnId;
+      else {
+        voiceFinishedTurn = msg.turnId;
+        if (!voice.sounding) runtime.timeline.abandon(msg.turnId);
+      }
       return;
     }
     if (msg.type === 'stage_voice_clear') {

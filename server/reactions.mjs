@@ -111,6 +111,8 @@ for (const [retiredId, keptId] of retiredCues) {
 const activeCues = CUES.filter(cue => !retiredCues.has(cue.id)).map(({ id }) => cuesById.get(id));
 const stageCues = [...INDEPENDENT_CUES, ...activeCues];
 export const MAX_PERFORMANCE_CUES = 6;
+/** The latest sentence a gesture can name. Later ones land on the reply's last sentence anyway. */
+export const MAX_CUE_SENTENCE = 20;
 export const CUE_BODY_PARTS = [
   { id: 'head', label: 'Head' },
   { id: 'gaze', label: 'Eyes' },
@@ -172,11 +174,15 @@ export function scheduleCues(requested) {
     const entry = cuesById.get(request?.id);
     const intensity = request?.intensity ?? entry?.intensity?.default ?? 0.7;
     const startMs = request?.startMs ?? 0;
+    const sentence = request?.sentence;
     if (!entry || !Number.isFinite(intensity) || intensity < (entry.intensity?.min ?? 0.1) || intensity > (entry.intensity?.max ?? 1)
-      || !Number.isInteger(startMs) || startMs < 0 || startMs > 5000) {
+      || !Number.isInteger(startMs) || startMs < 0 || startMs > 5000
+      || (sentence !== undefined && (!Number.isInteger(sentence) || sentence < 1 || sentence > MAX_CUE_SENTENCE))) {
       throw new Error('Choose a known cue with a valid intensity and start time.');
     }
+    // With a sentence, startMs counts from when that sentence starts.
     const cue = { ...entry, index, startMs, intensity, requestedStartMs: startMs,
+      ...(sentence !== undefined && { sentence }),
       ...(['then', 'together'].includes(request.timing) && { timing: request.timing }) };
     if (request.holdMs === undefined) return cue;
     const { holdMs } = request;
@@ -191,16 +197,18 @@ export function scheduleCues(requested) {
     return { ...cue, holdMs, durationMs, tracks: { [cue.lane]: { ...entry.tracks[cue.lane], beats } } };
   }).sort((a, b) => a.startMs - b.startMs || a.index - b.index);
 
+  // Busy body parts push a move later only within its own sentence: each sentence starts its own clock.
+  const lane = (entry, region) => `${entry.sentence ?? 0}:${region}`;
   for (const entry of sequence) {
     const regions = entry.regions.includes('face') ? [...entry.regions, 'brows'] : entry.regions;
-    entry.startMs = Math.max(entry.startMs, ...regions.map(region => laneEnds.get(region) || 0));
+    entry.startMs = Math.max(entry.startMs, ...regions.map(region => laneEnds.get(lane(entry, region)) || 0));
     // Record which busy body parts pushed this move later than Steve asked for.
     entry.waitedFor = entry.startMs > entry.requestedStartMs
-      ? regions.filter(region => (laneEnds.get(region) || 0) > entry.requestedStartMs) : [];
+      ? regions.filter(region => (laneEnds.get(lane(entry, region)) || 0) > entry.requestedStartMs) : [];
     if (entry.startMs > 5000) throw new Error('Keep the start of each cue within five seconds.');
-    for (const region of regions) laneEnds.set(region, entry.startMs + entry.durationMs);
+    for (const region of regions) laneEnds.set(lane(entry, region), entry.startMs + entry.durationMs);
   }
-  return sequence.sort((a, b) => a.startMs - b.startMs || a.index - b.index);
+  return sequence.sort((a, b) => (a.sentence ?? 0) - (b.sentence ?? 0) || a.startMs - b.startMs || a.index - b.index);
 }
 
 export function governedCues(requested, rehearsalIds) {
@@ -220,19 +228,20 @@ export function governedCues(requested, rehearsalIds) {
       continue;
     }
     try {
-      if (item.timing !== undefined && (!['then', 'together'].includes(item.timing) || item.startMs !== undefined)) {
-        throw new Error('Choose a relative beat or a start time.');
+      if (item.timing !== undefined && !['then', 'together'].includes(item.timing)) {
+        throw new Error('Choose a relative beat.');
       }
-      const previous = item.timing ? scheduled.find(cue => cue.index === cues.length - 1) : null;
-      const startMs = item.timing
-        ? (previous ? previous.startMs + (item.timing === 'then' ? previous.durationMs : 0) : 0)
-        : item.startMs;
-      const cue = { id, intensity: item.intensity, startMs, ...(item.holdMs !== undefined && { holdMs: item.holdMs }),
+      // Steve times a gesture by the sentence it lands on and its beat. He never picks a start time.
+      const sentence = item.sentence ?? 1;
+      const before = scheduled.find(cue => cue.index === cues.length - 1);
+      const previous = item.timing && before?.sentence === sentence ? before : null;
+      const startMs = previous ? previous.startMs + (item.timing === 'then' ? previous.durationMs : 0) : 0;
+      const cue = { id, intensity: item.intensity, startMs, sentence, ...(item.holdMs !== undefined && { holdMs: item.holdMs }),
         ...(item.timing && { timing: item.timing }) };
       scheduled = scheduleCues([...cues, cue]);
       cues.push(cue);
     } catch {
-      rejected.push(`Invalid intensity, timing, or hold for ${id}.`);
+      rejected.push(`Invalid intensity, timing, sentence, or hold for ${id}.`);
     }
   }
   return { cues, rejected };

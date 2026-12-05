@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { scheduleCues } from './reactions.mjs';
+import { sentenceStartsMs } from './voice-stream.mjs';
 
-export function createStagePerformance({ getStages, publish, onPlayback }) {
+export function createStagePerformance({ getStages, publish, onPlayback, voiceStage = () => null }) {
   const receipts = [];
   let active = null;
 
@@ -44,8 +45,17 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     if (publishState) notify();
   }
 
-  function play(requested, trace = null) {
-    const cues = scheduleCues(requested);
+  /**
+   * Plays a sequence of cues. Cues that name a sentence land on it: give the reply `text` (or estimated
+   * `sentenceStartsMs`), and `voice: true` when the stage will hear that reply through Steve's streamed voice.
+   * The stage then starts each sentence's cues as it hears the sentence; otherwise it uses the estimates.
+   */
+  function play(requested, trace = null, { text, voice = false, sentenceStartsMs: estimated } = {}) {
+    const starts = estimated ?? (text ? sentenceStartsMs(text) : []);
+    const anchored = starts.length > 0 && requested.some(cue => cue.sentence !== undefined);
+    // A sentence past the end of the reply lands on its last one. Without a reply, cues just play in order.
+    const cues = scheduleCues(requested.map(({ sentence, ...cue }) =>
+      anchored && sentence !== undefined ? { ...cue, sentence: Math.min(sentence, starts.length) } : cue));
     const stages = getStages();
     if (!stages.length) throw new Error('Open Steve’s stage to test cues.');
     stop('Replaced by another performance', false);
@@ -53,22 +63,30 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const id = randomUUID();
     const receipt = {
       id, timestamp: new Date().toISOString(),
+      ...(anchored && { anchor: voice ? 'voice' : 'estimate' }),
       cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
-        requestedStartMs, timing, waitedFor, independent, holdTiming }) => ({
+        requestedStartMs, timing, waitedFor, independent, holdTiming, sentence }) => ({
         id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
         ...(holdMs !== undefined && holdTiming && { enterMs: holdTiming.enterMs }),
+        ...(sentence !== undefined && { sentence, sentenceAtMs: starts[sentence - 1] }),
         requestedStartMs, timing, waitedFor, independent: Boolean(independent), status: 'queued',
       })),
     };
     receipts.unshift(receipt);
     if (receipts.length > 8) receipts.pop();
-    const duration = Math.max(...cues.map(cue => cue.startMs + cue.durationMs));
-    const timer = setTimeout(() => stop('Stage did not confirm playback in time'), duration + 2500);
+    const duration = Math.max(...cues.map(cue => (cue.sentence ? starts[cue.sentence - 1] : 0) + cue.startMs + cue.durationMs));
+    // A voiced reply can run well behind the word-count estimate while the voice is generated.
+    const timer = setTimeout(() => stop('Stage did not confirm playback in time'), anchored ? duration * 2 + 10000 : duration + 2500);
     timer.unref();
     active = { id, receipt, stages, timer, reporter: stages[0], trace, startedAt: trace?.committedAt ?? performance.now(),
       sentAt: performance.now(), firstPlayedMs: null };
     recordPlayback(active);
-    send(stages, { type: 'performance_play', id, cues });
+    // Only the stage playing Steve's voice can hear his sentences. Every other stage times them by estimate.
+    for (const stage of stages) {
+      send([stage], { type: 'performance_play', id, cues, ...(anchored && {
+        anchor: voice && stage === voiceStage() ? 'voice' : 'estimate', turnId: trace?.id ?? null, sentenceStartsMs: starts,
+      }) });
+    }
     notify();
     return id;
   }

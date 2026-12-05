@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMExpression, VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { SteveVfxLayer } from '/js/vfx-layer.js';
 import { CueTimeline } from '/js/cue-timeline.js';
@@ -17,6 +17,9 @@ const MOTION_OVERLAY_BONES = [
 const BONE_CUE_LANES = ['head', 'torso', 'arms'];
 
 const EXPRESSION_KEYS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', ...MOUTH_SHAPES];
+// Steve's emotion faces are whole-face morphs that also shape the mouth, which fights lip sync. While he
+// talks, each emotion shifts to an eyes-and-brows version built from the model's own morphs.
+const UPPER_FACE = { happy: 'Joy', sad: 'Sorrow', surprised: 'Surprised', angry: 'Angry', relaxed: 'Fun' };
 // After a reaction pose returns, its face stays on at this strength for as long as he keeps talking.
 const AFTERGLOW_STRENGTH = 0.5;
 const CONTROLLED_BONES = [
@@ -260,6 +263,7 @@ export class SteveStageRuntime {
     });
 
     this.vrm = vrm;
+    this.addUpperFaceExpressions(vrm);
     this.scene.add(vrm.scene);
     this.mixer = new THREE.AnimationMixer(vrm.scene);
 
@@ -619,6 +623,27 @@ export class SteveStageRuntime {
     }
   }
 
+  /** Registers "<emotion>Upper" expressions: the emotion's brow and eye morphs without its mouth. */
+  addUpperFaceExpressions(vrm) {
+    this.upperFace = {};
+    const mgr = vrm.expressionManager;
+    if (!mgr) return;
+    for (const [key, morph] of Object.entries(UPPER_FACE)) {
+      const primitives = mgr.getExpression(key)?.binds.find(bind => bind.primitives)?.primitives;
+      const dictionary = primitives?.[0]?.morphTargetDictionary;
+      if (!dictionary) continue;
+      const expression = new VRMExpression(`${key}Upper`);
+      for (const part of ['BRW', 'EYE']) {
+        const index = dictionary[`Fcl_${part}_${morph}`];
+        if (index !== undefined) expression.addBind(new VRMExpressionMorphTargetBind({ primitives, index, weight: 1 }));
+      }
+      if (!expression.binds.length) continue;
+      vrm.scene.add(expression);
+      mgr.registerExpression(expression);
+      this.upperFace[key] = expression.expressionName;
+    }
+  }
+
   updateExpressions(dt, poseDef) {
     const mgr = this.vrm?.expressionManager;
     if (!mgr) return;
@@ -653,7 +678,11 @@ export class SteveStageRuntime {
         this.voiceWeights[key] = THREE.MathUtils.lerp(this.voiceWeights[key], mouth?.[key] ?? 0, mouthAlpha);
         weight = THREE.MathUtils.lerp(weight, this.voiceWeights[key], this.voiceBlend);
       }
-      mgr.setValue(key, weight);
+      const upper = this.upperFace?.[key];
+      if (upper) {
+        mgr.setValue(key, weight * (1 - this.voiceBlend));
+        mgr.setValue(upper, weight * this.voiceBlend);
+      } else mgr.setValue(key, weight);
     }
 
     // Autonomic blink layer (suppressed softly when eyes are squinting happily)

@@ -23,10 +23,22 @@ export class CueTimeline {
     this.release = {};
   }
 
-  play({ id, cues }, startTime) {
+  /**
+   * Plays a sequence. With an anchor, a cue that names a sentence waits for it: 'estimate' times each sentence
+   * from sentenceStartsMs, and 'voice' waits for hear() as Steve's voice reaches it. `heard` lists sentences
+   * of this turn already audible when the sequence arrived; earlier sentences have passed, so their cues are skipped.
+   */
+  play({ id, cues, anchor = null, turnId = null, sentenceStartsMs = [] }, startTime, heard = new Map()) {
     this.stop();
     this.id = id;
     this.startTime = startTime;
+    this.anchor = anchor;
+    this.turnId = turnId;
+    this.anchors = new Map();
+    if (anchor === 'estimate') this.estimate(sentenceStartsMs, startTime);
+    this.sentenceStartsMs = sentenceStartsMs;
+    const latest = anchor === 'voice' && heard.size ? Math.max(...heard.keys()) : 0;
+    if (latest) this.anchors.set(latest, startTime);
     this.cues = cues.map(cue => ({
       ...cue,
       status: 'queued',
@@ -34,6 +46,37 @@ export class CueTimeline {
         region, id: cue.id, weight: 0, override: 0, ...(cue.tracks?.[region] ?? { motion: cue.motion }),
       })),
     }));
+    for (const cue of this.cues) if (cue.sentence < latest) this.skip(cue);
+  }
+
+  /** Steve's voice reached a sentence of this turn. */
+  hear(turnId, sentence, now) {
+    if (this.anchor !== 'voice' || turnId !== this.turnId || this.anchors.has(sentence)) return;
+    this.anchors.set(sentence, now);
+  }
+
+  /** The voice fell back to a whole clip that starts now: time the sentences not yet heard from the estimates. */
+  estimate(sentenceStartsMs, from) {
+    this.anchor = 'estimate';
+    sentenceStartsMs.forEach((ms, index) => {
+      if (!this.anchors.has(index + 1)) this.anchors.set(index + 1, from + ms);
+    });
+  }
+
+  /** Steve stopped talking: cues still waiting for a sentence will never get one. */
+  abandon(turnId) {
+    if (!this.id || this.anchor !== 'voice' || turnId !== this.turnId) return;
+    for (const cue of this.cues) if (cue.status === 'queued' && cue.sentence && !this.anchors.has(cue.sentence)) this.skip(cue);
+  }
+
+  skip(cue) {
+    cue.status = 'skipped';
+    this.events.push({ id: this.id, index: cue.index, status: 'skipped' });
+  }
+
+  /** When a cue's clock starts, or undefined while it still waits for its sentence. */
+  baseTime(cue) {
+    return this.anchor && cue.sentence ? this.anchors.get(cue.sentence) : this.startTime;
   }
 
   stop(id = this.id) {
@@ -66,11 +109,15 @@ export class CueTimeline {
     }
     if (!this.id) return frame;
 
-    const elapsed = now - this.startTime;
     let pending = false;
     for (const cue of this.cues) {
       if (cue.status === 'played' || cue.status === 'skipped') continue;
-      const age = elapsed - cue.startMs;
+      const base = this.baseTime(cue);
+      if (base === undefined) {
+        pending = true;
+        continue;
+      }
+      const age = now - base - cue.startMs;
       if (age >= cue.durationMs) {
         cue.status = cue.status === 'playing' ? 'played' : 'skipped';
         this.events.push({ id: this.id, index: cue.index, status: cue.status });

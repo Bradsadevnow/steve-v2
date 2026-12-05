@@ -152,11 +152,13 @@ const stageSpeech = createStageSpeech({
     }
   },
 });
+// The first stage reports what the stage played. A hidden tab draws no frames and never reports, so the
+// stage with Steve's voice goes first while it is on screen, then any other visible stage.
 function getPerformanceStages() {
   const voiceOwner = stageSpeech.getOwner();
   const stages = [...clients].filter(client => client.role === 'stage' && client.performanceReady && client.readyState === 1);
-  if (stages.includes(voiceOwner)) return [voiceOwner, ...stages.filter(stage => stage !== voiceOwner)];
-  return stages;
+  const rank = stage => (stage.visible === false ? 2 : 0) + (stage === voiceOwner ? 0 : 1);
+  return stages.sort((a, b) => rank(a) - rank(b));
 }
 
 // A stage page loaded before streaming existed ignores voice chunks; it gets the clip voice instead.
@@ -180,6 +182,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { voiceEn
 process.once('exit', () => voiceEngine.stop());
 const stagePerformance = createStagePerformance({
   getStages: getPerformanceStages,
+  voiceStage: () => stageSpeech.getOwner(),
   publish(payload) {
     const message = JSON.stringify(payload);
     for (const client of clients) if (client.role === 'controls' && client.readyState === 1) client.send(message);
@@ -219,7 +222,10 @@ function getClientCounts() {
     else if (client.role === 'controls') controls += 1;
     else if (client.role === 'agent') agents += 1;
   }
-  return { stages, controls, agents };
+  const owner = stageSpeech.getOwner();
+  const stageList = [...clients].filter(client => client.readyState === 1 && client.role === 'stage')
+    .map(client => ({ voice: client === owner, ready: Boolean(client.performanceReady), visible: client.visible !== false }));
+  return { stages, controls, agents, stageList };
 }
 
 function broadcast(payload) {
@@ -542,9 +548,13 @@ const server = http.createServer(async (req, res) => {
         if (chatsInProgress || impulseTimer || stagePerformance.active || performance.now() < deliveryUntil) {
           return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish the live turn or movement.' });
         }
-        const id = stagePerformance.play(cues.map(({ id, intensity, startMs, holdMs }) => ({
-          id, intensity, startMs: single ? 0 : startMs, holdMs,
-        })));
+        // A replayed sequence keeps its sentences, timed by the estimates recorded with the turn.
+        const sentenceStartsMs = [];
+        for (const cue of cues) if (cue.sentence) sentenceStartsMs[cue.sentence - 1] = cue.sentenceAtMs ?? 0;
+        for (let i = 0; i < sentenceStartsMs.length; i++) sentenceStartsMs[i] ??= sentenceStartsMs[i - 1] ?? 0;
+        const id = stagePerformance.play(cues.map(({ id, intensity, startMs, holdMs, sentence }) => ({
+          id, intensity, startMs: single ? 0 : startMs, holdMs, ...(!single && sentence && { sentence }),
+        })), null, single ? {} : { sentenceStartsMs });
         manualStageRevision++;
         return sendJson(res, 200, { ok: true, id });
       }
@@ -833,11 +843,12 @@ const server = http.createServer(async (req, res) => {
             broadcast({ type: 'stage_delivery', turnId: trace.id, ...options.delivery, durationMs });
           }
         },
-        playPerformance: (cues, trace) => {
+        playPerformance: (cues, trace, { text } = {}) => {
           if (cues.length) {
             try {
               if (stageRevision !== manualStageRevision) throw new Error('Manual stage control took priority.');
-              stagePerformance.play(cues, trace);
+              // Gestures land on their sentences as the stage hears them, or on estimates when the voice is off.
+              stagePerformance.play(cues, trace, { text, voice: Boolean(voiceTurn && !voiceTurn.outcome) });
             } catch (error) {
               recordBehaviorEvent(trace, 'performance', { status: 'skipped', reason: error.message,
                 cues: cues.map(cue => ({ ...cue, label: cue.id, status: 'skipped' })) });
@@ -1027,6 +1038,7 @@ wss.on('connection', (ws) => {
       ws.role = ['stage', 'controls', 'agent'].includes(msg.role) ? msg.role : 'unknown';
       ws.performanceReady = ws.role === 'stage' && msg.performanceReady === true;
       ws.voiceStream = ws.role === 'stage' && msg.voiceStream === true;
+      ws.visible = msg.visible !== false;
       broadcast({ type: 'presence', state });
       if (ws.role === 'controls' || ws.role === 'stage') {
         ws.send(JSON.stringify(stageSpeech.getState(ws.role === 'stage' ? ws : undefined)));
@@ -1058,6 +1070,11 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'voice_played' && ws.role === 'stage' && ws === stageSpeech.getOwner()) {
       voiceStream.played({ turnId: String(msg.turnId), seq: Number(msg.seq), complete: msg.complete === true });
+      return;
+    }
+
+    if (msg.type === 'stage_visibility' && ws.role === 'stage') {
+      ws.visible = msg.visible !== false;
       return;
     }
 
