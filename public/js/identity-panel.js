@@ -54,7 +54,7 @@ export class IdentityPanel {
     this.versions.innerHTML = '';
     if (!written.length) {
       const empty = this.document.createElement('li');
-      empty.className = 'memory-empty';
+      empty.className = 'memory-empty cute-empty';
       empty.textContent = 'No notes approved yet.';
       this.versions.append(empty);
     }

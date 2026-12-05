@@ -14,6 +14,7 @@ import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLa
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { IdentityPanel } from '../public/js/identity-panel.js';
+import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog } from '../server/reactions.mjs';
@@ -351,6 +352,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
+    // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
+    initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -760,4 +763,23 @@ test('snapshots read as words, not folder names', () => {
   assert.equal(snapshotTime('not-a-snapshot'), '');
   assert.deepEqual(snapshotCounts({ memories: 1, pendingSuggestions: 0, links: null, conversations: 7, dreams: 2 }),
     ['1 memory', '7 conversations', '2 dreams']);
+});
+
+test('sparkle reads feelings from reaction ids and starts at Cozy unless motion is reduced', () => {
+  assert.equal(feelingOf('curious.unexplored_consequence'), 'curious');
+  assert.equal(feelingOf('Amused'), 'amused');
+  assert.equal(feelingOf(null), '');
+  assert.deepEqual(SPARKLE_LEVELS, ['off', 'cozy', 'max']);
+  assert.equal(sparkleLevel(), 'cozy');
+  const saved = new Map([['steve.sparkle', 'max']]);
+  globalThis.localStorage = { getItem: key => saved.get(key) ?? null };
+  try {
+    assert.equal(sparkleLevel(), 'max');
+    saved.set('steve.sparkle', 'bogus');
+    globalThis.matchMedia = () => ({ matches: true });
+    assert.equal(sparkleLevel(), 'off', 'reduced motion starts with no glitter');
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.matchMedia;
+  }
 });

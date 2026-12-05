@@ -1,3 +1,5 @@
+import { burstFrom, feelingOf } from './sparkle.js';
+
 export const AFFECT_STATS = {
   valence: { label: 'Valence', help: 'How positive or negative Steve feels (−1 to 1). Higher values open his chest and ease his shoulders back. Lower values draw him inward.' },
   arousal: { label: 'Arousal', help: 'How activated Steve feels (0 to 1). Higher values bring him upright and forward and make breathing more visible. Lower values let him settle.' },
@@ -59,6 +61,9 @@ export class SteveSidebar {
       const label = affect.mood.charAt(0).toUpperCase() + affect.mood.slice(1);
       this.mood.textContent = label;
       this.toggle.textContent = 'Steve · ' + label;
+      // The mood colours the aura around his name.
+      this.mood.dataset.mood = affect.mood;
+      this.toggle.dataset.mood = affect.mood;
     }
     let hasStats = false;
     for (const stat of this.stats) {
@@ -97,6 +102,8 @@ export class SteveSidebar {
     this.reactionTurn.textContent = `Turn #${turn.trace_number}`;
     this.reactionTurn.setAttribute('aria-label', `Inspect turn ${turn.trace_number}`);
     this.appraisal.hidden = !turn.trace_reaction;
+    if (turn.trace_reaction) this.appraisal.dataset.feeling = feelingOf(turn.trace_reaction);
+    else delete this.appraisal.dataset.feeling;
     this.appraisal.textContent = turn.trace_reaction
       ? [turn.trace_reaction[0].toUpperCase() + turn.trace_reaction.slice(1),
         Number.isFinite(turn.trace_intensity) ? `${turn.trace_intensity}/5` : ''].filter(Boolean).join(' · ')
@@ -106,6 +113,10 @@ export class SteveSidebar {
     const cues = this.replyPlayback?.cues || [];
     const observed = cues.filter(cue => Object.hasOwn(labels, cue.status));
     this.cues.innerHTML = '';
+    // A move that just started playing on the stage pops in.
+    const first = this.shownCues === undefined;
+    const before = this.shownCues ?? new Set();
+    this.shownCues = new Set(observed.map(cue => `${turn.trace_id}:${cue.index}`));
     for (const cue of observed) {
       const row = this.document.createElement('li');
       const name = this.document.createElement('span');
@@ -115,6 +126,10 @@ export class SteveSidebar {
       status.textContent = labels[cue.status];
       row.append(name, status);
       this.cues.append(row);
+      if (!first && !before.has(`${turn.trace_id}:${cue.index}`)) {
+        status.classList.add('is-popping');
+        burstFrom(status, { count: 7, speed: 90, size: 4 });
+      }
     }
     this.reactionStatus.textContent = observed.length ? ''
       : cues.some(cue => cue.status === 'queued') ? 'Waiting for the stage…' : 'No stage cue played.';

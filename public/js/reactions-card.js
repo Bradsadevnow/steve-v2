@@ -1,4 +1,6 @@
 // Recent turns as Steve read them: the appraisal's reactions and the cues the model returned.
+import { burstFrom, feelingOf } from './sparkle.js';
+
 const title = value => String(value || '').replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
 const outcome = { played: '✓ played', playing: '▶ playing', queued: '… queued', skipped: '⨯ skipped', interrupted: '⏹ interrupted' };
 const SHOWN = 8;
@@ -9,6 +11,8 @@ export class ReactionsCard {
     this.list = document.getElementById('reactions-list');
     this.onSelect = onSelect;
     this.latestId = null;
+    // Cue outcomes already shown, so only a move that just played pops.
+    this.seen = null;
     this.load();
   }
 
@@ -40,9 +44,12 @@ export class ReactionsCard {
   }
 
   render(turns) {
+    const firstRender = this.seen === null;
+    this.seen ??= new Set();
+    const popped = [];
     this.list.innerHTML = '';
     if (!turns.length) {
-      this.list.append(this.el('p', 'Steve’s reactions show up here after he replies.', 'subtext'));
+      this.list.append(this.el('p', 'Steve’s reactions show up here after he replies.', 'subtext cute-empty'));
       return;
     }
     for (const turn of turns) {
@@ -52,17 +59,31 @@ export class ReactionsCard {
       row.addEventListener('click', () => this.onSelect?.({ id: turn.id, number: turn.number }));
       const head = this.el('div', undefined, 'reaction-row-head');
       head.append(this.el('span', `#${turn.number}`, 'subtext'));
-      head.append(this.el('span', turn.reaction ? `${title(turn.reaction)} · ${turn.intensity ?? '—'}/5` : 'No appraisal', 'activity-pill'));
-      if (turn.secondaryReaction) head.append(this.el('span', `2nd · ${title(turn.secondaryReaction)}`, 'pill'));
+      const feeling = this.el('span', turn.reaction ? `${title(turn.reaction)} · ${turn.intensity ?? '—'}/5` : 'No appraisal', 'activity-pill');
+      if (turn.reaction) feeling.dataset.feeling = feelingOf(turn.reaction);
+      head.append(feeling);
+      if (turn.secondaryReaction) {
+        const second = this.el('span', `2nd · ${title(turn.secondaryReaction)}`, 'pill');
+        second.dataset.feeling = feelingOf(turn.secondaryReaction);
+        head.append(second);
+      }
       row.append(head);
       const cues = turn.playback?.cues || [];
       if (!cues.length) row.append(this.el('p', 'No cues returned', 'subtext'));
       for (const cue of cues) {
         const line = this.el('p', undefined, 'reaction-cue');
-        line.append(this.el('span', cue.label || title(cue.id)), this.el('span', outcome[cue.status] || title(cue.status), `reaction-cue-status is-${cue.status}`));
+        const status = this.el('span', outcome[cue.status] || title(cue.status), `reaction-cue-status is-${cue.status}`);
+        line.append(this.el('span', cue.label || title(cue.id)), status);
         row.append(line);
+        const key = `${turn.id}:${cue.index}:${cue.status}`;
+        if (cue.status === 'played' && !this.seen.has(key) && !firstRender) popped.push(status);
+        this.seen.add(key);
       }
       this.list.append(row);
+    }
+    for (const status of popped) {
+      status.classList.add('is-popping');
+      burstFrom(status, { count: 7, speed: 90, size: 4 });
     }
   }
 }

@@ -44,7 +44,12 @@ export class DreamControls {
     this.status.textContent = this.statusText();
     for (const record of this.archive.querySelectorAll('details[open]')) this.openIds.add(record.dataset.id);
     this.archive.innerHTML = '';
-    if (!dreams.length) this.archive.textContent = 'No dreams yet.';
+    if (!dreams.length) {
+      const empty = this.document.createElement('p');
+      empty.className = 'subtext cute-empty';
+      empty.textContent = 'No dreams yet. Sweet ones are coming.';
+      this.archive.append(empty);
+    }
     dreams.forEach((item, index) => {
       const record = this.document.createElement('details');
       record.className = 'dream-record';

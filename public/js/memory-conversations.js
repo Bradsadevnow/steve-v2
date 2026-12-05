@@ -1,3 +1,5 @@
+import { sendToSky } from './sparkle.js';
+
 const endpoint = '/api/memory/exchanges';
 const actionLabel = { new: 'New memory', support: 'More evidence', correction: 'Possible correction' };
 const dateTime = timestamp => new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -300,7 +302,10 @@ export class MemoryConversations {
         const button = element(this.document, 'button', label, `btn sm ${decision === 'approved' ? 'primary' : 'quiet'}`);
         button.type = 'button';
         button.disabled = Boolean(this.busy);
-        button.addEventListener('click', () => this.decide(proposal.id, decision));
+        button.addEventListener('click', () => {
+          if (decision === 'approved') sendToSky(button);
+          this.decide(proposal.id, decision);
+        });
         actions.append(button);
       }
       row.append(actions);

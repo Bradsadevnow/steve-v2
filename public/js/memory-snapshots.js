@@ -83,7 +83,7 @@ export class SnapshotsPanel {
     this.list.innerHTML = '';
     if (!snapshots.length) {
       const empty = this.document.createElement('li');
-      empty.className = 'snapshot-empty';
+      empty.className = 'snapshot-empty cute-empty';
       empty.textContent = 'No snapshots yet. Steve saves one before every consolidation run, or save one now.';
       this.list.append(empty);
     }

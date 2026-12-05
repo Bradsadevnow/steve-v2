@@ -11,6 +11,32 @@ import { appendMemoryEvidence, MemoryConversations } from './memory-conversation
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
 import { IdentityPanel } from './identity-panel.js';
+import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
+
+initSparkle();
+const SPARKLE_HELP = {
+  off: 'No glitter or motion. Everything still works the same.',
+  cozy: 'Drifting stars, a glitter trail behind your cursor, little bursts when Steve replies, and some wiggle.',
+  max: 'All of it, bigger, with an extra-thick glitter trail.',
+};
+const sparkleButtons = document.querySelectorAll('[data-sparkle-level]');
+function renderSparkleLevel() {
+  const current = sparkleLevel();
+  for (const button of sparkleButtons) {
+    const active = button.dataset.sparkleLevel === current;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  document.getElementById('sparkle-level-help').textContent = SPARKLE_HELP[current];
+}
+for (const button of sparkleButtons) {
+  button.addEventListener('click', () => {
+    setSparkleLevel(button.dataset.sparkleLevel);
+    renderSparkleLevel();
+    burstFrom(button, { count: 16 });
+  });
+}
+renderSparkleLevel();
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -180,6 +206,9 @@ const memoryConversations = new MemoryConversations(document, {
 // A finished run leaves suggestions in conversations, links on the map, and maybe a new identity proposal.
 const consolidation = new ConsolidationPanel(document, {
   onFinished: () => {
+    // A finished run gets a shower of stars over the map, or over the consolidation card.
+    const sky = document.getElementById('memory-sky');
+    fireworks(sky && !sky.closest('[hidden]') ? sky : document.querySelector('.consolidate-card') || document.body);
     memoryConversations.load();
     dreams.load();
     snapshots.load();
@@ -246,6 +275,12 @@ function showView(view) {
   startersPanel.hidden = view !== 'starters';
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
+    // A newly picked tab bounces and throws a few stars.
+    if (active && !button.classList.contains('active')) {
+      button.classList.add('just-picked');
+      button.addEventListener('animationend', () => button.classList.remove('just-picked'), { once: true });
+      burstFrom(button, { count: 8, speed: 110, size: 4 });
+    }
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
@@ -398,8 +433,8 @@ function renderChat(turns = []) {
     && ['conversation_starters', 'premise_deck'].includes(turn.activity_id || turn.activity?.activity_id)));
   if (!visibleTurns.length) {
     const empty = document.createElement('div');
-    empty.className = 'chat-empty';
-    empty.textContent = 'Say hey to Steve.';
+    empty.className = 'chat-empty cute-empty';
+    empty.textContent = 'Say hey to Steve. He’s been waiting.';
     chatLog.appendChild(empty);
     return;
   }
@@ -423,6 +458,7 @@ function renderChat(turns = []) {
       inspect.type = 'button';
       inspect.className = 'turn-inspect';
       inspect.textContent = t.trace_reaction || 'Turn details';
+      if (t.trace_reaction) inspect.dataset.feeling = feelingOf(t.trace_reaction);
       inspect.setAttribute('aria-label', `Inspect turn ${t.trace_number}${t.trace_reaction ? `, ${t.trace_reaction}` : ''}`);
       inspect.addEventListener('click', () => behavior.openDetail(t.trace_id));
       const recallButton = document.createElement('button');
@@ -454,8 +490,8 @@ function renderProposals(items = []) {
   proposalsList.innerHTML = '';
   if (!items.length) {
     const empty = document.createElement('div');
-    empty.className = 'memory-empty';
-    empty.textContent = '✦ All caught up — no pending memory proposals.';
+    empty.className = 'memory-empty cute-empty';
+    empty.textContent = 'All caught up. No memories waiting for you.';
     proposalsList.appendChild(empty);
     return;
   }
@@ -483,7 +519,10 @@ function renderProposals(items = []) {
     const approveBtn = document.createElement('button');
     approveBtn.className = 'btn sm primary';
     approveBtn.textContent = 'Approve';
-    approveBtn.addEventListener('click', () => reviewProposal(p.id, 'approved'));
+    approveBtn.addEventListener('click', () => {
+      sendToSky(approveBtn);
+      reviewProposal(p.id, 'approved');
+    });
 
     const rejectBtn = document.createElement('button');
     rejectBtn.className = 'btn sm quiet';
@@ -638,8 +677,8 @@ function renderIdentityDossier(markdown = '') {
   const raw = String(markdown || '').trim();
   if (!raw || raw.endsWith('- No sleep-cycle notes yet.')) {
     const empty = document.createElement('div');
-    empty.className = 'memory-empty';
-    empty.textContent = 'No learned notes yet.';
+    empty.className = 'memory-empty cute-empty';
+    empty.textContent = 'No learned notes yet. He’s still figuring himself out.';
     identityDossier.appendChild(empty);
     return;
   }
@@ -970,9 +1009,19 @@ async function sendChat({ openingContextId } = {}) {
     thinkingSummary.textContent = chatStatus.textContent === 'Error' ? 'Steve’s thinking · interrupted' : 'Steve’s thinking';
     thinkingPanel.hidden = !thinkingDraft;
     if (currentBrain) renderChat(currentBrain.stmTurns || []);
+    if (chatStatus.textContent !== 'Error') celebrateReply();
     syncChatAvailability();
     if (!conversation.hidden) chatInput.focus();
   }
+}
+
+/** Steve's newest reply lands with a glow and a burst of stars from his name. */
+function celebrateReply() {
+  const bubble = [...chatLog.querySelectorAll('.chat-bubble.assistant')].at(-1);
+  if (!bubble) return;
+  bubble.classList.add('just-arrived');
+  bubble.addEventListener('animationend', () => bubble.classList.remove('just-arrived'), { once: true });
+  burstFrom(bubble.querySelector('.chat-head strong'), { count: 16, speed: 160 });
 }
 
 async function reviewProposal(id, decision) {

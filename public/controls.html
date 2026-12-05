@@ -140,7 +140,7 @@
             </div>
             <div id="chat-live" class="chat-live" hidden aria-busy="false">
               <div id="live-user-bubble" class="chat-bubble user"><div id="live-user-label" class="chat-head">You</div><div id="live-user" class="chat-body"></div></div>
-              <div class="chat-bubble assistant"><div class="chat-head" id="live-label">Steve · replying…</div><div id="live-dialogue" class="chat-body"></div></div>
+              <div class="chat-bubble assistant"><div class="chat-head"><span id="live-label">Steve · replying…</span><span class="thinking-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i></span></div><div id="live-dialogue" class="chat-body"></div></div>
             </div>
           </div>
           <div class="composer">
@@ -539,6 +539,20 @@
 
       <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
         <h1 id="settings-title">Settings</h1>
+        <details id="sparkle-settings" class="settings-group" open>
+          <summary><span aria-hidden="true">✨</span> Sparkle</summary>
+          <div class="settings-content stack">
+            <div class="card">
+              <span class="field-label" id="sparkle-level-label">How much glitter</span>
+              <div class="row sparkle-levels" role="group" aria-labelledby="sparkle-level-label">
+                <button class="seg-btn" type="button" data-sparkle-level="off" aria-pressed="false">Off</button>
+                <button class="seg-btn" type="button" data-sparkle-level="cozy" aria-pressed="false">Cozy</button>
+                <button class="seg-btn" type="button" data-sparkle-level="max" aria-pressed="false">Max ✨</button>
+              </div>
+              <p id="sparkle-level-help" class="subtext"></p>
+            </div>
+          </div>
+        </details>
         <details class="settings-group">
           <summary><span aria-hidden="true">✧</span> Chat &amp; model</summary>
           <div class="settings-content stack">
