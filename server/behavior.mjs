@@ -115,10 +115,13 @@ export function getBehaviorDetail(id) {
   const dreamText = db.prepare('SELECT summary AS text FROM dreams WHERE id = ?');
   return {
     turn: { ...turn, ...JSON.parse(summary_json) }, dialogue,
-    events: events.map(event => event.kind !== 'recall' ? event : { ...event,
-      data: { ...event.data, selected: event.data.selected.map(item => ({
+    events: events.map(event => {
+      if (event.kind !== 'recall') return event;
+      const withText = items => (items || []).map(item => ({
         ...item, text: (item.kind === 'dream' ? dreamText : factText).get(item.id)?.text,
-      })) } }),
+      }));
+      return { ...event, data: { ...event.data, selected: withText(event.data.selected), skipped: withText(event.data.skipped) } };
+    }),
     feedback: db.prepare('SELECT * FROM behavior_feedback WHERE turn_id = ? ORDER BY id').all(String(id)).map(serializeFeedback),
   };
 }

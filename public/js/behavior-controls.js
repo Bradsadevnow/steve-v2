@@ -545,7 +545,7 @@ export class BehaviorControls {
         recall.strategy === 'hybrid' ? 'Search used meaning and words.' : null,
         ...recall.selected.map(item => {
           const reaction = item.bucket === 'primary' ? recall.primaryReaction : item.bucket === 'secondary' ? recall.secondaryReaction : null;
-          return [`${title(item.kind)} #${item.id}`, reaction ? `${title(item.bucket)} · ${title(reaction)}` : item.bucket ? 'Context match' : null,
+          return [`${title(item.kind)} #${item.id}`, reaction ? `${title(item.bucket)} · ${title(reaction)}` : item.bucket === 'cross' ? 'Cross-emotion match' : item.bucket ? 'Context match' : null,
             `${item.matches + (item.keywordMatches || 0)} word matches`, item.similarity == null ? null : `${Math.round(item.similarity * 100)}% semantic similarity`,
           ].filter(Boolean).join(' · ') + (item.text ? `\n${item.text}` : '');
         }),

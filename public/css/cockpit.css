@@ -126,8 +126,31 @@ h1, h2, h3, .btn, .view-btn, summary { font-family: var(--label); }
 
 main { width: min(100% - 48px, 1180px); margin: 25px auto 32px; }
 .conversation { display: grid; gap: 20px; }
-#workspace[data-view="chat"] .conversation { max-width: 1160px; margin: auto; grid-template-columns: minmax(0, 1fr) minmax(240px, 280px); grid-template-areas: "chat steve"; align-items: start; }
+#workspace[data-view="chat"] .conversation { max-width: 1400px; margin: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(240px, 280px); grid-template-areas: "chat recall steve"; align-items: start; }
 #workspace[data-view="chat"] .chat-panel { grid-area: chat; }
+main#workspace[data-view="chat"] { width: min(100% - 48px, 1400px); }
+@media (max-width: 1100px) and (min-width: 761px) {
+  #workspace[data-view="chat"] .conversation { grid-template-columns: minmax(0, 1fr) minmax(240px, 280px); grid-template-areas: "chat steve" "recall recall"; }
+  .recall-panel { height: auto; max-height: 70dvh; }
+}
+.recall-panel {
+  grid-area: recall; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  height: clamp(410px, calc(100dvh - 149px), 980px);
+  border: 1px solid var(--border); border-radius: 22px; background: var(--panel);
+}
+.recall-top { display: flex; align-items: baseline; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.recall-top h2 { font-size: 1.18rem; margin: 0; }
+.recall-top .btn { margin-left: auto; }
+.recall-body { overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 10px; padding: 16px 18px; background: var(--well); border-radius: 0 0 22px 22px; }
+.recall-body p { margin: 0; }
+.recall-read { display: flex; flex-wrap: wrap; gap: 6px; }
+.recall-group { display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--border); }
+.recall-group h3 { margin: 0; }
+.recall-memory { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; }
+.recall-text { font-size: .9rem; }
+.recall-reason { font-size: .78rem; color: #ffe0ab; }
+.recall-skipped .recall-memory { opacity: .82; border-style: dashed; }
+.chat-head .turn-recall { margin-left: auto; }
 .steve-sidebar { grid-area: steve; min-width: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
 .steve-sidebar-body { display: grid; gap: 14px; padding: 14px; }
 .steve-sidebar h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 1.05rem; }
@@ -805,7 +828,8 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   .premise-list { max-height: 23dvh; }
 }
 @media (max-width: 760px) {
-  #workspace[data-view="chat"] .conversation { grid-template-columns: minmax(0, 1fr); grid-template-areas: "steve" "chat"; gap: 10px; }
+  #workspace[data-view="chat"] .conversation { grid-template-columns: minmax(0, 1fr); grid-template-areas: "steve" "chat" "recall"; gap: 10px; }
+  .recall-panel { height: auto; max-height: 70dvh; }
   .steve-sidebar .steve-sidebar-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; }
   .steve-sidebar-toggle::after { content: '+'; }
   .steve-sidebar-toggle[aria-expanded='true']::after { content: '−'; }

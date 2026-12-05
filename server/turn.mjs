@@ -198,7 +198,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   const recalled = searchMemories(queryText, appraisal, vector);
   recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy,
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
-    selected: recalled.details });
+    selected: recalled.details, skipped: recalled.skipped });
   const availableCues = appraisalCues(appraisal);
 
   const { systemPrompt, promptVersion } = buildSystemPrompt({

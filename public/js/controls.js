@@ -4,6 +4,7 @@ import { SteveSidebar } from './steve-sidebar.js';
 import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
 import { DreamControls } from './dream-controls.js';
+import { RecallPanel } from './recall-panel.js';
 import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 
@@ -163,6 +164,7 @@ const behaviorPanel = document.getElementById('behavior-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
+const recallPanel = new RecallPanel(document);
 const memoryGraph = new MemoryGraph(document, {
   activityLabel: memoryActivityLabel,
   renderMemory: renderMemoryRecord,
@@ -362,7 +364,13 @@ function renderChat(turns = []) {
       inspect.textContent = t.trace_reaction || 'Turn details';
       inspect.setAttribute('aria-label', `Inspect turn ${t.trace_number}${t.trace_reaction ? `, ${t.trace_reaction}` : ''}`);
       inspect.addEventListener('click', () => behavior.openDetail(t.trace_id));
-      head.append(inspect);
+      const recallButton = document.createElement('button');
+      recallButton.type = 'button';
+      recallButton.className = 'turn-inspect turn-recall';
+      recallButton.textContent = 'Recall';
+      recallButton.setAttribute('aria-label', `Show recall for turn ${t.trace_number}`);
+      recallButton.addEventListener('click', () => recallPanel.show({ id: t.trace_id, number: t.trace_number }));
+      head.append(recallButton, inspect);
     }
 
     const body = document.createElement('div');
@@ -755,6 +763,7 @@ function renderBrain(brain) {
   if (!brain) return;
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
+  if (latest) recallPanel.observeLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   currentBrain = brain;
   renderActivity(brain);

@@ -116,6 +116,11 @@ export async function prepareMemoryQuery(queryText) {
   return embedMemoryText(queryText.slice(0, 1200));
 }
 
+// Strong enough relevance lets a memory cross emotions: it can be recalled even when its reaction
+// tags don't match this turn's primary or secondary reaction.
+const CROSS_EMOTION_MATCHES = 2;
+const CROSS_EMOTION_SIMILARITY = 0.5;
+
 export function searchMemories(queryText, appraisal, vector = null) {
   const query = terms(queryText);
   const keywords = terms((appraisal.keywords || []).join(' '));
@@ -127,32 +132,43 @@ export function searchMemories(queryText, appraisal, vector = null) {
   for (const memory of listMemoryLibrary()) {
     if (!memory.recallEligible) continue;
     const words = [...terms(memoryText(memory))];
+    const matchedWords = [...new Set(words.filter(word => query.has(word) || keywords.has(word)))];
     const matches = words.filter(word => query.has(word)).length;
     const keywordMatches = words.filter(word => keywords.has(word)).length;
     const distance = distances.get(memory.id);
     const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
     if (!matches && !keywordMatches && !(similarity >= 0.42)) continue;
-    candidates.push({ memory, matches, keywordMatches, similarity,
+    candidates.push({ memory, matches, keywordMatches, similarity, matchedWords,
       score: Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3 - memory.recentlyUsed * 1.25 });
   }
   candidates.sort((a, b) => b.score - a.score || b.memory.date.localeCompare(a.memory.date) || b.memory.id - a.memory.id);
 
+  const strong = item => item.matchedWords.length >= CROSS_EMOTION_MATCHES || item.similarity >= CROSS_EMOTION_SIMILARITY;
+  const tagged = memory => Boolean(appraisal.reaction && memory.reactions.length);
+  const passes = {
+    secondary: item => Boolean(appraisal.secondaryReaction) && item.memory.reactions.includes(appraisal.secondaryReaction),
+    primary: item => Boolean(appraisal.reaction) && item.memory.reactions.includes(appraisal.reaction),
+    context: item => !tagged(item.memory) || strong(item),
+  };
   const included = new Set();
   const sourceTurns = new Set();
   const texts = new Set();
+  const blocked = new Map();
   let remainingTokens = 600;
-  function pick(bucket, max, accepts) {
+  function pick(bucket, max) {
     const picked = [];
     for (const preferVariety of [true, false]) {
       for (const item of candidates) {
         if (picked.length >= max) break;
         const { memory } = item;
-        if (included.has(memory.id) || !accepts(memory)) continue;
+        if (included.has(memory.id) || !passes[bucket](item)) continue;
         if (preferVariety && memory.sources.some(turn => sourceTurns.has(turn.id))) continue;
         const text = normalizedMemory(memory.fact);
         const tokens = estimateTokens(memory.fact) + 24;
-        if (texts.has(text) || tokens > remainingTokens) continue;
-        picked.push({ ...item, bucket });
+        if (texts.has(text)) { blocked.set(memory.id, 'duplicate'); continue; }
+        if (tokens > remainingTokens) { blocked.set(memory.id, 'budget'); continue; }
+        const crossed = bucket === 'context' && tagged(memory);
+        picked.push({ ...item, bucket: crossed ? 'cross' : bucket });
         remainingTokens -= tokens;
         included.add(memory.id);
         texts.add(text);
@@ -162,16 +178,23 @@ export function searchMemories(queryText, appraisal, vector = null) {
     return picked;
   }
 
-  const second = appraisal.secondaryReaction ? pick('secondary', 3, memory => memory.reactions.includes(appraisal.secondaryReaction)) : [];
-  const primary = appraisal.reaction ? pick('primary', 7, memory => memory.reactions.includes(appraisal.reaction)) : [];
-  const context = pick('context', 7 - primary.length, memory => !appraisal.reaction || !memory.reactions.length);
+  const second = pick('secondary', 3);
+  const primary = pick('primary', 7);
+  const context = pick('context', 7 - primary.length);
   const selected = [...primary, ...second, ...context];
+  const explain = ({ memory, matches, keywordMatches, similarity, matchedWords, score }) => ({
+    id: memory.id, kind: memory.kind, matches, keywordMatches, matchedWords: matchedWords.slice(0, 8),
+    similarity: similarity === null ? null : Number(similarity.toFixed(3)), score: Number(score.toFixed(2)),
+    reactions: memory.reactions, recentlyUsed: memory.recentlyUsed > 0,
+  });
+  const skipped = candidates.filter(item => !included.has(item.memory.id)).slice(0, 6).map(item => ({
+    ...explain(item), injected: false,
+    reason: blocked.get(item.memory.id) || (Object.values(passes).some(accepts => accepts(item)) ? 'slots' : 'reaction'),
+  }));
   return {
     candidates: candidates.length, memories: selected.map(item => item.memory),
     strategy: distances.size ? 'hybrid' : 'keywords',
-    details: selected.map(({ memory, bucket, matches, keywordMatches, similarity }) => ({
-      id: memory.id, kind: memory.kind, bucket, matches, keywordMatches,
-      similarity: similarity === null ? null : Number(similarity.toFixed(3)), injected: true,
-    })),
+    details: selected.map(item => ({ ...explain(item), bucket: item.bucket, injected: true })),
+    skipped,
   };
 }

@@ -175,6 +175,8 @@ test('saved conversation extraction is single-run, preserves exact evidence, and
     assertOpenAiJsonRule(body);
     const { turns } = JSON.parse(body.messages[1].content);
     assert.ok(turns.every(turn => !Object.hasOwn(turn, 'generation')));
+    assert.ok(turns.every(turn => turn.speaker === { user: 'User', assistant: 'Steve' }[turn.role]), 'GPT is told who is the user and who is Steve');
+    assert.match(body.messages[0].content, /Steve is never the user/);
     calls++;
     const proposals = waitForModel ? await new Promise(resolve => { finish = resolve; }) : nextProposals;
     return Response.json({ choices: [{ message: { content: JSON.stringify({ proposals }) }, finish_reason: 'stop' }] });
@@ -359,6 +361,16 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.deepEqual(searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' }).details, []);
   const ranked = searchMemories('Tomato salad dinner', { reaction: 'amused', secondaryReaction: 'curious' });
   assert.deepEqual(ranked.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'secondary'], [contextual.id, 'context']]);
+  const offMood = searchMemories('Tomato salad dinner', { reaction: 'sad', secondaryReaction: 'nervous' });
+  assert.deepEqual(offMood.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'context']]);
+  assert.deepEqual(offMood.skipped.map(entry => [entry.id, entry.reason]), [[tagged.id, 'reaction']],
+    'a weak match tagged with other reactions is explained as a near miss');
+  const crossed = searchMemories('Tomato salad dinner', { reaction: 'sad', secondaryReaction: 'nervous', keywords: ['tomato laugh'] });
+  assert.deepEqual(crossed.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'context'], [tagged.id, 'cross']],
+    'a strong match crosses emotions');
+  assert.deepEqual([...crossed.details[1].matchedWords].sort(), ['laugh', 'tomato']);
+  assert.deepEqual(crossed.details[1].reactions.sort(), ['amused', 'curious']);
+  assert.deepEqual(crossed.skipped, []);
   const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
   for (let i = 0; i < 12; i++) {
     memory.admitFact({ key: `tomato_${i}`, fact: `Tomato debate alternative ${i}.`, sourceTurnIds: [turn.assistantTurn.id] });

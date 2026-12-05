@@ -30,6 +30,16 @@
 
     <main id="workspace" data-view="chat">
       <div id="conversation" class="conversation">
+        <section id="recall-panel" class="recall-panel" aria-labelledby="recall-title">
+          <div class="recall-top">
+            <h2 id="recall-title">Recall</h2>
+            <span id="recall-turn" class="subtext"></span>
+            <button id="recall-latest" class="btn quiet sm" type="button" hidden>Latest turn</button>
+          </div>
+          <div id="recall-body" class="recall-body" aria-live="polite">
+            <p class="subtext">After Steve replies, this shows which memories reached his prompt and why.</p>
+          </div>
+        </section>
         <aside id="steve-sidebar" class="steve-sidebar" aria-labelledby="steve-sidebar-title">
           <button id="steve-sidebar-toggle" class="btn quiet steve-sidebar-toggle" type="button" aria-controls="steve-sidebar-body" aria-expanded="false">Steve</button>
           <div id="steve-sidebar-body" class="steve-sidebar-body">
