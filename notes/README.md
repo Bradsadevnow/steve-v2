@@ -4,7 +4,11 @@ Keep project decisions and measurements here so another session can pick up the 
 
 - [README outline](readme-outline.md) — draft structure for the repository README.
 - [Feature inventory](../FEATURES.md) — current cockpit, stage, activity, memory, and model behavior.
-- [Latest session handoff (Dec 4, 2026)](handoff-2026-12-04.md) — saved conversation extraction, memory map, verified behavior, and restart checkpoint.
+- [Guide for coding agents](../AGENTS.md) — house rules, run and test, where code and art live.
+- [Latest session handoff (Dec 5, 2026)](handoff-2026-12-05-dream-theater.md) — expressiveness fixes, sentence-anchored gestures, sparkle, Dream Theater, and open threads for the art pass.
+- [Dream Theater spec](dream-theater.md) — how dreams become four-picture shows Steve performs, and Brad's decisions.
+- [Independent movement handoff (Dec 5, 2026)](handoff-2026-12-05-independent-movement.md) — independent gestures, holds, and the stacking benchmark.
+- [Session handoff (Dec 4, 2026)](handoff-2026-12-04.md) — saved conversation extraction, memory map, verified behavior, and restart checkpoint.
 - [Session handoff (Dec 3, 2026)](handoff-2026-12-03.md) — earlier cockpit state, deck and chat controls, comedy feedback, and voice experiments.
 - [Voice handoff (Dec 2, 2026)](handoff-2026-12-02.md): ready voice assets and startup steps for Phase 4.
 - [Working agreement](working-agreement.md): how Brad wants changes evaluated and explained.
@@ -12,7 +16,7 @@ Keep project decisions and measurements here so another session can pick up the 
 - [Inference investigation](inference-investigation.md): measurements, recommendations, and their tradeoffs.
 - [Activities and source records](activities.md): unified chat, the activity registry, and the memory trail.
 - [Reaction and performance plan](reaction-performance-plan.md): shared reaction labels, mood-driven movement, memory recall, and cockpit changes.
-- [Local voice setup](voice-implementation.md): Chatterbox model, saved reference voice, and stage playback.
+- [Local voice setup](voice-implementation.md): earlier voice notes (Chatterbox). Steve now uses a local VoxCPM2 engine; see the voice section of [FEATURES.md](../FEATURES.md#steves-voice).
 - [Streaming implementation](streaming-implementation.md): historical notes on streaming and the original thinking controls.
 - [Debate premise deck](../content/debate/README.md): the 66-card deck, draw order, and retired SSP frontend.
 - `measurements/`: machine-readable benchmark results supporting the investigation.
