@@ -410,7 +410,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'data/llm_config.json'), 'utf8'), /fixture-cloud-key/);
   const remembered = await runGovernedTurn({ message: 'Take up the tomato debate again.' });
   const recallPrompt = requests.at(-1).body.messages[0].content;
-  assert.match(recallPrompt, /Recalled memories/);
+  assert.match(recallPrompt, /What you remember/);
   assert.doesNotMatch(recallPrompt, /Buy new ski boots|Recent dreams|A mock tomato debate|stuck inside|catgirl/);
   assert.ok(remembered.receipt.recalledFactIds.length);
 
@@ -474,6 +474,9 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.equal(appraisalInput.activity, 'Open Conversation');
   const namePrompt = requests.at(-1).body.messages[0].content;
   assert.match(namePrompt, /\[confirmed fact; sources: operator\] The user's name is Brad\./);
+  assert.match(namePrompt, /Confirmed facts are true: rely on them, and answer from them when asked/,
+    'Steve is told to trust and use a recalled fact like his host’s name');
+  assert.doesNotMatch(namePrompt, /force them in|background for this reply/);
 
   await runGovernedTurn({ message: 'alright buddy. now can you give me a double take?',
     playPerformance: (cues, trace) => played.push({ cues, trace }) });
