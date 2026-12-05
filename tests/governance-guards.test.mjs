@@ -476,3 +476,85 @@ test('shared history keeps full legacy conversations together', async (t) => {
   assert.equal(messages[1].content, 'Multi-paragraph brainstorm response');
   assert.equal(messages[1].role, 'assistant');
 });
+
+test('memory links are suggested by GPT, wait for review, and follow corrected memories', async (t) => {
+  const root = makeTempWorkspace();
+  const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const links = await load('memory-links');
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.STEVE_OPENAI_API_KEY;
+    else process.env.STEVE_OPENAI_API_KEY = previousKey;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const add = (key, fact) => memory.admitFact({ key, fact }).id;
+  const home = add('lives_with_parents', 'The user lives with their parents.');
+  const lonely = add('isolation_bad_days', 'The user’s bad days come from isolation.');
+  const company = add('wants_companionship', 'The user wants companionship.');
+  const magic = add('plays_magic', 'The user has played Magic for 30 years.');
+  let reply = {};
+  let sent;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+    const body = JSON.parse(options.body);
+    assertOpenAiJsonRule(body);
+    sent = JSON.parse(body.messages[1].content);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ links: reply.links }) }, finish_reason: reply.finish || 'stop' }] });
+  });
+
+  reply.links = [
+    { from: lonely, to: company, relation: 'explains', reason: 'Isolation is why company matters.' },
+    { from: company, to: lonely, relation: 'related', reason: 'Same pair, other way round.' },
+    { from: home, to: 999, relation: 'related', reason: 'Not a memory.' },
+    { from: magic, to: magic, relation: 'related', reason: 'Itself.' },
+    { from: home, to: magic, relation: 'friends', reason: 'Not a relation.' },
+    { from: home, to: lonely, relation: 'context_for', reason: '' },
+    { from: home, to: lonely, relation: 'context_for', reason: '  Living   at home shapes it.  ' },
+  ];
+  assert.deepEqual(await links.suggestMemoryLinks(), { added: 2 });
+  assert.deepEqual(sent.memories.map(item => item.id).sort(), [home, lonely, company, magic].sort());
+  const pending = links.listMemoryLinks();
+  assert.deepEqual(pending.map(link => [link.from, link.to, link.relation, link.status]), [
+    [lonely, company, 'explains', 'pending'], [home, lonely, 'context_for', 'pending'],
+  ], 'invalid IDs, self links, unknown relations, blank reasons and repeat pairs are dropped');
+  assert.equal(pending[1].reason, 'Living at home shapes it.');
+
+  const [why, background] = pending;
+  assert.equal(links.reviewMemoryLink(why.id, 'approved').status, 'approved');
+  assert.throws(() => links.reviewMemoryLink(why.id, 'dismissed'), /already reviewed/);
+  assert.equal(links.reviewMemoryLink(background.id, 'dismissed'), null);
+
+  reply.links = [
+    { from: home, to: lonely, relation: 'related', reason: 'Dismissed before, so not again.' },
+    { from: company, to: magic, relation: 'related', reason: 'Board games.' },
+  ];
+  assert.deepEqual(await links.suggestMemoryLinks(), { added: 1 });
+  const pair = (a, b) => [a, b].sort((x, y) => x - y).join('-');
+  assert.deepEqual(sent.alreadyLinked.map(([a, b]) => pair(a, b)).sort(), [pair(lonely, company), pair(home, lonely)].sort(),
+    'GPT is told which pairs are already decided, approved or dismissed');
+
+  reply = { links: [{ from: home, to: magic, relation: 'related', reason: 'Cut off.' }], finish: 'length' };
+  await assert.rejects(links.suggestMemoryLinks(), /could not read/);
+  assert.equal(links.listMemoryLinks().length, 2, 'a cut-off reply changes nothing');
+
+  const corrected = memory.admitFact({ key: 'wants_companionship', fact: 'The user wants someone to watch TV and play board games with.' }).id;
+  const followed = links.listMemoryLinks();
+  assert.deepEqual(followed.map(link => [link.from, link.to]), [[lonely, corrected], [corrected, magic]],
+    'a corrected memory keeps its links');
+  assert.deepEqual(links.listReplacedMemories().map(item => [item.id, item.replacedBy]), [[company, corrected]]);
+
+  assert.throws(() => links.addMemoryLink({ from: home, to: home, relation: 'related' }), /two different/);
+  assert.throws(() => links.addMemoryLink({ from: home, to: magic, relation: 'friends' }), /how the memories relate/);
+  const mine = links.addMemoryLink({ from: home, to: lonely, relation: 'context_for', reason: 'I know this one.' });
+  assert.deepEqual([mine.status, mine.source], ['approved', 'operator'], 'the operator can link a pair GPT was told to skip');
+  links.removeMemoryLink(mine.id);
+  assert.ok(!links.listMemoryLinks().some(link => link.id === mine.id));
+  assert.throws(() => links.removeMemoryLink(mine.id), /no longer exists/);
+
+  memory.supersedeFactById(magic);
+  assert.deepEqual(links.listMemoryLinks().map(link => link.to), [corrected], 'retiring a memory drops its links');
+});

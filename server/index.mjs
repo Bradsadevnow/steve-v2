@@ -39,6 +39,7 @@ import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
+import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink, suggestMemoryLinks } from './memory-links.mjs';
 
 initMemoryStore();
 initAffect();
@@ -497,12 +498,41 @@ const server = http.createServer(async (req, res) => {
     }
   }
   const memoryExchange = pathname.match(/^\/api\/memory\/exchanges(?:\/([1-9][0-9]*)(\/extract)?)?$/u);
-  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange) {
+  const memoryLink = pathname.match(/^\/api\/memory\/links(?:\/(suggest)|\/([1-9][0-9]*)(\/review)?)?$/u);
+  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange || memoryLink) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
       return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
     }
     if (req.method === 'GET' && pathname === '/api/memory/library') {
-      return sendJson(res, 200, { ok: true, memories: listMemoryLibrary({ includeRecallHistory: true }), recallWindow: MEMORY_RECALL_WINDOW });
+      return sendJson(res, 200, { ok: true, memories: listMemoryLibrary({ includeRecallHistory: true }), recallWindow: MEMORY_RECALL_WINDOW,
+        links: listMemoryLinks(), replaced: listReplacedMemories(), findingLinks: isSuggestingLinks() });
+    }
+    if (memoryLink) {
+      const [, suggest, id, review] = memoryLink;
+      try {
+        if (req.method === 'POST' && suggest) {
+          const result = await suggestMemoryLinks();
+          return sendJson(res, result.busy ? 409 : 200, result.busy
+            ? { ok: false, error: 'Steve is already looking for links. Give it a moment.' }
+            : { ok: true, ...result, links: listMemoryLinks() });
+        }
+        if (req.method === 'POST' && id && review) {
+          const { decision } = await readJsonBody(req);
+          const link = reviewMemoryLink(Number(id), decision);
+          return sendJson(res, 200, { ok: true, link, links: listMemoryLinks() });
+        }
+        if (req.method === 'DELETE' && id && !review) {
+          removeMemoryLink(Number(id));
+          return sendJson(res, 200, { ok: true, links: listMemoryLinks() });
+        }
+        if (req.method === 'POST' && !suggest && !id) {
+          const link = addMemoryLink(await readJsonBody(req));
+          return sendJson(res, 200, { ok: true, link, links: listMemoryLinks() });
+        }
+      } catch (error) {
+        return sendJson(res, 400, { ok: false, error: error.message });
+      }
+      return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
     }
     if (memoryExchange) {
       const [, id, extract] = memoryExchange;

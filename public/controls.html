@@ -240,9 +240,12 @@
         <section class="card memory-card memory-card--facts memory-explorer" aria-labelledby="memory-map-title">
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
-            <div class="memory-view-switch" role="group" aria-label="Memory view">
-              <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
-              <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
+            <div class="memory-map-actions">
+              <button id="memory-find-links" class="btn sm glitter-btn" type="button" title="Ask Steve to suggest links between memories. You review each one.">✦ Find links</button>
+              <div class="memory-view-switch" role="group" aria-label="Memory view">
+                <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
+                <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
+              </div>
             </div>
           </div>
           <form id="memory-filters" class="memory-map-filters" aria-label="Memory filters">
@@ -254,28 +257,34 @@
           </form>
           <div class="memory-map-layout">
             <div class="memory-map-main">
-              <div id="memory-map-tools" class="memory-map-toolbar">
-                <label>Connect by <select id="memory-map-lens"><option value="reaction">Reaction</option><option value="keyword">Keyword</option><option value="activity">Activity</option></select></label>
-                <ul class="memory-map-legend" aria-label="Connection types">
-                  <li data-edge="tag">Tag</li>
-                  <li data-edge="source">Source</li>
-                  <li data-edge="recall">Recalled</li>
+              <div id="memory-sky" class="memory-sky" role="region" aria-label="Memory constellation. The List view has every memory as text.">
+                <canvas id="memory-sky-canvas" aria-hidden="true"></canvas>
+                <div id="memory-popup" class="memory-popup" role="dialog" aria-label="Memory" hidden></div>
+                <div class="memory-sky-zoom" role="group" aria-label="Zoom">
+                  <button id="memory-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
+                  <button id="memory-zoom-out" class="btn sm quiet" type="button" aria-label="Zoom out">−</button>
+                  <button id="memory-fit" class="btn sm quiet" type="button" hidden>Fit all</button>
+                </div>
+                <ul class="memory-sky-legend" aria-label="Link types">
+                  <li data-relation="explains">explains</li>
+                  <li data-relation="context_for">context for</li>
+                  <li data-relation="related">related</li>
+                  <li data-relation="suggested">suggested</li>
+                  <li data-relation="replaced">replaced</li>
                 </ul>
-              </div>
-              <div id="memory-map-scroll" class="memory-map-scroll" role="region" aria-label="Memory map" tabindex="0">
-                <div id="memory-map" class="memory-map"></div>
+                <p id="memory-sky-hint" class="memory-sky-hint"></p>
               </div>
               <div id="facts-list" class="memory-map-list" hidden></div>
-              <p id="memory-map-note" class="subtext"></p>
               <div class="memory-map-footer">
                 <p id="memory-status" class="subtext" role="status">Loading memories…</p>
-                <div id="memory-map-pagination" class="row" aria-label="Memory pages" hidden>
-                  <button id="memory-map-prev" class="btn sm quiet" type="button">Previous</button>
-                  <button id="memory-map-next" class="btn sm quiet" type="button">Next</button>
-                </div>
+                <p id="memory-link-status" class="subtext" role="status"></p>
               </div>
+              <section id="memory-link-review" class="memory-link-review" aria-labelledby="memory-link-review-title" hidden>
+                <h3 id="memory-link-review-title">Suggested links</h3>
+                <p class="subtext">Steve thinks these memories belong together. Approve the ones that are right.</p>
+                <div id="memory-link-list"></div>
+              </section>
             </div>
-            <aside id="memory-inspector" class="memory-inspector" aria-label="Selected memory or connection"></aside>
           </div>
           <details id="memory-fact-editor" class="memory-fact-editor">
             <summary>Add or correct a fact</summary>

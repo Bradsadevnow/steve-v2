@@ -252,6 +252,22 @@ export function initMemoryStore() {
       embedding BLOB NOT NULL
     );
     CREATE INDEX IF NOT EXISTS memory_library ON ltm_facts(generation, status, kind);
+    -- How two memories relate. One row per pair, whatever its direction or status, so a
+    -- dismissed suggestion is never suggested again.
+    CREATE TABLE IF NOT EXISTS memory_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_id INTEGER NOT NULL REFERENCES ltm_facts(id),
+      to_id INTEGER NOT NULL REFERENCES ltm_facts(id),
+      relation TEXT NOT NULL CHECK (relation IN ('explains', 'context_for', 'related')),
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'dismissed')),
+      source TEXT NOT NULL CHECK (source IN ('suggested', 'operator')),
+      model TEXT,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      CHECK (from_id <> to_id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS memory_link_pair ON memory_links(min(from_id, to_id), max(from_id, to_id));
   `);
   if (!db.prepare('SELECT id FROM identity_revisions WHERE generation = 2 LIMIT 1').get()) {
     db.prepare('INSERT INTO identity_revisions (content, created_at, generation) VALUES (?, ?, 2)').run(getIdentityContext(), new Date().toISOString());

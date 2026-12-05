@@ -10,7 +10,7 @@ import { BehaviorControls } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { RecallPanel } from '../public/js/recall-panel.js';
 import { ReactionsCard } from '../public/js/reactions-card.js';
-import { MemoryGraph, buildMemoryGraph, memoryLabel } from '../public/js/memory-graph.js';
+import { MemoryGraph, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 
@@ -33,19 +33,100 @@ class Element {
   focus() {}
 }
 
-test('memory graph distinguishes overlapping tags, source turns, and recorded recall', () => {
-  const graph = buildMemoryGraph([
-    { id: 1, kind: 'fact', key: 'camera_setup', reactions: ['curious', 'amused'],
-      sources: [{ id: 'same-turn', number: 2 }], recallHistory: [{ id: 'later-turn', number: 5 }] },
-    { id: 2, kind: 'episode', category: 'A demo', reactions: ['amused'],
-      sources: [{ id: 'later-turn', number: 5 }], recallHistory: [] },
-  ], 'reaction');
-  assert.deepEqual(graph.tags.map(tag => [tag.key, tag.count]), [['amused', 2], ['curious', 1]]);
-  assert.deepEqual(graph.turns.map(node => node.turn.number), [5, 2]);
-  assert.deepEqual(graph.edges.filter(edge => edge.to === 'turn:later-turn'), [
-    { from: 'memory:1', to: 'turn:later-turn', kind: 'recall' },
-    { from: 'memory:2', to: 'turn:later-turn', kind: 'source' },
-  ]);
+test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
+  const links = [
+    { id: 1, from: 1, to: 2, relation: 'explains', status: 'approved' },
+    { id: 2, from: 2, to: 3, relation: 'related', status: 'pending' },
+  ];
+  assert.deepEqual(linksOf(links, 2).map(item => [item.id, item.link.status]), [[1, 'approved'], [3, 'pending']],
+    'approved links come before suggestions');
+  const nodes = new Map();
+  for (const id of [1, 2, 3, 4, 5, 6]) {
+    const node = { id, ...seedPosition(id, nodes, links, 6), vx: 0, vy: 0 };
+    nodes.set(id, node);
+  }
+  const anchor = nodes.get(1);
+  assert.ok(Math.hypot(nodes.get(2).x - anchor.x, nodes.get(2).y - anchor.y) < 60, 'a new memory appears beside one it links to');
+  for (let step = 0; step < 400; step++) stepLayout(nodes, links, 1 - step / 400);
+  const gap = (a, b) => Math.hypot(nodes.get(a).x - nodes.get(b).x, nodes.get(a).y - nodes.get(b).y);
+  const unlinked = Math.min(gap(1, 4), gap(1, 5), gap(1, 6), gap(4, 5));
+  assert.ok(gap(1, 2) < unlinked, `linked memories settle closer (${Math.round(gap(1, 2))}) than unlinked ones (${Math.round(unlinked)})`);
+  assert.ok([...nodes.values()].every(node => Number.isFinite(node.x) && Math.hypot(node.x, node.y) < 600), 'the sky stays centered');
+});
+
+test('clicking a memory opens its card, where links are reviewed, and the list does the same', async () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const find = (node, test) => test(node) ? node : node.children?.reduce((hit, child) => hit || find(child, test), null);
+  const calls = [];
+  let reloads = 0;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.method, JSON.parse(options.body || 'null')]);
+    return Response.json({ ok: true, added: 2 });
+  };
+  try {
+    const details = [];
+    const graph = new MemoryGraph({ getElementById: get, createElement: () => new Element() }, {
+      renderDetails: (parent, memory, windowSize) => details.push([memory.id, windowSize]),
+      reload: async () => { reloads++; },
+    });
+    const all = [
+      { id: 12, kind: 'fact', key: 'lives_with_parents', fact: 'The user lives with their parents.' },
+      { id: 13, kind: 'fact', key: 'isolation_bad_days', fact: 'Bad days come from isolation.' },
+      { id: 15, kind: 'fact', key: 'wants_companionship', fact: 'The user wants companionship.' },
+    ];
+    graph.setLibrary({ items: all, all, recallWindow: 50, replaced: [{ id: 3, fact: 'Old wording.', replacedBy: 13 }], links: [
+      { id: 1, from: 13, to: 15, relation: 'explains', reason: 'Isolation is why it matters.', status: 'approved' },
+      { id: 2, from: 12, to: 13, relation: 'context_for', reason: 'Home shapes it.', status: 'pending' },
+      { id: 3, from: 12, to: 404, relation: 'related', reason: 'Gone.', status: 'approved' },
+    ] });
+    assert.equal(graph.nodes.size, 3, 'the whole library is in the sky from the start');
+    assert.equal(get('memory-popup').hidden, true, 'no card until a memory is chosen');
+    assert.equal(get('memory-status').textContent, '3 memories · 1 link', 'links to missing memories are left out');
+    assert.equal(get('memory-link-review').hidden, false);
+    const [suggestion] = get('memory-link-list').children;
+    assert.equal(suggestion.children[0].textContent, 'Lives with parents context for Isolation bad days');
+
+    graph.select(13);
+    const popup = get('memory-popup');
+    assert.equal(popup.hidden, false);
+    assert.equal(find(popup, node => node.className === 'memory-popup-fact').textContent, 'Bad days come from isolation.');
+    const links = find(popup, node => node.className === 'memory-links');
+    const rows = links.children.filter(node => String(node.className).startsWith('memory-link-row'));
+    assert.deepEqual(rows.map(row => row.children[0].textContent), ['explains →', 'Suggested · ← context for this', 'Replaced']);
+    assert.deepEqual(details, [[13, 50]], 'details load into the card');
+
+    await find(suggestion, node => node.textContent === 'Approve').listeners.click();
+    await find(rows[0], node => node.textContent === 'Unlink').listeners.click();
+    const form = find(popup, node => node.className === 'memory-link-form');
+    const [relation, target, reason] = form.children;
+    relation.value = 'related';
+    target.value = '12';
+    reason.value = 'Both about home.';
+    await form.listeners.submit({ preventDefault() {} });
+    await get('memory-find-links').listeners.click();
+    assert.deepEqual(calls, [
+      ['/api/memory/links/2/review', 'POST', { decision: 'approved' }],
+      ['/api/memory/links/1', 'DELETE', null],
+      ['/api/memory/links', 'POST', { from: 13, to: 12, relation: 'related', reason: 'Both about home.' }],
+      ['/api/memory/links/suggest', 'POST', null],
+    ]);
+    assert.equal(reloads, 4);
+    assert.equal(get('memory-link-status').textContent, 'Found 2 new links to review.');
+
+    find(popup, node => node.textContent === '×').listeners.click();
+    assert.equal(popup.hidden, true);
+    get('memory-view-list').listeners.click();
+    find(get('facts-list'), node => node.className === 'memory-list-item' && node.children[0].textContent === 'Wants companionship').listeners.click();
+    assert.equal(graph.view, 'map', 'choosing a memory in the list shows it on the map');
+    assert.equal(graph.selected, 15);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 test('the Chat sidebar only shows stage cues observed for the latest reply', () => {

@@ -85,6 +85,7 @@ const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activit
 let library = [];
 let libraryRequest = 0;
 let recallWindow;
+let memoryLinks = { links: [], replaced: [], findingLinks: false };
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
@@ -168,9 +169,8 @@ const dreams = new DreamControls(document);
 const recallPanel = new RecallPanel(document);
 const reactionsCard = new ReactionsCard(document, { onSelect: turn => recallPanel.show(turn) });
 const memoryGraph = new MemoryGraph(document, {
-  activityLabel: memoryActivityLabel,
-  renderMemory: renderMemoryRecord,
-  openTurn: id => behavior.openDetail(id),
+  renderDetails: renderMemoryDetails,
+  reload: () => reloadMemory(),
 });
 const memoryConversations = new MemoryConversations(document, { activityLabel: memoryActivityLabel, onDecision: renderBrain });
 const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
@@ -187,6 +187,7 @@ function showView(view) {
   behaviorPanel.hidden = view !== 'behavior';
   behavior.setVisible(view === 'behavior');
   memoryConversations.setVisible(view === 'memory');
+  memoryGraph.setVisible(view === 'memory');
   dreamsPanel.hidden = view !== 'dreams';
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
@@ -200,7 +201,7 @@ function showView(view) {
   if (view === 'dreams') dreams.load();
 }
 
-memoryFilters.addEventListener('input', () => renderMemoryLibrary(true));
+memoryFilters.addEventListener('input', () => renderMemoryLibrary());
 memoryFilters.addEventListener('submit', event => event.preventDefault());
 proposalCount.addEventListener('click', event => {
   event.preventDefault();
@@ -478,6 +479,7 @@ async function reloadMemory() {
     if (version !== libraryRequest) return;
     library = data.memories;
     recallWindow = data.recallWindow;
+    memoryLinks = { links: data.links || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
     factsCount.textContent = `${library.length} saved`;
     for (const [key, options] of [
       ['reaction', [...new Set(library.flatMap(item => item.reactions))].sort().map(id => [id, memoryLabel(id)])],
@@ -504,7 +506,7 @@ function memoryActivityLabel(id) {
   return currentBrain?.activities?.find(activity => activity.id === id)?.label || memoryLabel(id);
 }
 
-function renderMemoryLibrary(reset = false) {
+function renderMemoryLibrary() {
   const filters = Object.fromEntries(Object.entries(libraryFilter).map(([key, field]) => [key, field.value]));
   const words = filters.search.toLowerCase().trim().split(/\s+/u);
   const items = library.filter(item => {
@@ -515,7 +517,7 @@ function renderMemoryLibrary(reset = false) {
       && (!filters.activity || item.activity_refs.some(ref => ref.activity_id === filters.activity))
       && (!filters.kind || item.kind === filters.kind);
   });
-  memoryGraph.setMemories(items, library.length, recallWindow, reset);
+  memoryGraph.setLibrary({ items, all: library, recallWindow, ...memoryLinks });
 }
 
 function memoryInspectorText(parent, tag, text, className) {
@@ -525,10 +527,9 @@ function memoryInspectorText(parent, tag, text, className) {
   parent.append(el);
 }
 
-function renderMemoryRecord(inspector, memory, windowSize) {
-  memoryInspectorText(inspector, 'h3', memory.kind === 'episode' ? memory.category : memoryLabel(memory.key));
+// The detail half of a memory's popup on the map: where it came from and how it's been used.
+function renderMemoryDetails(inspector, memory, windowSize) {
   memoryInspectorText(inspector, 'p', `${memoryLabel(memory.kind)} · ${new Date(memory.date).toLocaleDateString()} · ${memoryLabel(memory.provenance)}`, 'subtext');
-  memoryInspectorText(inspector, 'p', memory.fact, 'memory-item-body');
   memoryInspectorText(inspector, 'p', memoryLineage(memory), 'subtext');
   if (!memory.recallEligible) memoryInspectorText(inspector, 'p', 'Source exchange unavailable for recall.', 'subtext');
   if (memory.reactions.length) memoryInspectorText(inspector, 'p', `Reactions · ${memory.reactions.map(memoryLabel).join(', ')}`, 'subtext');
