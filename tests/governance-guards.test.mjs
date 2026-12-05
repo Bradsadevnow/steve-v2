@@ -547,6 +547,8 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
     { id: 'eyes_glance_left', holdMs: 1200, startMs: 0, sentence: 1 }, { id: 'brow_raise', holdMs: 800, startMs: 0, sentence: 1 },
   ]);
   assert.match(gesturePrompt, /Add "sentence": N to land a cue on sentence N of your reply/);
+  assert.match(gesturePrompt, /Layer 2–3 moves on each sentence you gesture on, using different body parts/);
+  assert.match(gesturePrompt, /Use up to 9 entries/);
 
   selectedCues = [];
   await runGovernedTurn({ message: 'Could you give me a double take?',

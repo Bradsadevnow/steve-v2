@@ -27,7 +27,7 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 18;
+const PROMPT_LAYOUT_VERSION = 19;
 // The exact system prompt of Steve's latest reply, kept in memory (never saved) so the Identity page can show it.
 let lastPrompt = null;
 export const getLastPrompt = () => lastPrompt;
@@ -90,6 +90,7 @@ function gestureMenu({ cues, bodyParts, authored }) {
     ] : []),
     'Add "sentence": N to land a cue on sentence N of your reply, counting from 1. It plays as you say that sentence. Without it, the cue lands on your first sentence.',
     'Within a sentence, use "timing":"then" to follow the previous cue or "timing":"together" to share its start. The stage staggers overlapping body parts.',
+    'Layer 2–3 moves on each sentence you gesture on, using different body parts (eyes, brows, head, arms) so they build one beat together, like a glance with a brow raise and a palm up. A single move on its own looks stiff.',
     'Keep gesture directions out of dialogue.',
   ].join('\n');
 }

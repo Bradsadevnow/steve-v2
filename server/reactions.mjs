@@ -110,7 +110,8 @@ for (const [retiredId, keptId] of retiredCues) {
 }
 const activeCues = CUES.filter(cue => !retiredCues.has(cue.id)).map(({ id }) => cuesById.get(id));
 const stageCues = [...INDEPENDENT_CUES, ...activeCues];
-export const MAX_PERFORMANCE_CUES = 6;
+// Room for 2–3 layered moves on each of three sentences.
+export const MAX_PERFORMANCE_CUES = 9;
 /** The latest sentence a gesture can name. Later ones land on the reply's last sentence anyway. */
 export const MAX_CUE_SENTENCE = 20;
 export const CUE_BODY_PARTS = [
