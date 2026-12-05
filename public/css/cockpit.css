@@ -140,7 +140,8 @@ main#workspace[data-view="chat"] { width: min(100% - 48px, 1400px); }
 }
 .recall-top { display: flex; align-items: baseline; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .recall-top h2 { font-size: 1.18rem; margin: 0; }
-.recall-top .btn { margin-left: auto; }
+.recall-top .btn:first-of-type { margin-left: auto; }
+.recall-top .btn[hidden] + .btn { margin-left: auto; }
 .recall-body { overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 10px; padding: 16px 18px; background: var(--well); border-radius: 0 0 22px 22px; }
 .recall-body p { margin: 0; }
 .recall-read { display: flex; flex-wrap: wrap; gap: 6px; }

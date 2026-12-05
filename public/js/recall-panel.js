@@ -17,10 +17,24 @@ export class RecallPanel {
     this.latest = null;
     this.shown = null;
     this.following = true;
+    this.clearButton = this.get('clear');
+    this.placeholder = this.body.innerHTML;
     this.latestButton.addEventListener('click', () => {
       this.following = true;
       if (this.latest) this.load(this.latest);
     });
+    this.clearButton.addEventListener('click', () => this.clear());
+  }
+
+  // Empty the panel. The next reply shows up here as usual.
+  clear() {
+    this.version = (this.version || 0) + 1;
+    this.shown = null;
+    this.following = true;
+    this.body.innerHTML = this.placeholder;
+    this.turnLabel.textContent = '';
+    this.latestButton.hidden = true;
+    this.clearButton.hidden = true;
   }
 
   observeLatest(turn) {
@@ -40,6 +54,7 @@ export class RecallPanel {
     this.version = version;
     this.turnLabel.textContent = `Turn #${turn.number}`;
     this.latestButton.hidden = this.following;
+    this.clearButton.hidden = false;
     try {
       const response = await fetch(`/api/behavior/${turn.id}`);
       const data = await response.json();
