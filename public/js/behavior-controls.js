@@ -40,7 +40,6 @@ export class BehaviorControls {
     this.note = this.byId('note-text');
     this.noteStatus = this.byId('note-status');
     this.dialog = this.byId('detail');
-    this.filters = new Map(['activity', 'model', 'prompt', 'run', 'think'].map(key => [key, this.byId(key)]));
     this.fields = new Map();
     this.turns = [];
     this.families = [];
@@ -65,12 +64,16 @@ export class BehaviorControls {
     this.byId('note-latest').addEventListener('click', () => this.selectTarget(this.latest));
     this.byId('pin').addEventListener('click', () => this.togglePin());
     this.byId('refresh').addEventListener('click', () => this.load());
-    this.byId('filters').addEventListener('change', event => {
-      this.limit = 30;
-      if (['behavior-from', 'behavior-through'].includes(event.target.id)) this.load();
-      else this.render();
+    const toggleTurns = this.byId('toggle-turns');
+    const turnsBody = this.byId('turns-body');
+    toggleTurns.addEventListener('click', () => {
+      const expanded = turnsBody.hidden;
+      turnsBody.hidden = !expanded;
+      const label = expanded ? 'Minimize' : 'Expand';
+      toggleTurns.textContent = label;
+      toggleTurns.setAttribute('aria-label', `${label} turns`);
+      toggleTurns.setAttribute('aria-expanded', String(expanded));
     });
-    this.byId('filters').addEventListener('submit', event => event.preventDefault());
     this.byId('show-more').addEventListener('click', () => {
       this.limit += 30;
       this.renderTurnList();
@@ -111,7 +114,7 @@ export class BehaviorControls {
 
   setCatalog({ cues = [] } = {}) {
     this.cueBands = new Map(cues.map(cue => [cue.id, cue.band]));
-    if (this.filtered && this.visible) {
+    if (this.visible) {
       this.renderPlaybackSummary();
       this.renderTurnPlayback(this.selectedTurn);
     }
@@ -195,30 +198,15 @@ export class BehaviorControls {
 
   async load() {
     const version = ++this.listRequest;
-    const from = this.byId('from').value;
-    const to = this.byId('through').value;
-    const params = new URLSearchParams({ from, to });
     const status = this.byId('status');
-    if (from && to && from > to) {
-      status.textContent = 'Choose an end date on or after the start date.';
-      return;
-    }
     try {
-      const data = await request(`?${params}`);
+      const data = await request();
       if (version !== this.listRequest) return;
       this.turns = data.turns;
       this.families = data.families;
       this.clipped = data.clipped;
       this.pin = data.feedbackTarget;
       this.updateTarget();
-      const columns = {
-        activity: turn => [turn.activity_id, turn.activity_label], model: turn => [turn.model, turn.model],
-        prompt: turn => [turn.promptVersion, turn.promptVersion], run: turn => [turn.activity_run_id, `${turn.activity_label} · ${turn.activity_run_id?.slice(0, 8)}`],
-      };
-      for (const [key, read] of Object.entries(columns)) {
-        const choices = new Map(this.turns.map(read).filter(([value]) => value));
-        this.options(this.filters.get(key), [...choices].sort((a, b) => a[1].localeCompare(b[1])));
-      }
       this.render();
     } catch (error) {
       if (version === this.listRequest) status.textContent = error.message;
@@ -226,10 +214,7 @@ export class BehaviorControls {
   }
 
   render() {
-    const matching = (key, value) => !this.filters.get(key).value || this.filters.get(key).value === String(value);
-    this.filtered = this.turns.filter(turn => matching('activity', turn.activity_id) && matching('model', turn.model)
-      && matching('prompt', turn.promptVersion) && matching('run', turn.activity_run_id) && matching('think', turn.enableThinking));
-    const committed = this.filtered.filter(turn => turn.status === 'committed');
+    const committed = this.turns.filter(turn => turn.status === 'committed');
     const fit = committed.filter(turn => turn.ratings.appraisal === 'worked').length;
     const scored = fit + committed.filter(turn => turn.ratings.appraisal === 'needs_work').length;
     const recallWorked = committed.filter(turn => turn.ratings.recall === 'worked').length;
@@ -244,7 +229,7 @@ export class BehaviorControls {
       if (turn.recallRefs?.some(ref => earlier.recallRefs?.some(prior => ref.id === prior.id && ref.kind === prior.kind))) result.memories++;
       return result;
     }, { cues: 0, memories: 0 });
-    this.byId('status').textContent = this.clipped ? 'Showing up to 500 recent turns. Narrow the dates for an earlier sample.' : '';
+    this.byId('status').textContent = this.clipped ? 'Showing the 500 most recent turns.' : '';
     const stats = [
       ['Reaction fit', scored ? `${fit}/${scored} · ${Math.round(100 * fit / scored)}%` : 'Unrated', `${committed.length} committed turns`],
       ['Memory helped', recallScored ? `${recallWorked}/${recallScored}` : 'Unrated', `${committed.filter(turn => turn.recallCount > 0).length} turns recalled memory`],
@@ -282,12 +267,15 @@ export class BehaviorControls {
   }
 
   renderPlaybackSummary() {
-    const turns = this.filtered.filter(turn => turn.status === 'committed' && this.matchesCell(turn));
+    const expanded = Boolean(this.cell);
+    this.byId('grid').dataset.selection = String(expanded);
+    this.byId('playback-label').hidden = expanded;
+    const turns = this.turns.filter(turn => turn.status === 'committed' && this.matchesCell(turn));
     const scope = this.cell ? this.cellLabel() : 'All reactions';
     this.byId('scope').textContent = `${scope} · ${turns.length} ${turns.length === 1 ? 'turn' : 'turns'}`;
     const mood = this.byId('mood');
     mood.innerHTML = '';
-    const recent = turns.filter(turn => turn.affectAfter?.mood).slice(0, 6).reverse();
+    const recent = turns.filter(turn => turn.affectAfter?.mood).slice(0, expanded ? 6 : 4).reverse();
     if (recent.length) {
       const points = this.element('div', undefined, 'behavior-mood-trend');
       for (const turn of recent) {
@@ -295,10 +283,14 @@ export class BehaviorControls {
         point.title = turnLabel(turn.number);
         points.append(point);
       }
-      mood.append(this.element('p', 'Recent mood · oldest to newest', 'subtext'), points);
-    } else mood.append(this.element('p', 'No mood history in this selection.', 'subtext'));
-    this.byId('playback').textContent = playbackCounts(turns) || 'No stage cues in this selection.';
+      mood.append(this.element('p', expanded ? 'Recent mood · oldest to newest' : 'Recent mood', 'subtext'), points);
+    } else mood.append(this.element('p', expanded ? 'No mood history in this selection.' : 'No mood history yet.', 'subtext'));
+    this.byId('playback').textContent = playbackCounts(turns) || (expanded ? 'No stage cues in this selection.' : 'No stage cues yet.');
 
+    const list = this.byId('cue-mix');
+    list.innerHTML = '';
+    list.hidden = !expanded;
+    if (!expanded) return;
     const mix = new Map();
     for (const turn of turns) {
       for (const cue of turn.playback?.cues || []) {
@@ -308,8 +300,6 @@ export class BehaviorControls {
         mix.set(cue.id, entry);
       }
     }
-    const list = this.byId('cue-mix');
-    list.innerHTML = '';
     for (const { label, band, plays } of [...mix.values()].sort((a, b) => b.plays - a.plays || a.label.localeCompare(b.label))) {
       const row = this.element('li');
       const text = this.element('span', label);
@@ -366,7 +356,7 @@ export class BehaviorControls {
   }
 
   renderTurnList() {
-    const turns = this.filtered.filter(turn => this.matchesCell(turn));
+    const turns = this.turns.filter(turn => this.matchesCell(turn));
     const displayed = turns.slice(0, this.limit);
     this.selectedTurn = displayed.find(turn => turn.id === this.selectedTurn?.id) || (this.cell ? displayed[0] : null);
     const list = this.byId('turn-list');
@@ -374,7 +364,7 @@ export class BehaviorControls {
     this.byId('turns-title').textContent = `${this.cell ? this.cellLabel() : 'Turns'} · ${turns.length}`;
     this.byId('reset-cell').hidden = !this.cell;
     this.byId('show-more').hidden = turns.length <= this.limit;
-    if (!turns.length) list.append(this.element('p', 'No turns match these filters.', 'subtext'));
+    if (!turns.length) list.append(this.element('p', this.cell ? 'No turns in this selection.' : 'No turns recorded yet.', 'subtext'));
     for (const turn of displayed) {
       const row = this.element('button', undefined, 'behavior-turn');
       row.type = 'button';
@@ -545,7 +535,7 @@ export class BehaviorControls {
         recall.strategy === 'hybrid' ? 'Search used meaning and words.' : null,
         ...recall.selected.map(item => {
           const reaction = item.bucket === 'primary' ? recall.primaryReaction : item.bucket === 'secondary' ? recall.secondaryReaction : null;
-          return [`${title(item.kind)} #${item.id}`, reaction ? `${title(item.bucket)} · ${title(reaction)}` : item.bucket === 'cross' ? 'Cross-emotion match' : item.bucket ? 'Context match' : null,
+          return [`${title(item.kind)} #${item.id}`, reaction ? `${item.bucket === 'primary' ? 'Main feeling' : 'Second feeling'} · ${title(reaction)}` : item.bucket === 'topic' ? 'On topic' : item.bucket === 'cross' ? 'Cross-emotion match' : item.bucket ? 'Context match' : null,
             `${item.matches + (item.keywordMatches || 0)} word matches`, item.similarity == null ? null : `${Math.round(item.similarity * 100)}% semantic similarity`,
           ].filter(Boolean).join(' · ') + (item.text ? `\n${item.text}` : '');
         }),

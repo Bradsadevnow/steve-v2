@@ -70,24 +70,23 @@
               </div>
               <p id="starter-configuration" class="subtext"></p>
               <button id="starter-draw" class="btn primary" type="button" disabled>Draw</button>
-              <div class="starter-current" id="starter-current" hidden>
-                <div class="row starter-card-meta">
-                  <span id="starter-topic" class="activity-pill"></span>
-                  <span id="starter-progress" class="subtext"></span>
+              <details id="starter-controls" hidden>
+                <summary>Starter controls</summary>
+                <div class="starter-current" id="starter-current" hidden>
+                  <div class="row starter-card-meta">
+                    <span id="starter-topic" class="activity-pill"></span>
+                    <span id="starter-progress" class="subtext"></span>
+                  </div>
+                  <p id="starter-question"></p>
+                  <p id="activity-challenge" class="challenge" hidden></p>
                 </div>
-                <p id="starter-question" aria-live="polite"></p>
-                <p id="activity-challenge" class="challenge" hidden></p>
-              </div>
-              <details id="starter-round-controls" hidden>
-                <summary>Round controls</summary>
                 <div class="row">
                   <button id="starter-repeat" class="btn quiet sm" type="button">Repeat opener</button>
-                  <button id="starter-reset" class="btn quiet sm" type="button">Reset round</button>
-                  <button id="starter-end" class="btn quiet sm" type="button">End round</button>
+                  <button id="starter-reset" class="btn quiet sm" type="button">Reset deck</button>
                 </div>
                 <form id="challenge-form" class="row" hidden>
-                  <input id="challenge-input" aria-label="Challenge" type="text" placeholder="Give Steve a twist…" maxlength="2000" required />
-                  <button class="btn quiet sm" type="submit">Add challenge</button>
+                  <input id="challenge-input" aria-label="Opener twist" type="text" placeholder="Twist for the next repeat…" maxlength="2000" required />
+                  <button class="btn quiet sm" type="submit">Set twist</button>
                 </form>
               </details>
               <p id="starter-error" class="error-msg" role="alert" hidden></p>
@@ -334,9 +333,12 @@
           <h2>Reaction browser</h2>
           <div class="row reaction-fields">
             <label><span class="field-label">Reaction family</span><select id="reaction-family"></select></label>
+            <label><span class="field-label">Body part</span><select id="cue-body-part"></select></label>
             <div><div class="field-label"><label for="cue-intensity">Cue intensity</label> <output id="cue-intensity-value" for="cue-intensity">70%</output></div><input id="cue-intensity" type="range" min="10" max="100" value="70" /></div>
+            <div id="cue-hold-field" hidden><label class="field-label" for="cue-hold">Hold (ms)</label><input id="cue-hold" type="number" min="0" step="50" placeholder="Native timing" /></div>
           </div>
           <div id="reaction-cues" class="reaction-cues"></div>
+          <p id="cue-detail" class="subtext" hidden></p>
           <div class="row">
             <button id="test-cue" type="button" class="btn" disabled>Test cue on stage</button>
             <button id="add-cue" type="button" class="btn quiet" disabled>Add to sequence</button>
@@ -365,33 +367,35 @@
           <h1 id="behavior-title">Behavior</h1>
           <button id="behavior-refresh" class="btn quiet sm" type="button">Refresh</button>
         </header>
-        <form id="behavior-filters" class="behavior-filters" aria-label="Turn filters">
-          <label>From <input id="behavior-from" type="date" /></label>
-          <label>Through <input id="behavior-through" type="date" /></label>
-          <label>Activity <select id="behavior-activity"><option value="">All</option></select></label>
-          <label>Model <select id="behavior-model"><option value="">All</option></select></label>
-          <label>Prompt <select id="behavior-prompt"><option value="">All</option></select></label>
-          <label>Run <select id="behavior-run"><option value="">All</option></select></label>
-          <label>Thinking <select id="behavior-think"><option value="">All</option><option value="true">On</option><option value="false">Off</option></select></label>
-        </form>
         <p id="behavior-status" role="status" class="subtext"></p>
         <div id="behavior-metrics" class="behavior-metrics"></div>
-        <div class="behavior-grid">
+        <div id="behavior-grid" class="behavior-grid">
           <section class="card">
             <h2>Reaction intensity</h2>
             <div class="behavior-scroll"><table id="behavior-heatmap" class="behavior-heatmap"></table></div>
           </section>
-          <section class="card">
-            <h2>Mood and playback</h2>
-            <p id="behavior-scope" class="behavior-scope" role="status"></p>
+          <section class="card behavior-summary">
+            <div class="behavior-summary-heading">
+              <h2>Mood and playback</h2>
+              <p id="behavior-scope" class="behavior-scope" role="status"></p>
+            </div>
             <div id="behavior-mood"></div>
-            <div id="behavior-playback" class="behavior-counts"></div>
-            <ul id="behavior-cue-mix" class="behavior-cue-mix"></ul>
+            <div>
+              <p id="behavior-playback-label" class="subtext">Stage playback</p>
+              <div id="behavior-playback" class="behavior-counts"></div>
+            </div>
+            <ul id="behavior-cue-mix" class="behavior-cue-mix" hidden></ul>
           </section>
         </div>
-        <section class="card">
-          <div class="behavior-heading"><h2 id="behavior-turns-title" tabindex="-1">Turns</h2><button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button></div>
-          <div class="behavior-turns">
+        <section class="card" aria-labelledby="behavior-turns-title">
+          <div class="behavior-heading behavior-turns-heading">
+            <h2 id="behavior-turns-title" tabindex="-1">Turns</h2>
+            <div class="row">
+              <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button>
+              <button id="behavior-toggle-turns" class="btn quiet sm" type="button" aria-controls="behavior-turns-body" aria-expanded="true" aria-label="Minimize turns">Minimize</button>
+            </div>
+          </div>
+          <div id="behavior-turns-body" class="behavior-turns">
             <div>
               <div id="behavior-turn-list" class="behavior-turn-list"></div>
               <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
@@ -500,8 +504,8 @@
 
             <div class="toggles">
               <label class="toggle">
-                <span>On-Stage Chat Feed Overlay</span>
-                <input id="toggle-chat-overlay" type="checkbox" />
+                <span>On-stage chat and movement overlay</span>
+                <input id="toggle-chat-overlay" type="checkbox" checked />
               </label>
               <label class="toggle">
                 <span>Show Latest Response Caption</span>
@@ -605,7 +609,7 @@
       <header class="premise-editor-header">
         <div>
           <h2 id="premise-editor-title">Manage cards</h2>
-          <p id="premise-editor-help" class="subtext">Saved changes apply to the next round.</p>
+          <p id="premise-editor-help" class="subtext">Saved changes apply after a deck reset.</p>
         </div>
         <button id="premise-add" class="btn" type="button" disabled>Add card</button>
       </header>

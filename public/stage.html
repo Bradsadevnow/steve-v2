@@ -184,8 +184,27 @@
       }
 
       #steve-speech,
-      #chat-overlay {
+      #chat-overlay,
+      #stage-movement {
         font-family: "Shantell Sans", ui-rounded, system-ui, sans-serif;
+      }
+
+      #stage-movement {
+        position: fixed;
+        right: clamp(12px, 2vw, 24px);
+        bottom: clamp(12px, 2vw, 24px);
+        max-width: min(420px, 43vw);
+        padding: 6px 12px;
+        border: 1px solid #c48bab;
+        border-radius: 12px;
+        background: #21162df2;
+        color: #ffe4f3;
+        font-size: clamp(13px, 1.4vw, 18px);
+        font-weight: 650;
+        line-height: 1.25;
+        text-align: right;
+        overflow-wrap: anywhere;
+        pointer-events: none;
       }
 
       #steve-speech {
@@ -299,6 +318,7 @@
     <div id="chat-overlay"></div>
     <div id="caption-bar"></div>
     <div id="steve-speech" hidden></div>
+    <div id="stage-movement" role="status" hidden></div>
     <button id="stage-voice-button" type="button" aria-pressed="false" disabled hidden>Enable Steve audio</button>
     <button id="stage-mood-toggle" type="button" aria-expanded="false" aria-controls="stage-mood-demo" aria-keyshortcuts="M" title="Mood demo (M)" disabled>Mood demo</button>
     <dialog id="stage-mood-demo" aria-labelledby="stage-mood-title">

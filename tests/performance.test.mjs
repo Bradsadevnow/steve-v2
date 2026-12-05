@@ -4,10 +4,94 @@ import { CueTimeline } from '../public/js/cue-timeline.js';
 import { SpeakingMotion } from '../public/js/speaking-motion.js';
 import { AmbientMotion, AMBIENT_CYCLES, sampleCycle } from '../public/js/ambient-motion.js';
 import { AffectPosture } from '../public/js/affect-posture.js';
-import { cuesForReaction, reactionCatalog, scheduleCues } from '../server/reactions.mjs';
+import { cuesForReaction, governedCues, reactionCatalog, rehearsalGestureCatalog, scheduleCues } from '../server/reactions.mjs';
 import { resolveModelPose } from '../server/poses.mjs';
+import { gestureComparison, scoreGestureComparison } from '../scripts/gesture-comparison.mjs';
 
 const request = (id, startMs = 0) => ({ id, startMs, intensity: 0.7 });
+
+test('rehearsal movements own individual tracks and respect composite face ownership', () => {
+  assert.equal(rehearsalGestureCatalog('A').cues.length, 64);
+  const independent = rehearsalGestureCatalog('B').cues;
+  assert.equal(independent.length, 6);
+  assert.ok(independent.every(cue => cue.regions.length === 1));
+  assert.equal(rehearsalGestureCatalog('C').cues.length, 70);
+  assert.equal(governedCues([{ id: 'brow_raise' }]).cues.length, 1);
+  const allowed = new Set(independent.map(cue => cue.id));
+  const proposed = governedCues([{ id: 'eyes_glance_left' }, { id: 'brow_raise', timing: 'together' }, { id: 'double_take' }], allowed);
+  assert.equal(proposed.rejected.length, 1);
+  const concurrent = scheduleCues(proposed.cues);
+  assert.deepEqual(concurrent.map(cue => cue.startMs), [0, 0]);
+  const timeline = new CueTimeline(() => {});
+  timeline.play({ id: 'independent', cues: concurrent }, 0);
+  const frame = timeline.sample(250);
+  assert.ok(frame.gaze.weight && frame.brows.weight);
+  assert.equal(frame.face, null);
+  assert.equal(frame.head, null);
+  assert.equal(timeline.sample(900).brows, null);
+  assert.deepEqual(scheduleCues([{ id: 'brow_raise' }, { id: 'brow_pop' }]).map(cue => cue.startMs), [0, 850]);
+});
+
+test('holds extend the plateau, preserve entry and exit, and drive the next beat', () => {
+  const proposal = governedCues([{ id: 'brow_raise', holdMs: 2000 }, { id: 'head_shake', timing: 'then' }]);
+  assert.deepEqual(proposal.rejected, []);
+  const [brow, shake] = scheduleCues(proposal.cues);
+  const { enterMs, exitMs } = brow.holdTiming;
+  assert.equal(brow.durationMs, enterMs + 2000 + exitMs);
+  assert.equal(shake.startMs, brow.durationMs);
+  assert.equal(shake.durationMs, 920);
+  assert.throws(() => scheduleCues([{ id: 'head_shake', holdMs: 1000 }]), /supported hold/);
+  assert.throws(() => scheduleCues([{ id: 'brow_raise', holdMs: 2201 }]), /supported hold/);
+  const [zeroHold] = scheduleCues([{ id: 'brow_raise', holdMs: 0 }]);
+  assert.equal(zeroHold.tracks.brows.beats.length, 3);
+
+  const timeline = new CueTimeline(() => {});
+  timeline.play({ id: 'held', cues: [brow, shake] }, 0);
+  assert.equal(timeline.sample(enterMs).brows.weight, brow.intensity);
+  assert.equal(timeline.sample(enterMs + 1999).brows.weight, brow.intensity);
+  assert.ok(timeline.sample(enterMs + 2000 + exitMs / 2).brows.weight < brow.intensity);
+  assert.equal(timeline.sample(shake.startMs + 30).brows, null);
+  assert.ok(timeline.frame.head.weight > 0);
+});
+
+test('the comparison scores motion over time and keeps conversation separate', () => {
+  assert.equal(gestureComparison.length, 150);
+  assert.equal(gestureComparison.filter(trial => trial.kind === 'conversation').length, 30);
+  const overlap = { kind: 'directed', target: 'overlap' };
+  assert.ok(scoreGestureComparison(overlap, scheduleCues([{ id: 'eyes_glance_left' }, { id: 'brow_raise' }])).matched);
+  assert.ok(!scoreGestureComparison(overlap, scheduleCues([{ id: 'eyes_glance_left' }, { id: 'brow_raise', startMs: 680 }])).matched);
+  const doubleTake = { kind: 'directed', target: 'doubleTake' };
+  assert.ok(scoreGestureComparison(doubleTake, scheduleCues([{ id: 'double_take' }])).matched);
+  assert.ok(scoreGestureComparison(doubleTake, scheduleCues([
+    { id: 'head_turn_left' }, { id: 'eyes_glance_left' }, { id: 'head_turn_right', startMs: 850 },
+  ])).matched);
+  assert.equal(scoreGestureComparison({ kind: 'conversation' }, []), null);
+});
+
+test('the body-part index matches every cue region', () => {
+  const { bodyParts, cues } = reactionCatalog();
+  for (const cue of cues) {
+    const indexed = bodyParts.filter(part => part.cueIds.includes(cue.id)).map(part => part.id);
+    assert.deepEqual(new Set(indexed), new Set(cue.regions));
+  }
+});
+
+test('cue validation preserves repeated and cross-family choices within stage limits', () => {
+  const choices = ['double_take', 'open_palm', 'small_smile', 'double_take'];
+  const { cues, rejected } = governedCues(choices.map(id => ({ id })));
+  assert.deepEqual(cues.map(cue => cue.id), choices);
+  assert.deepEqual(rejected, []);
+});
+
+test('relative beats reuse the region scheduler for serial and simultaneous moves', () => {
+  const { cues, rejected } = governedCues([
+    { id: 'double_take' }, { id: 'open_palm', timing: 'together' }, { id: 'small_smile', timing: 'then' },
+  ]);
+  assert.deepEqual(rejected, []);
+  assert.deepEqual(scheduleCues(cues).map(({ id, startMs }) => [id, startMs]), [
+    ['double_take', 0], ['open_palm', 0], ['small_smile', 1390],
+  ]);
+});
 
 test('ambient channels keep independent phases across a minute and a pause', () => {
   const same = (a, b) => Math.abs(a - b) < 1e-10;
@@ -124,8 +208,8 @@ test('speaking previews ease between styles and hold between gestures', () => {
 test('each reaction has a family of cues and specific tags rank the whole family', () => {
   const { families, cues } = reactionCatalog();
   assert.equal(families.length, 10);
-  assert.equal(cues.length, 84);
   assert.equal(new Set(cues.map(cue => cue.id)).size, cues.length);
+  assert.equal(new Set(cues.map(cue => cue.label)).size, cues.length);
   for (const family of families) {
     assert.ok(family.cueIds.length);
     for (const reaction of family.reactions) {
@@ -134,19 +218,38 @@ test('each reaction has a family of cues and specific tags rank the whole family
       assert.deepEqual(new Set(ranked.map(cue => cue.id)), new Set(family.cueIds));
     }
   }
-  assert.equal(cuesForReaction('curious', ['what happens next'])[0].id, 'lean_in');
+  const curious = cuesForReaction('curious', ['what happens next']);
+  assert.ok(curious[0].reactions.includes('curious.unexplored_consequence'));
   assert.throws(() => scheduleCues([request('invented')]), /known cue/);
   assert.throws(() => scheduleCues([{ ...request('small_smile'), intensity: 2 }]), /valid intensity/);
 });
 
-test('each of the eight movement families plays nine authored presets and returns to idle', () => {
-  const happy = cuesForReaction('happy').filter(cue => cue.band);
-  const rehearsed = ['happy', 'amused', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad'].flatMap(id => {
-    const cues = cuesForReaction(id).filter(cue => cue.band);
-    assert.equal(cues.length, 9, id);
-    return cues;
-  });
-  for (const cue of rehearsed) {
+test('the active catalog consolidates duplicate moves and keeps legacy playback available', () => {
+  const { cues, bodyParts } = reactionCatalog();
+  const activeIds = new Set(cues.map(cue => cue.id));
+  assert.deepEqual(cues.filter(cue => /side-eye/i.test(cue.label)).map(cue => [cue.id, cue.label]), [
+    ['slow_side_eye', 'Side-eye'],
+  ]);
+  for (const [retiredId, keptId] of [
+    ['side_eye', 'slow_side_eye'], ['bright_eyes', 'brow_pop'], ['open_palm', 'questioning_palm'],
+    ['subtle_smirk', 'knowing_grin'], ['look_down', 'eyes_drop'],
+  ]) {
+    assert.ok(activeIds.has(keptId), keptId);
+    assert.ok(!activeIds.has(retiredId), retiredId);
+    assert.ok(bodyParts.every(part => !part.cueIds.includes(retiredId)), retiredId);
+    const [oldCue] = scheduleCues([{ id: retiredId }]);
+    assert.equal(oldCue.id, retiredId);
+    const kept = cues.find(cue => cue.id === keptId);
+    assert.ok(oldCue.reactions.every(tag => kept.reactions.includes(tag)), retiredId);
+  }
+  const [legacy] = scheduleCues([{ id: 'side_eye', intensity: 0.8 }]);
+  assert.deepEqual(legacy.regions, ['gaze']);
+  assert.deepEqual(legacy.motion.gaze, [-0.75, 0.025]);
+  assert.ok(cues.every(cue => (cue.overlaps ?? []).every(id => activeIds.has(id))));
+});
+
+test('every active movement plays through its authored regions and returns to idle', () => {
+  for (const cue of reactionCatalog().cues) {
     const events = [];
     const timeline = new CueTimeline(event => events.push(event.status));
     timeline.play({ id: cue.id, cues: scheduleCues([{ id: cue.id }]) }, 0);
@@ -162,7 +265,7 @@ test('each of the eight movement families plays nine authored presets and return
     assert.ok(cue.regions.every(region => finalFrame[region] === null), cue.id);
     assert.deepEqual(events, ['playing', 'played'], cue.id);
   }
-  const doublePump = happy.find(cue => cue.id === 'double_pump');
+  const [doublePump] = scheduleCues([{ id: 'double_pump' }]);
   assert.ok(doublePump.tracks.arms.motion.bones.leftUpperArm);
   assert.ok(doublePump.tracks.arms.motion.bones.rightUpperArm);
 });
@@ -240,7 +343,6 @@ test('double take reverses direction and slow realization holds the reveal', () 
 
 test('Amused cues reserve every region and use their authored timing and default intensity', () => {
   const amused = cuesForReaction('amused').filter(cue => cue.band);
-  assert.equal(amused.length, 9);
   assert.ok(amused.every(cue => cue.description && cue.transition && cue.interruption));
   const cues = scheduleCues([{ id: 'amused_glance' }, { id: 'lean_in' }, { id: 'small_smile' }]);
   assert.deepEqual(cues.map(cue => cue.startMs), [0, 0, 1120]);

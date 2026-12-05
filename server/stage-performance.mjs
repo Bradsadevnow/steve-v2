@@ -53,8 +53,8 @@ export function createStagePerformance({ getStages, publish, onPlayback }) {
     const id = randomUUID();
     const receipt = {
       id, timestamp: new Date().toISOString(),
-      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity }) => ({
-        id, index, label, band, lane, regions, startMs, durationMs, intensity, status: 'queued',
+      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs }) => ({
+        id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs, status: 'queued',
       })),
     };
     receipts.unshift(receipt);

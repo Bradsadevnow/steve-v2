@@ -78,7 +78,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
         { key: 'batch_only', fact: 'Needs a human to check the source.' },
       ],
     } : { response: 'Hello "Brad" 😸\nA live reply.', pose: 'happy', affect_shift: { valence: 0.1 },
-      memory_nominations: text.includes('Open the round by defending')
+      memory_nominations: text.includes('Open the conversation by defending')
         ? [{ key: 'pretend', fact: 'A fictional premise is a real user fact.' }] : [] });
     if (!body.stream) return res.end(JSON.stringify({ choices: [{ message: { content: response }, finish_reason: 'stop' }] }));
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -165,6 +165,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(draw.activity.context.data.premise_id, 'premise-042');
   assert.equal(draw.activity.activity_run_id, start.activity.activity_run_id);
   assert.notEqual(draw.activity.activity_context_id, start.activity.activity_context_id);
+  assert.equal(draw.brain.stmTurns.at(-1).id, fast.at(-1).data.assistantTurn.id, 'drawing a card leaves chat untouched until the opener');
   const opening = await chat({ opening_context_id: draw.activity.activity_context_id });
   const reply = opening.at(-1).data;
   assert.ok(opening.some(e => e.event === 'dialogue'));
@@ -172,18 +173,23 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(reply.receipt.trigger, 'activity_opening');
   assert.equal(reply.receipt.activity_context_id, draw.activity.activity_context_id);
   assert.ok(requests.at(-1).messages[0].content.includes(draw.activity.context.data.premise));
-  assert.match(requests.at(-1).messages.at(-1).content, /Open the round by defending/);
-  assert.deepEqual(reply.stagedProposals, [], 'opening a card cannot nominate a user-stated fact');
+  assert.match(requests.at(-1).messages.at(-1).content, /Open the conversation by defending/);
+  assert.doesNotMatch(requests.at(-1).messages[0].content, /memory_nominations/, 'a reply never nominates memories');
   const openingCalls = requests.length;
   const stale = await chat({ opening_context_id: start.activity.activity_context_id });
   assert.equal(stale.at(-1).data.ok, false);
   assert.equal(requests.length, openingCalls);
   const deckChat = await chat({ thinking: true });
-  assert.equal(deckChat.at(-1).data.receipt.activity_context_id, draw.activity.activity_context_id);
-  assert.equal(deckChat.at(-1).data.receipt.promptVersion, reply.receipt.promptVersion);
+  const ordinaryReply = deckChat.at(-1).data;
+  assert.equal(ordinaryReply.receipt.activity_context_id, fast.at(-1).data.activity.activity_context_id);
+  assert.equal(ordinaryReply.receipt.promptVersion, openChatPromptVersion);
+  assert.equal(ordinaryReply.brain.conversationActivity.activity_id, 'open_conversation');
+  assert.equal(ordinaryReply.brain.activity.activity_context_id, draw.activity.activity_context_id, 'the deck keeps its place');
   assert.notEqual(reply.receipt.promptVersion, openChatPromptVersion);
   assert.equal(requests.at(-1).enable_thinking, true);
-  assert.match(requests.at(-1).messages[0].content, /Take what the other person just added as true/);
+  assert.ok(requests.at(-1).messages.some(m => m.role === 'assistant' && m.content === reply.response), 'Steve’s spoken opener remains in the conversation');
+  assert.ok(requests.at(-1).messages.every(m => !m.content.includes(draw.activity.context.data.premise)));
+  assert.ok(requests.at(-1).messages.every(m => !m.content.includes('Open the conversation by defending')));
   const held = await post('/api/chat', { message: 'hold-for-draw', stream: true });
   let heldResult;
   let newDraw;
@@ -205,18 +211,20 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(newDraw.ok, true);
   assert.equal(newDraw.activity.activity_run_id, draw.activity.activity_run_id);
   assert.equal(newDraw.activity.context.data.premise_id, 'premise-054');
-  assert.equal(heldResult.userTurn.activity_context_id, draw.activity.activity_context_id);
-  assert.equal(heldResult.assistantTurn.activity_context_id, draw.activity.activity_context_id);
-  assert.equal(heldResult.receipt.activity_context_id, draw.activity.activity_context_id);
+  assert.equal(heldResult.userTurn.activity_context_id, ordinaryReply.activity.activity_context_id);
+  assert.equal(heldResult.assistantTurn.activity_context_id, ordinaryReply.activity.activity_context_id);
+  assert.equal(heldResult.receipt.activity_context_id, ordinaryReply.activity.activity_context_id);
   assert.equal(heldResult.brain.activity.activity_context_id, newDraw.activity.activity_context_id);
-  assert.match(requests.at(-1).messages[0].content, /Historical activity context/);
   assert.ok(requests.at(-1).messages.some(m => m.role === 'assistant' && m.content.includes('A live reply.')));
+  const repeated = (await chat({ opening_context_id: newDraw.activity.activity_context_id })).at(-1).data;
+  assert.equal(repeated.receipt.activity_context_id, newDraw.activity.activity_context_id);
+  assert.ok(requests.at(-1).messages[0].content.includes(newDraw.activity.context.data.premise));
   const thirdDraw = await (await post('/api/activity', { action: 'draw' })).json();
   assert.equal(thirdDraw.activity.context.data.premise_id, 'premise-046');
   const end = await (await post('/api/activity', { end: true })).json();
   assert.equal(end.activity.activity_id, 'open_conversation');
-  assert.equal(end.brain.stmTurns.at(-1).content, 'Ended Defend a Position. Returned to Open Conversation.', 'a round still in the chat gets its end line');
-  assert.deepEqual(end.brain.affect, heldResult.brain.affect, 'ending an activity preserves affect');
+  assert.equal(end.brain.stmTurns.at(-1).id, repeated.assistantTurn.id, 'leaving the deck from the legacy API adds no chat line');
+  assert.deepEqual(end.brain.affect, repeated.brain.affect, 'deck controls preserve affect');
   sleepProposalSources = { users: [stream.at(-1).data.userTurn.id, heldResult.userTurn.id], assistants: [heldResult.assistantTurn.id] };
   const sleep = await (await post('/api/sleep', {})).json();
   assert.equal(sleep.ok, true);
@@ -226,7 +234,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.deepEqual(sleep.brain.receipts[0].activity_refs, sleep.dream.activity_refs);
   const cited = sleep.brain.proposals.find(p => p.proposed_key === 'test_preference');
   assert.deepEqual(JSON.parse(cited.source_turn_ids), sleepProposalSources.users);
-  assert.equal(cited.activity_refs.length, 2);
+  assert.deepEqual(cited.activity_refs.map(ref => ref.activity_id), ['open_conversation']);
   assert.ok(!sleep.brain.proposals.some(p => p.proposed_key === 'bad_citation'));
   const batch = sleep.brain.proposals.find(p => p.proposed_key === 'batch_only');
   assert.equal(batch.source_scope, 'consolidation_batch');
@@ -307,6 +315,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
 
   const setup = await (await post('/api/activity', { activity_id: 'premise_deck' })).json();
   const firstCard = await (await post('/api/activity', { action: 'draw' })).json();
+  const archiveOpener = (await chat({ opening_context_id: firstCard.activity.activity_context_id })).at(-1).data;
+  assert.equal(archiveOpener.ok, true);
   const archiveMe = await (await post('/api/chat', { message: 'Keep this for training.' })).json();
   const saved = await (await post('/api/chat/clear', { disposition: 'saved_for_training', expected_turn_id: archiveMe.assistantTurn.id })).json();
   assert.equal(saved.ok, true);
@@ -351,7 +361,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const source = memories.find(memory => memory.id === episode.memory.id);
   assert.equal(source.kind, 'episode');
   assert.equal(source.sources[0].id, binMe.traceId);
-  assert.equal(source.activity_refs[0].activity_id, 'premise_deck');
+  assert.equal(source.activity_refs[0].activity_id, 'open_conversation');
   assert.ok(!requests.at(-1).messages.some(message => message.content === 'Keep this for training.'));
   const staleClear = await post('/api/chat/clear', { disposition: 'binned', expected_turn_id: archiveMe.assistantTurn.id });
   assert.equal(staleClear.status, 409);
@@ -476,7 +486,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     const savedCues = [
       { index: 0, id: 'side_eye', intensity: 0.65, startMs: 0, status: 'played' },
       { index: 1, id: 'open_palm', intensity: 0.71, startMs: 450, status: 'skipped' },
-      { index: 2, id: 'palm_down', intensity: 0.55, startMs: 1500, status: 'played' },
+      { index: 2, id: 'brow_raise', intensity: 0.55, startMs: 1500, holdMs: 1200, status: 'played' },
     ];
     const currentCues = [{ ...savedCues[0], label: 'Side-eye' }];
     try {
@@ -493,8 +503,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     const response = await (await post(replayRoute, { cueIndex: 2 })).json();
     const single = await singleReplay;
     assert.equal(response.id, single.id);
-    assert.deepEqual(single.cues.map(({ id, intensity, startMs }) => ({ id, intensity, startMs })),
-      [{ id: 'palm_down', intensity: 0.55, startMs: 0 }]);
+    assert.deepEqual(single.cues.map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })),
+      [{ id: 'brow_raise', intensity: 0.55, startMs: 0, holdMs: 1200 }]);
     assert.equal((await post(replayRoute, {})).status, 409, 'replay cannot replace a running performance');
     const singleDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === single.id);
     send(stage, { type: 'performance_status', id: single.id, index: 0, status: 'playing' });
@@ -503,8 +513,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     const sequenceReplay = nextStageEvent(stage, 'performance_play');
     assert.equal((await post(replayRoute, {})).status, 200);
     const replay = await sequenceReplay;
-    assert.deepEqual(replay.cues.map(({ id, intensity, startMs }) => ({ id, intensity, startMs })),
-      savedCues.filter(cue => cue.status === 'played').map(({ id, intensity, startMs }) => ({ id, intensity, startMs })));
+    assert.deepEqual(replay.cues.map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })),
+      savedCues.filter(cue => cue.status === 'played').map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })));
     const replayDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === replay.id);
     for (const cue of replay.cues) {
       send(stage, { type: 'performance_status', id: replay.id, index: cue.index, status: 'playing' });
@@ -534,13 +544,15 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
 
   const steveAsks = (await chat({ opening_context_id: firstQuestion.activity.activity_context_id })).at(-1).data;
   assert.equal(steveAsks.userTurn.role, 'system');
-  assert.deepEqual(steveAsks.stagedProposals, []);
+  assert.equal(steveAsks.receipt.activity_context_id, firstQuestion.activity.activity_context_id);
   assert.ok(requests.at(-1).messages[0].content.includes(firstCardData.question));
   assert.match(requests.at(-1).messages.at(-1).content, /one quick beat tied to the subject/);
   assert.match(requests.at(-1).messages.at(-1).content, /one clear question in your own everyday words/);
   const hostAnswers = (await chat({ message: 'I save the old ticket stubs from each planetarium visit.' })).at(-1).data;
   assert.equal(hostAnswers.userTurn.role, 'user');
-  assert.equal(hostAnswers.receipt.activity_context_id, firstQuestion.activity.activity_context_id);
+  assert.equal(hostAnswers.activity.activity_id, 'open_conversation');
+  assert.ok(requests.at(-1).messages.some(m => m.role === 'assistant' && m.content === steveAsks.response));
+  assert.ok(requests.at(-1).messages.every(m => !m.content.includes(firstCardData.question)));
 
   const ids = new Set([firstCardData.question_id]);
   const modelCallsAfterAnswer = requests.length;
@@ -557,7 +569,8 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const starterSleep = await (await post('/api/sleep', {})).json();
   assert.equal(starterSleep.ok, true);
   assert.ok(starterSleep.dream.activity_refs.some(ref => ref.activity_context_id === firstQuestion.activity.activity_context_id));
-  assert.ok(starterSleep.brain.proposals.some(p => p.activity_refs.some(ref => ref.activity_context_id === firstQuestion.activity.activity_context_id)));
+  const answerProposal = starterSleep.brain.proposals.find(p => p.proposed_key === 'test_preference');
+  assert.ok(answerProposal.activity_refs.some(ref => ref.activity_context_id === hostAnswers.activity.activity_context_id));
   const originalQuestion = await (await post('/api/activity', { activity_id: 'conversation_starters', payload: { topic_ids: ['roots'], draw: true } })).json();
   assert.equal(originalQuestion.activity.context.data.bank_version, '2026-11-19-concrete-1');
   assert.equal(originalQuestion.activity.context.data.question_source, 'ssp');
@@ -600,6 +613,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(mapLibrary.recallWindow, 50);
   const mapped = mapLibrary.memories.find(memory => memory.key === 'planetarium_ticket_stubs');
   assert.equal(mapped.recallHistory[0].id, recallsFact.traceId);
-  assert.equal(mapped.recallHistory[0].bucket, 'context');
+  assert.equal(mapped.recallHistory[0].bucket, 'topic');
   assert.deepEqual(mapped.sources, [], 'a recall receipt is independent from source evidence');
 });

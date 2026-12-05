@@ -30,7 +30,7 @@ import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole, writeTrainingDream } from './dream-preview.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { runGovernedTurn } from './turn.mjs';
-import { getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
+import { getConversationActivity, getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
 import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs';
 import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
 import { createStageSpeech } from './speech.mjs';
@@ -95,7 +95,7 @@ const state = {
     background: 'room',
     cameraPreset: 'bust',
     showCaption: false,
-    showChatOverlay: false,
+    showChatOverlay: true,
     autoBlink: true,
     idleMotion: true,
     effectsEnabled: true,
@@ -322,6 +322,7 @@ function getBrainSnapshot() {
   const latestReply = stmTurns.findLast(turn => turn.role === 'assistant');
   return {
     activity,
+    conversationActivity: getConversationActivity('main', activity),
     ...(activity.activity_id === 'conversation_starters' ? { starterDraws: listStarterDraws(activity) } : {}),
     activities: listActivities(),
     llm: { ...getPublicLlmConfig(), liveProvider: openAi ? 'openai' : 'unsloth' },
@@ -433,7 +434,7 @@ const server = http.createServer(async (req, res) => {
         stagePerformance.stop();
         return sendJson(res, 200, { ok: true });
       }
-      const id = stagePerformance.play(command.cues ?? [{ id: command.cue, intensity: command.intensity }]);
+      const id = stagePerformance.play(command.cues ?? [{ id: command.cue, intensity: command.intensity, holdMs: command.holdMs }]);
       manualStageRevision++;
       return sendJson(res, 200, { ok: true, id });
     } catch (error) {
@@ -486,8 +487,8 @@ const server = http.createServer(async (req, res) => {
         if (chatsInProgress || impulseTimer || stagePerformance.active || performance.now() < deliveryUntil) {
           return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish the live turn or movement.' });
         }
-        const id = stagePerformance.play(cues.map(({ id, intensity, startMs }) => ({
-          id, intensity, startMs: single ? 0 : startMs,
+        const id = stagePerformance.play(cues.map(({ id, intensity, startMs, holdMs }) => ({
+          id, intensity, startMs: single ? 0 : startMs, holdMs,
         })));
         manualStageRevision++;
         return sendJson(res, 200, { ok: true, id });

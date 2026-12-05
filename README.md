@@ -16,10 +16,10 @@ npm start
 | [Cockpit](http://127.0.0.1:3737/controls) | Chat, card setup, reaction rehearsal, memory, and turn review |
 | [Stage](http://127.0.0.1:3737/stage) | The avatar view to capture for a show or demo |
 
-## Try a round
+## Try a starter
 
 1. In **Starters**, choose **Ask a question** or **Defend a position**.
-2. Go to **Chat** and click **Draw**. Steve opens in character. Reply to keep the round going, or choose **End round** to return to open conversation.
+2. Go to **Chat** and click **Draw**. Steve opens in character. Type a reply to keep talking or change the subject.
 3. On the stage, press **M** to try the Mood Demo and see how Valence, Arousal, and Irritation change Steve’s idle. Press **Esc** to return to live mood.
 4. Click the reaction on a reply to see what Steve picked up on, what he recalled, and which cues the stage played. You can keep an episode or leave rehearsal feedback from there.
 

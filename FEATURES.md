@@ -29,21 +29,21 @@ See the [turn pipeline](server/turn.mjs), [model providers](server/llm.mjs), and
 
 ### Open Conversation
 
-Type a message or dictate one and start talking. A round can end and return to Open Conversation without clearing the chat.
+Type a message or dictate one and start talking. After a starter, your next message is ordinary chat, with Steve’s opener still in the conversation.
 
 ### Ask a question
 
 - The shipped banks contain **300 questions across 12 topics**, including technology, gaming, governance, space, and conspiracy theories.
-- Choose the topics in **Starters**. The enabled cards from those topics supply the round. It draws without repeats until the round runs out.
+- Choose the topics in **Starters**. The deck draws from enabled cards without repeats until it runs out.
 - **Draw** in Chat gives Steve the first move. He gets the card as context and opens with a quick beat and a question in his own words. Chat shows his opener, and **Recent questions** in Starters keeps the original card text.
-- **Manage cards** supports adding, editing, disabling, and deleting questions. Updates feed new rounds.
+- **Manage cards** supports adding, editing, disabling, and deleting questions. Updates apply after a deck reset.
 
 ### Defend a Position
 
 - The shipped deck contains **66 premises**. Set **Test order** for repeatable rehearsals or **Shuffle** for a surprise.
-- Steve pitches the selected position with conviction. You can push back, supply a new detail, or use **Add challenge** to introduce a twist.
-- **Repeat opener** runs the current card again. **Reset round** starts a fresh round. **End round** returns to Open Conversation.
-- The deck editor supports adding, changing, disabling, and deleting premises. A round keeps the version it started with.
+- Steve pitches the selected position with conviction. Push back, add a detail, or move on in Chat. **Set twist** adds a detail to the next repeat of that opener.
+- **Starter controls** keeps the last draw, **Repeat opener**, and **Reset deck**. **Draw next** advances the deck.
+- The deck editor supports adding, changing, disabling, and deleting premises. The deck uses the version it started with until reset.
 
 The same activity identifiers follow a turn into receipts, archived exchanges, and memory sources. The activity registry gives new activities a place to define their own start behavior and actions. [Activity registry](server/activity-registry.mjs) · [Question deck](server/starter-deck.mjs) · [Premise deck](server/premise-deck.mjs) · [Activity records](notes/activities.md)
 
@@ -56,9 +56,10 @@ The same activity identifiers follow a turn into receipts, archived exchanges, a
 | **Affect** | The persistent values for Valence, Arousal, and Irritation. They carry forward, drift toward their baseline, and take bounded changes when a turn commits. |
 | **Expression cue** | A physical gesture or facial beat that can play over the base pose. Its intensity is set separately from appraisal intensity. |
 
-- **Eight live reaction families.** Happy, Amused, Surprised, Curious, Confused, Annoyed, Nervous, and Sad. The primary reaction guides which authored cue family the reply model can choose from and contributes to the affect shift. The secondary reaction widens recall.
+- **Eight live reaction families.** Happy, Amused, Surprised, Curious, Confused, Annoyed, Nervous, and Sad. The primary reaction contributes to affect and informs the reply. The secondary reaction widens recall.
 - **72 authored expressions.** Each live family has nine cues across Quiet, Conversational, Big, and Signature bands. Supplemental cues are also available for rehearsal. An appraisal can be intense and still produce a restrained cue.
-- **Cue rehearsal.** Pick a cue and set its intensity, or schedule up to six cues together and in sequence. The live model can propose up to three cues for a reply.
+- **Body-part index.** Filter Reactions by region or reaction family. The reply model sees the full catalog grouped by main body part, with the other regions each cue moves listed alongside it. It can choose across reaction families or leave the cue list empty.
+- **Cue rehearsal.** Pick a cue and set its intensity, or schedule up to six cues together and in sequence. Replies use the same stage limit and support relative timing for successive or simultaneous beats.
 - **Layering and interruptions.** Compatible body regions can animate together. When cues overlap on a region, the scheduler spaces them out. You can stop a performance or take over with a manual pose. The stage reports played, interrupted, and skipped outcomes back to the cockpit.
 
 See [appraisal](server/appraisal.mjs), the [reaction registry and scheduler](server/reactions.mjs), and [stage receipts](server/stage-performance.mjs).
@@ -91,7 +92,7 @@ See [memory storage](server/memory.mjs), [recall and episode admission](server/m
 
 - **Turn IDs and receipts.** A turn record connects the incoming stimulus, activity, appraisal, memories sent to composition, reply model and prompt version, validation decision, affect change, and reported stage outcome. The server also tracks interrupted attempts and supports retrying an uncommitted turn by ID.
 - **Read the actual playback result.** A cue selected by the model is a proposal. Playback receipts distinguish what played, what was interrupted, and what was skipped because of stage availability or manual control.
-- **Review history.** Filter Behavior by date, activity, model, prompt version, run, and Thinking. The view loads up to 500 recent turns for the selected date range.
+- **Review history.** Behavior loads up to 500 recent turns. Select a heatmap cell to drill into a reaction and intensity.
 - **Compare patterns.** The reaction heatmap counts turns per family and intensity. Its cells drill into the corresponding turns. The dashboard also summarizes mood, playback, repeated cues or recalled items, validation, token use, and timing from first text through confirmed stage start.
 - **Leave private rehearsal feedback.** On a specific turn, save a note and optionally rate reaction fit, recall usefulness, expression fit, mood continuity, or repetition. Feedback stays attached to that turn as the conversation advances. Separate storage keeps it out of model recall and training exports.
 - **Quick feedback for hardware.** Pin a turn in Chat for local Stream Deck ratings. Without a pin, a quick rating applies to the latest committed turn. The cockpit confirms the target turn number.

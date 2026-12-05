@@ -13,6 +13,9 @@ export function getActivityDefinition(id) {
   if (!definition) throw new Error(`Unknown activity: ${id}`);
   return definition;
 }
+export function isStarterActivity(id) {
+  return registry.get(id)?.starterOnly === true;
+}
 export function listActivities() {
   return [...registry.values()].map(d => ({
     id: d.id, label: d.label, version: d.version,
@@ -27,31 +30,31 @@ registerActivity({
   start: () => ({ context: { summary: 'Open conversation with Steve.', objective: 'Respond naturally to the conversation.', rules: [], data: {} }, state: {} }),
 });
 
-registerActivity(starterDeck);
+registerActivity({ ...starterDeck, starterOnly: true });
 
 const positionDeck = {
-  id: 'premise_deck', label: 'Defend a Position', version: 5,
+  id: 'premise_deck', label: 'Defend a Position', version: 6, starterOnly: true,
   openingPrompt: (context) => context.data?.premise_id
-    ? 'Open the round by defending the current premise all-out. Pitch it like a shameless, slightly greasy founder closing a deal on the best idea on earth—hype the upside, get petty about the details, and use casual spoken English with zero stiff nerd or corporate words.'
+    ? 'Open the conversation by defending the current premise all-out. Pitch it like a shameless, slightly greasy founder closing a deal on the best idea on earth—hype the upside, get petty about the details, and use casual spoken English with zero stiff nerd or corporate words.'
     : null,
   start: ({ payload }) => {
     const order = payload?.order === 'shuffle' ? 'shuffle' : 'test';
     const { revision, cards } = getPremiseDeckConfig();
     const deck = cards.filter(card => card.enabled).map(({ id, text }) => ({ id, text }));
-    const round = {
+    const deckSetup = {
       context: {
         summary: 'Ready for a premise.', objective: 'Sell whatever premise is drawn with total conviction.',
-        rules: ['The operator controls when to draw or end the activity. No automatic timer.'],
+        rules: [],
         data: { draw_order: order, deck_revision: revision },
       },
       state: { order, revision, deck, remaining: [], cycle: 0 },
     };
-    return payload?.draw === true ? positionDeck.actions.draw.apply(round) : round;
+    return payload?.draw === true ? positionDeck.actions.draw.apply(deckSetup) : deckSetup;
   },
   actions: {
     draw: { label: 'Draw premise', apply: ({ state }) => {
-      // Older rounds stored indices into the seed deck. Convert them once
-      // without applying any edits saved for subsequent rounds.
+      // Older deck runs stored indices into the seed deck. Convert them once
+      // without applying any edits saved for subsequent runs.
       const deck = state.deck || getDefaultPremiseCards();
       const order = state.order || 'shuffle';
       const revision = state.revision || 0;

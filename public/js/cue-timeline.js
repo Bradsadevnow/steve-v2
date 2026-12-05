@@ -1,4 +1,4 @@
-const REGIONS = ['face', 'gaze', 'head', 'arms', 'torso'];
+const REGIONS = ['face', 'gaze', 'head', 'arms', 'torso', 'brows'];
 const RELEASE_MS = 180;
 
 function beatWeight(beats, progress) {
@@ -15,7 +15,7 @@ function beatWeight(beats, progress) {
 export class CueTimeline {
   constructor(report) {
     this.report = report;
-    this.frame = { face: null, gaze: null, head: null, arms: null, torso: null };
+    this.frame = Object.fromEntries(REGIONS.map(region => [region, null]));
     this.events = [];
     this.cues = [];
     this.id = null;

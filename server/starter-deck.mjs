@@ -73,11 +73,11 @@ function starterContext(state, card = null) {
 }
 
 function draw(state) {
-  if (!state.remaining.length) throw new Error('All questions in this round have been drawn. Reset to draw again.');
+  if (!state.remaining.length) throw new Error('All questions have been drawn. Reset the deck to draw again.');
   const pick = randomInt(state.remaining.length);
   const item = state.remaining[pick];
   const card = typeof item === 'string' ? questions.get(item) : item;
-  if (!card) throw new Error('This starter bank changed. Reset the round to use the current bank.');
+  if (!card) throw new Error('This starter bank changed. Reset the deck to use the current bank.');
   const next = { ...state, remaining: state.remaining.filter((_, index) => index !== pick) };
   return { context: starterContext(next, card), state: next };
 }

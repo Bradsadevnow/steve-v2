@@ -14,7 +14,6 @@ export class StarterControls {
     this.draw = get('starter-draw');
     this.repeat = get('starter-repeat');
     this.reset = get('starter-reset');
-    this.end = get('starter-end');
     this.inputs = new Map();
     this.topics = [];
     try { this.preference = JSON.parse(document.defaultView?.localStorage.getItem(PREFERENCE) || 'null'); } catch { /* Session preferences still work. */ }
@@ -24,7 +23,7 @@ export class StarterControls {
     this.order.addEventListener('change', () => this.changed());
     this.draw.addEventListener('click', async () => {
       if (this.draw.disabled) return;
-      const next = await this.changeActivity(this.matchesRound() ? { action: 'draw' } : this.startCommand(true));
+      const next = await this.changeActivity(this.matchesDeck() ? { action: 'draw' } : this.startCommand(true));
       if (next) await this.ask(next.activity_context_id);
     });
     this.repeat.addEventListener('click', () => {
@@ -32,9 +31,6 @@ export class StarterControls {
     });
     this.reset.addEventListener('click', () => {
       if (!this.reset.disabled) return this.changeActivity(this.startCommand(false));
-    });
-    this.end.addEventListener('click', () => {
-      if (!this.end.disabled) return this.changeActivity({ end: true });
     });
     get('starter-all-topics').addEventListener('click', () => this.select(this.topics.map(topic => topic.id)));
     get('starter-clear-topics').addEventListener('click', () => this.select([]));
@@ -52,7 +48,7 @@ export class StarterControls {
     return { activity_id, payload };
   }
 
-  matchesRound() {
+  matchesDeck() {
     if (this.activity?.activity_id !== this.format.value) return false;
     if (this.format.value === POSITIONS) return this.data?.draw_order === this.order.value;
     const ids = this.data?.topic_ids || [];
@@ -103,7 +99,7 @@ export class StarterControls {
   updateButtons() {
     const get = this.get;
     const positions = this.format.value === POSITIONS;
-    const matches = this.matchesRound();
+    const matches = this.matchesDeck();
     const total = this.topics.reduce((sum, topic) => sum + (this.selected.has(topic.id) ? topic.count : 0), 0);
     get('starter-topic-panel').hidden = positions;
     get('draw-order-options').hidden = !positions;
@@ -116,8 +112,7 @@ export class StarterControls {
     this.repeat.hidden = !this.card;
     this.repeat.disabled = this.busy || !this.card;
     this.reset.disabled = this.busy || (!positions && !total);
-    this.end.disabled = this.busy;
-    get('starter-round-controls').hidden = !this.data;
+    get('starter-controls').hidden = !this.data;
     get('challenge-form').hidden = this.activity?.activity_id !== POSITIONS || !this.card;
     get('challenge-input').disabled = this.busy;
     get('manage-premises').disabled = !this.loaded;
@@ -145,7 +140,7 @@ export class StarterControls {
 
     const get = this.get;
     get('starter-current').hidden = !this.card;
-    get('starter-topic').textContent = this.data?.topic_label || 'Defend a position';
+    get('starter-topic').textContent = this.data?.topic_label ? 'Last draw · ' + this.data.topic_label : 'Last draw';
     get('starter-progress').textContent = this.data?.deck_size ? this.data.draw_number + ' of ' + this.data.deck_size + ' drawn' : '';
     const question = get('starter-question');
     question.textContent = this.data?.premise || '';

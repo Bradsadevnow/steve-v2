@@ -11,6 +11,7 @@ function makeTempWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-guards-test-'));
   fs.cpSync(path.join(repo, 'server'), path.join(root, 'server'), { recursive: true });
   fs.cpSync(path.join(repo, 'content/starters'), path.join(root, 'content/starters'), { recursive: true });
+  fs.cpSync(path.join(repo, 'content/debate'), path.join(root, 'content/debate'), { recursive: true });
   fs.mkdirSync(path.join(root, 'public/js'), { recursive: true });
   fs.copyFileSync(path.join(repo, 'public/js/sse.js'), path.join(root, 'public/js/sse.js'));
   fs.copyFileSync(path.join(repo, 'package.json'), path.join(root, 'package.json'));
@@ -285,6 +286,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const requests = [];
   const appraisals = [];
   let localDown = false;
+  let selectedCues = modelReply.cues;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
     if (url === cloud) assertOpenAiJsonRule(body);
@@ -305,7 +307,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
       const dream = { title: 'Night Shift', dream: 'I found a rubber duck operating the elevator.', motifs: ['elevator'] };
       return Response.json({ choices: [{ message: { content: JSON.stringify(dream) }, finish_reason: 'stop' }] });
     }
-    const content = JSON.stringify(modelReply);
+    const content = JSON.stringify({ ...modelReply, cues: selectedCues });
     if (!body.stream) return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
     const events = [
       { choices: [{ delta: { content: content.slice(0, 25) } }] },
@@ -360,31 +362,33 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.equal(duplicate.id, tagged.id);
   assert.deepEqual(duplicate.source_turn_ids, [turn.assistantTurn.id, quick.assistantTurn.id]);
   const { searchMemories } = await import(pathToFileURL(path.join(root, 'server/memory-recall.mjs')).href);
-  assert.deepEqual(searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' }).details, []);
+  const byFeeling = searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' });
+  assert.deepEqual(byFeeling.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'primary']],
+    'a memory made while Steve felt this way comes back with no topic match');
   const ranked = searchMemories('Tomato salad dinner', { reaction: 'amused', secondaryReaction: 'curious' });
-  assert.deepEqual(ranked.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'secondary'], [contextual.id, 'context']]);
+  assert.deepEqual(ranked.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'topic'], [tagged.id, 'topic']]);
   const offMood = searchMemories('Tomato salad dinner', { reaction: 'sad', secondaryReaction: 'nervous' });
-  assert.deepEqual(offMood.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'context']]);
-  assert.deepEqual(offMood.skipped.map(entry => [entry.id, entry.reason]), [[tagged.id, 'reaction']],
-    'a weak match tagged with other reactions is explained as a near miss');
-  const crossed = searchMemories('Tomato salad dinner', { reaction: 'sad', secondaryReaction: 'nervous', keywords: ['tomato laugh'] });
-  assert.deepEqual(crossed.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'context'], [tagged.id, 'cross']],
-    'a strong match crosses emotions');
-  assert.deepEqual([...crossed.details[1].matchedWords].sort(), ['laugh', 'tomato']);
-  assert.deepEqual(crossed.details[1].reactions.sort(), ['amused', 'curious']);
-  assert.deepEqual(crossed.skipped, []);
+  assert.deepEqual(offMood.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'topic'], [tagged.id, 'topic']],
+    'the topic pass ignores feeling');
+  assert.deepEqual(offMood.skipped, []);
+  assert.deepEqual(searchMemories('airplane', { reaction: 'sad', secondaryReaction: 'nervous' }).details, []);
+  const phrased = searchMemories('airplane', { reaction: 'sad', secondaryReaction: 'nervous', keywords: ['tomato laugh'] });
+  assert.deepEqual(phrased.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'topic'], [contextual.id, 'topic']],
+    'search phrases from the appraisal find on-topic memories');
+  assert.deepEqual([...phrased.details[0].matchedWords].sort(), ['laugh', 'tomato']);
+  assert.deepEqual(phrased.details[0].reactions.sort(), ['amused', 'curious']);
   const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
   for (let i = 0; i < 12; i++) {
     memory.admitFact({ key: `tomato_${i}`, fact: `Tomato debate alternative ${i}.`, sourceTurnIds: [turn.assistantTurn.id] });
   }
   const full = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'curious' });
-  assert.equal(full.details.filter(entry => entry.bucket === 'primary').length, 7);
-  assert.equal(full.details.filter(entry => entry.bucket === 'secondary').length, 3);
-  assert.equal(new Set(full.details.map(entry => entry.id)).size, 10);
+  const count = (result, bucket) => result.details.filter(entry => entry.bucket === bucket).length;
+  assert.deepEqual([count(full, 'topic'), count(full, 'primary'), count(full, 'secondary')], [5, 5, 3]);
+  assert.equal(new Set(full.details.map(entry => entry.id)).size, 13);
   assert.ok(full.details.every(entry => entry.id !== excluded.id));
+  assert.ok(full.skipped.some(entry => entry.id === excluded.id && entry.reason === 'slots'));
   const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
-  assert.equal(sparse.details.length, 7);
-  assert.ok(sparse.details.every(entry => entry.bucket === 'primary'));
+  assert.deepEqual([count(sparse, 'topic'), count(sparse, 'primary'), count(sparse, 'secondary')], [5, 5, 0]);
 
   localDown = true;
   const turnsBefore = memory.getActiveStmTurns().map(item => item.id);
@@ -456,6 +460,49 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   assert.match(fs.readFileSync(path.join(root, 'data/dreams', stored.dream_file), 'utf8'), /Fictional dream from saved exchange/);
   assert.equal(memory.getIdentityContext(), identity);
   assert.deepEqual(memory.getActiveStmTurns().map(t => t.id), [active.id]);
+
+  const { changeActivity } = await import(modulePath('activities'));
+  const round = changeActivity({ activityId: 'premise_deck', payload: { draw: true, order: 'test' } });
+  assert.match(round.context.summary, /middle seat on an airplane/i);
+  const cardMemory = memory.admitFact({ key: 'airplane_seat', fact: 'Airplane middle seat passengers were discussed.' });
+  const nameMemory = memory.admitFact({ key: 'user_name', fact: "The user's name is Brad." });
+  const nameTurn = await runGovernedTurn({ message: "What's my name?" });
+  assert.ok(nameTurn.receipt.recalledFactIds.includes(nameMemory.id));
+  assert.ok(!nameTurn.receipt.recalledFactIds.includes(cardMemory.id), 'the active card does not become a search term for a typed question');
+  const appraisalInput = JSON.parse(appraisals.at(-1).messages[1].content);
+  assert.equal(appraisalInput.latest, "What's my name?");
+  assert.equal(appraisalInput.activity, 'Open Conversation');
+  const namePrompt = requests.at(-1).body.messages[0].content;
+  assert.match(namePrompt, /\[confirmed fact; sources: operator\] The user's name is Brad\./);
+
+  await runGovernedTurn({ message: 'alright buddy. now can you give me a double take?',
+    playPerformance: (cues, trace) => played.push({ cues, trace }) });
+  const gesturePrompt = requests.at(-1).body.messages[0].content;
+  assert.match(gesturePrompt, /Immediate reaction: amused, 4\/5/);
+  const menu = gesturePrompt.split('\n\n---\n\n').find(section => section.startsWith('Gestures by body part\n'));
+  const groups = JSON.parse(menu.match(/\n(\{\n[\s\S]*?\n\})\n/)[1]);
+  assert.deepEqual(Object.keys(groups), ['head', 'eyes', 'brows', 'authored']);
+  assert.ok(groups.authored.includes('double_take'));
+  assert.deepEqual(groups.eyes, ['eyes_glance_left', 'eyes_glance_right']);
+  assert.deepEqual(groups.brows, ['brow_raise']);
+  assert.match(menu, /"holdMs" \(0–2200\)/);
+  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['subtle_smirk'], 'a named mention never replaces the model’s selection');
+
+  selectedCues = [{ id: 'double_take' }];
+  await runGovernedTurn({ message: 'What have you got?',
+    playPerformance: cues => played.push({ cues }) });
+  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['double_take'], 'Amused appraisal does not block a Surprised cue');
+
+  selectedCues = [{ id: 'eyes_glance_left', holdMs: 1200 }, { id: 'brow_raise', timing: 'together', holdMs: 800 }];
+  await runGovernedTurn({ message: 'Glance left and raise your eyebrows together.', playPerformance: cues => played.push({ cues }) });
+  assert.deepEqual(played.at(-1).cues.map(({ id, holdMs, startMs }) => ({ id, holdMs, startMs })), [
+    { id: 'eyes_glance_left', holdMs: 1200, startMs: undefined }, { id: 'brow_raise', holdMs: 800, startMs: 0 },
+  ]);
+
+  selectedCues = [];
+  await runGovernedTurn({ message: 'Could you give me a double take?',
+    playPerformance: cues => played.push({ cues }) });
+  assert.deepEqual(played.at(-1).cues, [], 'an empty selection stays empty even with a named request');
 });
 
 test('shared history keeps full legacy conversations together', async (t) => {

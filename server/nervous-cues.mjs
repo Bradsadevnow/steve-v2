@@ -17,12 +17,12 @@ export const NERVOUS_CUES = [
     head: layer({ bones: { head: [4, 10, 3], neck: [0, 3, 0] } },
       [0, 0], [0.22, 0.72], [0.39, 0.16], [0.56, -0.58], [0.76, 0.10], [1, 0]),
   }, ['small_smile']),
-  expressionCue('bracing_breath', 'Bracing breath', 'Hold a small breath before committing to a risky line.', 'Quiet', [0.49, 0.74], 1540, [overcommitted], {
+  expressionCue('bracing_breath', 'Lift shoulders and hold', 'Raise and tense the shoulders with a worried face, hold briefly, then release.', 'Quiet', [0.49, 0.74], 1540, [overcommitted], {
     torso: layer({ bones: { chest: [-11, 0, 0], leftShoulder: [9, 0, 12], rightShoulder: [9, 0, -12] } },
       [0, 0], [0.31, 1], [0.62, 0.94], [0.82, 0.32], [1, 0]),
     face: layer(worried, [0, 0], [0.22, 0.58], [0.58, 0.89], [0.77, 0.49], [1, 0]),
   }),
-  expressionCue('hesitant_start', 'Hesitant start', 'Start to raise a hand to speak, then hesitate and let it drop.', 'Conversational', [0.55, 0.79], 1420, [uncertainBit, overcommitted], {
+  expressionCue('hesitant_start', 'Start to raise a hand, then drop it', 'Partly raise one hand, hesitate, then drop it without finishing the gesture.', 'Conversational', [0.55, 0.79], 1420, [uncertainBit, overcommitted], {
     arms: layer({ bones: { rightUpperArm: [-29, -8, -25], rightLowerArm: [-11, 49, 6], rightHand: [12, 0, -11] } },
       [0, 0], [0.26, 0.91], [0.44, 0.88], [0.67, 0.15], [0.81, 0], [1, 0]),
     head: layer({ bones: { head: [11, -7, 4], neck: [4, -2, 0] } },
@@ -35,13 +35,13 @@ export const NERVOUS_CUES = [
     gaze: layer({ gaze: [0.44, -0.20] }, [0, 0], [0.28, 0.20], [0.52, 1], [0.70, 0.76], [1, 0]),
     face: layer(forcedSmile, [0, 0], [0.24, 0.82], [0.63, 0.56], [1, 0]),
   }),
-  expressionCue('checking_the_room', 'Checking the room', 'Put on a polite smile and look from the host to the audience to see how it went.', 'Conversational', [0.57, 0.81], 1800, [uncertainBit, overcommitted], {
+  expressionCue('checking_the_room', 'Look both ways with a tight smile', 'Move the eyes and head from one side to the other while holding a tight smile.', 'Conversational', [0.57, 0.81], 1800, [uncertainBit, overcommitted], {
     gaze: layer({ gaze: [-1.01, 0.08] }, [0, 0], [0.20, 1], [0.38, 0.93], [0.58, -0.80], [0.77, -0.64], [1, 0]),
     head: layer({ bones: { head: [-2, -17, -4], neck: [1, -5, 0] } },
       [0, 0], [0.25, 0.80], [0.41, 0.71], [0.64, -0.72], [0.79, -0.61], [1, 0]),
     face: layer(forcedSmile, [0, 0], [0.19, 0.90], [0.53, 0.72], [0.71, 0.84], [1, 0]),
   }),
-  expressionCue('nervous_brace', 'Nervous brace', 'Hunch and draw the arms close as an idea starts to feel risky.', 'Big', [0.73, 0.98], 1620, [overcommitted], {
+  expressionCue('nervous_brace', 'Hunch with elbows in', 'Round forward, lift the shoulders, and draw both elbows close.', 'Big', [0.73, 0.98], 1620, [overcommitted], {
     torso: layer({ bones: { spine: [14, 0, 0], chest: [14, 0, 0], leftShoulder: [13, 0, 9], rightShoulder: [13, 0, -9] } },
       [0, 0], [0.28, 1], [0.64, 0.95], [0.79, 0.54], [1, 0]),
     arms: layer({ bones: {
@@ -50,7 +50,7 @@ export const NERVOUS_CUES = [
     head: layer({ bones: { head: [12, 4, -6], neck: [4, 0, -1] } }, [0, 0], [0.26, 0.89], [0.68, 0.82], [1, 0]),
     face: layer(worried, [0, 0], [0.25, 1], [0.70, 0.90], [1, 0]),
   }),
-  expressionCue('backpedal', 'Backpedal', 'Pull away and bring the hands up close when he realizes he promised too much.', 'Big', [0.73, 1], 1820, [overcommitted], {
+  expressionCue('backpedal', 'Pull back with both hands up', 'Recoil at the chest and lift both hands close in front, with two short arm beats.', 'Big', [0.73, 1], 1820, [overcommitted], {
     arms: layer({ bones: {
       leftUpperArm: [-36, 14, 28], leftLowerArm: [-17, -47, -4], leftHand: [-15, 0, 12],
       rightUpperArm: [-36, -14, -28], rightLowerArm: [-17, 47, 4], rightHand: [-15, 0, -12],
@@ -60,7 +60,7 @@ export const NERVOUS_CUES = [
     head: layer({ bones: { head: [12, -6, 7], neck: [5, -2, 0] } }, [0, 0], [0.30, 0.96], [0.66, 0.73], [1, 0]),
     face: layer(worried, [0, 0], [0.23, 0.97], [0.62, 0.91], [0.77, 0.78], [1, 0]),
   }),
-  expressionCue('act_natural', 'Act natural', 'Check whether anyone noticed, catch a small flinch, then straighten into an overly polite smile.', 'Signature', [0.70, 1], 2550, [uncertainBit, overcommitted], {
+  expressionCue('act_natural', 'Glance, flinch, then smile', 'Glance aside, flinch through the shoulders, then straighten with a tight smile.', 'Signature', [0.70, 1], 2550, [uncertainBit, overcommitted], {
     gaze: layer({ gaze: [0.96, -0.12] }, [0, 0], [0.15, 1], [0.35, 0.81], [0.49, -0.23], [0.66, 0], [1, 0]),
     head: layer({ bones: { head: [13, 10, -4], neck: [5, 3, 0] } },
       [0, 0], [0.26, 0.68], [0.40, 1], [0.61, -0.42], [0.78, -0.22], [1, 0]),

@@ -334,7 +334,7 @@ function renderChat(turns = []) {
   const atBottom = isChatAtBottom();
   chatLog.innerHTML = '';
   const visibleTurns = turns.filter(turn => !(turn.role === 'system'
-    && turn.activity?.activity_id === 'conversation_starters' && turn.activity.context?.data?.question_id));
+    && ['conversation_starters', 'premise_deck'].includes(turn.activity_id || turn.activity?.activity_id)));
   if (!visibleTurns.length) {
     const empty = document.createElement('div');
     empty.className = 'chat-empty';
@@ -655,12 +655,12 @@ function renderReceipts(items = []) {
 }
 
 function renderActivity(brain) {
-  const activity = brain.activity;
+  const activity = brain.conversationActivity || brain.activity;
   if (!activity) return;
   starterControls.render(brain);
-  activityLabel.hidden = activity.activity_id === 'open_conversation';
-  activityLabel.textContent = activity.activity_id === 'premise_deck' ? 'Defend a Position' : activity.label;
-  activityLabel.title = activity.context.data?.question || activity.context.data?.premise || activity.label;
+  activityLabel.hidden = ['open_conversation', 'conversation_starters', 'premise_deck'].includes(activity.activity_id);
+  activityLabel.textContent = activity.label;
+  activityLabel.title = activity.label;
   syncChatAvailability();
 }
 
@@ -751,7 +751,7 @@ function renderBrain(brain) {
   if (!brain) return;
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
-  if (latest) recallPanel.observeLatest({ id: latest.trace_id, number: latest.trace_number });
+  recallPanel.observeLatest(latest ? { id: latest.trace_id, number: latest.trace_number } : null);
   if (latest) reactionsCard.observeLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   currentBrain = brain;
@@ -823,9 +823,7 @@ function renderBrain(brain) {
 async function sendChat({ openingContextId } = {}) {
   if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
   const isOpening = openingContextId !== undefined;
-  const activity = currentBrain?.activity;
-  const questionOpening = isOpening && activity?.activity_id === 'conversation_starters';
-  const message = isOpening ? activity?.context.data?.premise || 'Steve opens the round.' : chatInput.value.trim();
+  const message = chatInput.value.trim();
   if (!isOpening && !message) return;
   const thinking = thinkingToggle.checked;
 
@@ -839,9 +837,9 @@ async function sendChat({ openingContextId } = {}) {
   thinkingPanel.hidden = !thinking || currentBrain?.llm?.liveProvider === 'openai';
   thinkingPanel.open = false;
   thinkingSummary.textContent = 'Steve is thinking…';
-  liveUserLabel.textContent = isOpening ? activityLabel.textContent || 'Activity' : 'You';
-  liveUserBubble.hidden = questionOpening;
-  liveUser.textContent = questionOpening ? '' : message;
+  liveUserLabel.textContent = 'You';
+  liveUserBubble.hidden = isOpening;
+  liveUser.textContent = isOpening ? '' : message;
   liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
   chatLive.hidden = false;
   chatLive.setAttribute('aria-busy', 'true');

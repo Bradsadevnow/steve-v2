@@ -9,11 +9,21 @@ const statusText = document.getElementById('status-text');
 const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
 const steveSpeech = document.getElementById('steve-speech');
+const movementOverlay = document.getElementById('stage-movement');
 const voiceButton = document.getElementById('stage-voice-button');
 const stageAudio = document.getElementById('stage-voice-audio');
 
 let voiceSocket = null;
+let movementPerformance = null;
+let hideMovementTimer = null;
 const runtime = new SteveStageRuntime(canvas, cue => {
+  if (movementPerformance?.id === cue.id) {
+    const move = movementPerformance.cues.get(cue.index);
+    if (move) {
+      move.playing = cue.status === 'playing';
+      renderStageMovement(cue.status === 'played');
+    }
+  }
   if (voiceSocket?.readyState === WebSocket.OPEN) {
     voiceSocket.send(JSON.stringify({ type: 'performance_status', ...cue }));
   }
@@ -136,8 +146,23 @@ function renderStageDialogue() {
   }
 }
 
+function renderStageMovement(holdLast = false) {
+  clearTimeout(hideMovementTimer);
+  const enabled = liveStageState?.stage?.showChatOverlay;
+  const moves = enabled && movementPerformance
+    ? [...movementPerformance.cues.values()].filter(move => move.playing).map(move => move.label)
+    : [];
+  if (enabled && holdLast && !moves.length && !movementOverlay.hidden) {
+    hideMovementTimer = setTimeout(renderStageMovement, 2400);
+    return;
+  }
+  movementOverlay.textContent = moves.join(' · ');
+  movementOverlay.hidden = !moves.length;
+}
+
 function applyState(state, reason = 'init') {
   if (!state) return;
+  const overlayChanged = liveStageState?.stage?.showChatOverlay !== state.stage?.showChatOverlay;
   liveStageState = state;
   if (state.stage) {
     applyBackground(state.stage.background);
@@ -151,6 +176,7 @@ function applyState(state, reason = 'init') {
   }
 
   renderStageDialogue();
+  if (overlayChanged) renderStageMovement();
 }
 
 let avatarLoaded = false;
@@ -227,11 +253,20 @@ function connectWebSocket() {
       return;
     }
     if (msg.type === 'performance_play' && avatarLoaded) {
+      movementPerformance = {
+        id: msg.id,
+        cues: new Map(msg.cues.map(cue => [cue.index, { label: cue.label || cue.id, playing: false }])),
+      };
+      renderStageMovement();
       runtime.timeline.play(msg, performance.now());
       return;
     }
     if (msg.type === 'performance_stop') {
       runtime.timeline.stop(msg.id);
+      if (movementPerformance?.id === msg.id) {
+        movementPerformance = null;
+        renderStageMovement();
+      }
       return;
     }
     if (msg.type === 'stage_voice_audio') {
@@ -253,6 +288,8 @@ function connectWebSocket() {
 
   ws.addEventListener('close', () => {
     runtime.timeline.stop();
+    movementPerformance = null;
+    renderStageMovement();
     runtime.speaking.stop(performance.now());
     voice.setConnected(false);
     setStatus('Reconnecting to server…', 'error', false);

@@ -13,6 +13,7 @@ import { ReactionsCard } from '../public/js/reactions-card.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
+import { reactionCatalog } from '../server/reactions.mjs';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
 // test conversation to the user's real memory. This does not test layout.
@@ -32,6 +33,98 @@ class Element {
   querySelectorAll() { return []; }
   focus() {}
 }
+
+test('Reactions can find a movement through another body part it uses', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element() }, () => {});
+  controls.setCatalog(reactionCatalog());
+  get('reaction-family').value = 'surprised';
+  get('cue-body-part').value = 'gaze';
+  get('cue-body-part').listeners.change();
+  const [eyes] = get('reaction-cues').children;
+  assert.equal(eyes.children[0].textContent, 'Eyes');
+  const cue = eyes.children[1].children.find(button => button.dataset.cue === 'double_take');
+  cue.listeners.click();
+  assert.match(get('cue-detail').textContent, /Head, Eyes, Face/);
+});
+
+test('the cockpit queues independent holds and sends the adjusted timing', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const sent = [];
+  const catalog = reactionCatalog();
+  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element() }, msg => sent.push(msg));
+  controls.setCatalog(catalog);
+  controls.setState({ stageReady: true, activeId: null, receipts: [] });
+  get('reaction-family').value = 'independent';
+  get('reaction-family').listeners.change();
+  controls.selectCue(catalog.cues.find(cue => cue.id === 'brow_raise'));
+  assert.equal(get('cue-hold-field').hidden, false);
+  get('cue-hold').value = '1200';
+  get('add-cue').listeners.click();
+  const heldDuration = controls.queue[0].durationMs;
+  controls.selectCue(catalog.cues.find(cue => cue.id === 'head_shake'));
+  assert.equal(get('cue-hold-field').hidden, true);
+  get('cue-timing').value = 'after';
+  get('add-cue').listeners.click();
+  get('play-cues').listeners.click();
+  assert.deepEqual(sent.at(-1).cues.map(({ id, startMs, holdMs }) => ({ id, startMs, holdMs })), [
+    { id: 'brow_raise', startMs: 0, holdMs: 1200 }, { id: 'head_shake', startMs: heldDuration, holdMs: undefined },
+  ]);
+});
+
+test('Recall puts sent memories first, distinguishes earlier turns, and clears with the chat', async (t) => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  get('recall-body').innerHTML = '<p>Waiting for a reply.</p>';
+  const panel = new RecallPanel({ getElementById: get, createElement: () => new Element() });
+  let finish;
+  t.mock.method(globalThis, 'fetch', url => {
+    if (url.endsWith('/older')) return new Promise(resolve => { finish = resolve; });
+    return Promise.resolve(Response.json({
+      ok: true, turn: { attempt_id: 'latest', activity_label: 'Defend a Position' },
+      dialogue: [{ role: 'user', content: "What's my name?" }],
+      events: [
+        { kind: 'appraisal', attempt_id: 'latest', data: { situation: 'An airplane argument' } },
+        { kind: 'recall', attempt_id: 'latest', data: { candidates: 1, selected: [
+          { id: 14, bucket: 'topic', kind: 'fact', text: "The user's name is Brad." },
+        ] } },
+      ],
+    }));
+  });
+  const current = { id: 'latest', number: 29 };
+  panel.observeLatest(current);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(get('recall-turn').textContent, 'Latest turn #29');
+  const body = get('recall-body');
+  assert.equal(body.children[0].textContent, "You: What's my name?");
+  assert.equal(body.children[1].textContent, 'Activity on this turn · Defend a Position');
+  const topic = body.children.find(node => node.children[0]?.textContent === 'On topic · words and meaning');
+  const interpretation = body.children.find(node => node.children[0]?.textContent === 'How Steve read this turn');
+  assert.equal(topic.children[1].children[0].textContent, "The user's name is Brad.");
+  assert.ok(body.children.indexOf(topic) < body.children.indexOf(interpretation));
+  body.scrollTop = 250;
+  const loading = panel.show({ id: 'older', number: 28 });
+  assert.equal(get('recall-turn').textContent, 'Earlier turn #28');
+  assert.equal(get('recall-latest').hidden, false);
+  assert.equal(body.scrollTop, 0);
+  assert.equal(body.children[0].textContent, 'Loading recall…');
+  panel.observeLatest(null);
+  finish(Response.json({ ok: true, events: [] }));
+  await loading;
+  assert.equal(get('recall-turn').textContent, '');
+  assert.equal(body.innerHTML, '<p>Waiting for a reply.</p>');
+});
 
 test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
   const links = [
@@ -390,7 +483,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(sent.thinking, false);
   assert.equal(el('starter-draw').disabled, true);
   assert.equal(el('starter-repeat').disabled, true);
-  assert.equal(el('live-user-label').textContent, 'Defend a Position');
+  assert.equal(el('live-user-bubble').hidden, true, 'Steve opens without flashing the card in chat');
+  assert.equal(el('activity-label').hidden, true, 'a selected starter is not a chat mode');
   assert.equal(el('starter-question').textContent, 'All coffee mugs should have names.');
   assert.equal(activityCalls[0].payload.draw, true);
   emit('dialogue', { text: 'Obviously mugs deserve names.' });
@@ -399,6 +493,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   await automatic;
   assert.equal(el('chat-input').value, 'Try another idea', 'auto-opening preserves the operator draft');
   assert.equal(el('starter-draw').disabled, false);
+  assert.equal(el('starter-draw').textContent, 'Draw next');
 
   const callsBeforeResend = activityCalls.length;
   const currentCardContext = brain.activity.activity_context_id;
@@ -415,6 +510,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(clearCalls[0].disposition, 'saved_for_training');
   assert.equal(clearCalls[0].expected_turn_id, 2);
   assert.equal(brain.activity.activity_context_id, currentCardContext);
+  assert.equal(el('starter-controls').hidden, false, 'the last draw remains available after clearing chat');
   assert.equal(el('chat-input').value, 'Try another idea');
   assert.equal(el('chat-status').textContent, 'Saved for training. Chat cleared.');
 
@@ -478,15 +574,31 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
       saved.push({ url, ...JSON.parse(options.body) });
       return Response.json({ number: 2 });
     }
+    assert.equal(url, '/api/behavior');
     return Response.json({ turns: replies, families: [{ id: 'amused', label: 'Amused' }, { id: 'happy', label: 'Happy' }] });
   });
   const controls = new BehaviorControls({ getElementById: el, createElement: () => new Element() }, () => {});
   controls.setCatalog({ cues: [{ id: 'chuckle', band: 'conversational' }, { id: 'knowing_grin', band: 'conversational' }] });
   await controls.load();
+  assert.equal(el('behavior-grid').dataset.selection, 'false');
+  assert.equal(el('behavior-scope').textContent, 'All reactions · 3 turns');
+  assert.equal(el('behavior-playback').textContent, '3 played · 1 interrupted');
+  assert.equal(el('behavior-cue-mix').hidden, true);
+  assert.equal(el('behavior-cue-mix').children.length, 0);
   const amusedFour = el('behavior-heatmap').children[1].children[0].children[4].children[0];
   assert.equal(amusedFour.textContent, '2');
+  const toggleTurns = el('behavior-toggle-turns');
+  toggleTurns.listeners.click();
+  assert.equal(el('behavior-turns-body').hidden, true);
+  assert.equal(toggleTurns['aria-expanded'], 'false');
   amusedFour.listeners.click();
+  assert.equal(el('behavior-turns-body').hidden, true, 'changing the heatmap cell respects the minimized state');
+  toggleTurns.listeners.click();
+  assert.equal(el('behavior-turns-body').hidden, false);
+  assert.equal(toggleTurns['aria-expanded'], 'true');
   assert.equal(el('behavior-turn-list').children.length, 2);
+  assert.equal(el('behavior-grid').dataset.selection, 'true');
+  assert.equal(el('behavior-cue-mix').hidden, false);
   assert.equal(el('behavior-scope').textContent, 'Amused 4/5 · 2 turns');
   assert.deepEqual(el('behavior-cue-mix').children.map(row => row.children.map(cell => cell.textContent)),
     [['Chuckle', '×1'], ['Knowing grin', '×1']]);
@@ -506,10 +618,11 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   assert.equal(el('behavior-replay-status').textContent, 'Replayed Knowing grin.');
   await panel.children[0].children[1].children[0].listeners.click();
   assert.deepEqual(replayed, [{ url: '/api/behavior/second/replay', cueIndex: 1 }, { url: '/api/behavior/second/replay' }]);
-  el('behavior-activity').value = 'premise';
-  el('behavior-filters').listeners.change({ target: { id: 'behavior-activity' } });
-  assert.equal(el('behavior-turn-list').children.length, 1);
   assert.match(el('behavior-playback').textContent, /1 interrupted/);
+  el('behavior-reset-cell').listeners.click();
+  assert.equal(el('behavior-grid').dataset.selection, 'false');
+  assert.equal(el('behavior-cue-mix').hidden, true);
+  assert.equal(el('behavior-turn-list').children.length, 3);
 
   controls.observeTurn(replies[1]);
   el('behavior-note-text').value = 'For the second reply';

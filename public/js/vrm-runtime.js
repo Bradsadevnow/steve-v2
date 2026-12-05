@@ -807,12 +807,18 @@ export class SteveStageRuntime {
     if (cueMorphs) {
       for (const key of Object.keys(cueMorphs)) this.morphWeights[key] ??= 0;
     }
+    const brows = this.cueFrame.brows;
+    const browMorphs = brows?.motion.morphs;
+    if (browMorphs) {
+      for (const key of Object.keys(browMorphs)) this.morphWeights[key] ??= 0;
+    }
     const edge = this.stageSettings.idleMotion ? Math.max(0, this.mood.edge) : 0;
     if (edge) this.morphWeights.Fcl_BRW_Angry ??= 0;
     for (const key of Object.keys(this.morphWeights)) {
       const cueWeight = (cueMorphs?.[key] ?? 0) * (face?.weight ?? 0);
       const ambientWeight = key === 'Fcl_BRW_Angry' ? edge * 0.34 : 0;
-      const goal = Math.min(1, (targetMorphs[key] ?? 0) + cueWeight + ambientWeight);
+      const browWeight = (browMorphs?.[key] ?? 0) * (brows?.weight ?? 0);
+      const goal = Math.min(1, (targetMorphs[key] ?? 0) + cueWeight + browWeight + ambientWeight);
       this.morphWeights[key] = THREE.MathUtils.lerp(this.morphWeights[key], goal, alpha);
       const val = this.morphWeights[key];
       // Tone down mouth-pose morphs that would fight the audio-driven shapes.
