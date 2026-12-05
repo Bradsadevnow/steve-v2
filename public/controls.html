@@ -300,6 +300,22 @@
             </div>
           </div>
         </section>
+        <section id="memory-snapshots" class="card memory-card snapshot-card" aria-labelledby="snapshot-title">
+          <div class="memory-map-heading">
+            <div>
+              <h2 id="snapshot-title">Snapshots</h2>
+              <p class="subtext">Saved copies of Steve’s memory, identity, and dreams. Restore one to roll everything back to that moment.</p>
+            </div>
+            <span id="snapshot-count" class="memory-stat-pill memory-stat-pill--violet" hidden></span>
+          </div>
+          <form id="snapshot-form" class="snapshot-form" aria-label="Save a snapshot">
+            <input id="snapshot-label" type="text" maxlength="48" placeholder="Name it (optional)" aria-label="Snapshot name" />
+            <button id="snapshot-save" class="btn sm glitter-btn" type="submit">✦ Save snapshot</button>
+          </form>
+          <ul id="snapshot-list" class="snapshot-list" aria-label="Snapshots, newest first"></ul>
+          <button id="snapshot-more" class="btn sm quiet snapshot-more" type="button" hidden></button>
+          <p id="snapshot-status" class="subtext" role="status"></p>
+        </section>
         <section id="memory-conversations" class="card memory-card memory-conversations" aria-labelledby="memory-conversations-title">
           <div class="memory-map-heading">
             <h2 id="memory-conversations-title">Conversations</h2>

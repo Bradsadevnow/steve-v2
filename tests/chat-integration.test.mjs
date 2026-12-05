@@ -615,4 +615,24 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(mapped.recallHistory[0].id, recallsFact.traceId);
   assert.equal(mapped.recallHistory[0].bucket, 'topic');
   assert.deepEqual(mapped.sources, [], 'a recall receipt is independent from source evidence');
+
+  // Snapshots: save one, change memory, restore it while Steve keeps running, then undo the restore.
+  const snap = await (await post('/api/memory/snapshots', { label: 'Before stubs go away' })).json();
+  assert.equal(snap.ok, true);
+  assert.equal(snap.snapshot.label, 'Before stubs go away');
+  const extra = await (await post('/api/facts', { key: 'snapshot_probe', fact: 'I alphabetize my spice rack.' })).json();
+  assert.equal(extra.ok, true);
+  const hasProbe = async () => (await (await fetch(base + '/api/memory/library')).json()).memories.some(memory => memory.key === 'snapshot_probe');
+  assert.equal(await hasProbe(), true);
+  const restored = await (await post(`/api/memory/snapshots/${snap.snapshot.name}/restore`, {})).json();
+  assert.equal(restored.ok, true, restored.error);
+  assert.equal(await hasProbe(), false, 'the restore rolled memory back');
+  assert.ok(restored.brain, 'the cockpit gets a fresh brain');
+  assert.equal(restored.snapshots[0].name, restored.safety.name, 'the state it replaced is saved on top');
+  assert.equal((await (await post(`/api/memory/snapshots/${restored.safety.name}/restore`, {})).json()).ok, true);
+  assert.equal(await hasProbe(), true, 'and the restore can itself be undone');
+  const dropped = await (await fetch(`${base}/api/memory/snapshots/${snap.snapshot.name}`, { method: 'DELETE' })).json();
+  assert.equal(dropped.ok, true);
+  assert.ok(!dropped.snapshots.some(entry => entry.name === snap.snapshot.name));
+  assert.ok((await fetch(`${base}/api/memory/snapshots/..%2Fsteve/restore`, { method: 'POST' })).status >= 400, 'odd names never restore');
 });

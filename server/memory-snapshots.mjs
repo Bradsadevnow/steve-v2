@@ -67,13 +67,22 @@ function prune(dataDir) {
   }
 }
 
+const validName = name => /^[A-Za-z0-9-]{1,120}$/u.test(String(name || ''));
+
+/** Deletes one snapshot folder. */
+export function deleteSnapshot({ dataDir, name }) {
+  const dir = path.join(snapshotsDir(dataDir), String(name || ''));
+  if (!validName(name) || !fs.existsSync(path.join(dir, 'manifest.json'))) throw new Error(`No snapshot named "${name}".`);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 /**
  * Puts a snapshot back. Steve must be stopped: this replaces steve.db on disk.
  * The current state is snapshotted first, so the restore itself can be undone.
  */
 export function restoreSnapshot({ dataDir, name }) {
   const source = path.join(snapshotsDir(dataDir), path.basename(String(name || '')));
-  if (!name || !fs.existsSync(path.join(source, 'manifest.json')) || !fs.existsSync(path.join(source, 'steve.db'))) {
+  if (!validName(name) || !fs.existsSync(path.join(source, 'manifest.json')) || !fs.existsSync(path.join(source, 'steve.db'))) {
     throw new Error(`No snapshot named "${name}".`);
   }
   const dbPath = path.join(dataDir, 'steve.db');

@@ -307,6 +307,13 @@ export function initMemoryStore() {
   return db;
 }
 
+/** Closes steve.db so its file can be replaced (a snapshot restore). The next getDb() reopens it. */
+export function closeMemoryStore() {
+  if (!db) return;
+  db.close();
+  db = null;
+}
+
 export function getDb() {
   if (!db) initMemoryStore();
   return db;

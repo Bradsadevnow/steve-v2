@@ -16,6 +16,9 @@ import {
   getPublicLlmConfig,
   getRecentDreams,
   getRecentReceipts,
+  closeMemoryStore,
+  DATA_DIR,
+  getDb,
   initMemoryStore,
   listActiveFacts,
   listProposals,
@@ -29,6 +32,7 @@ import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
 import { getConsolidation, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { runGovernedTurn } from './turn.mjs';
 import { getConversationActivity, getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
@@ -47,6 +51,14 @@ import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories
 initMemoryStore();
 initAffect();
 recoverBehaviorTurns();
+
+/** Why memory can't be swapped out right now, or '' if it can. */
+function memoryBusyReason() {
+  if (getConsolidation().running) return 'Steve is consolidating.';
+  if (isSuggestingLinks()) return 'Steve is finding links.';
+  if (isSleepRunning()) return 'Steve is sleeping on his notes.';
+  return '';
+}
 
 function updateMemoryIndex() {
   refreshMemoryIndex().catch(error => console.warn('Memory indexing:', error.message));
@@ -525,6 +537,42 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, id });
       }
       return sendJson(res, 404, { ok: false, error: 'Behavior route not found.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
+  const snapshotRoute = pathname.match(/^\/api\/memory\/snapshots(?:\/([A-Za-z0-9-]{1,120})(\/restore)?)?$/u);
+  if (snapshotRoute) {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
+    }
+    try {
+      const [, name, restore] = snapshotRoute;
+      if (req.method === 'GET' && !name) return sendJson(res, 200, { ok: true, snapshots: listSnapshots(DATA_DIR) });
+      if (req.method === 'POST' && !name) {
+        const { label } = await readJsonBody(req);
+        const snapshot = takeSnapshot({ dataDir: DATA_DIR, db: getDb(), label: String(label || '').trim() || 'manual' });
+        return sendJson(res, 200, { ok: true, snapshot, snapshots: listSnapshots(DATA_DIR) });
+      }
+      if (req.method === 'DELETE' && name && !restore) {
+        deleteSnapshot({ dataDir: DATA_DIR, name });
+        return sendJson(res, 200, { ok: true, snapshots: listSnapshots(DATA_DIR) });
+      }
+      if (req.method === 'POST' && name && restore) {
+        const busy = memoryBusyReason();
+        if (busy) return sendJson(res, 409, { ok: false, error: `${busy} Restore when it’s finished.` });
+        closeMemoryStore();
+        let result;
+        try {
+          result = restoreSnapshot({ dataDir: DATA_DIR, name });
+        } finally {
+          initMemoryStore();
+        }
+        updateMemoryIndex();
+        broadcastBrain();
+        return sendJson(res, 200, { ok: true, ...result, snapshots: listSnapshots(DATA_DIR), brain: getBrainSnapshot() });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Snapshot route not found.' });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }

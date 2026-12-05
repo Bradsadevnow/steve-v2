@@ -9,6 +9,7 @@ import { ReactionsCard } from './reactions-card.js';
 import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 import { ConsolidationPanel } from './consolidation-panel.js';
+import { SnapshotsPanel } from './memory-snapshots.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -176,8 +177,19 @@ const consolidation = new ConsolidationPanel(document, {
   onFinished: () => {
     memoryConversations.load();
     dreams.load();
+    snapshots.load();
   },
   onIdentityReviewed: brain => { if (brain) renderBrain(brain); },
+});
+// A restore swaps out everything Steve remembers, so every memory view reloads.
+const snapshots = new SnapshotsPanel(document, {
+  onRestored: brain => {
+    if (brain) renderBrain(brain);
+    reloadMemory();
+    memoryConversations.load();
+    consolidation.load();
+    dreams.load();
+  },
 });
 const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
 const settingsPanel = document.getElementById('settings-panel');
@@ -194,6 +206,7 @@ function showView(view) {
   behavior.setVisible(view === 'behavior');
   memoryConversations.setVisible(view === 'memory');
   consolidation.setVisible(view === 'memory');
+  snapshots.setVisible(view === 'memory');
   memoryGraph.setVisible(view === 'memory');
   dreamsPanel.hidden = view !== 'dreams';
   settingsPanel.hidden = view !== 'settings';

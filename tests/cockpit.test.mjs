@@ -13,6 +13,7 @@ import { ReactionsCard } from '../public/js/reactions-card.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
+import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog } from '../server/reactions.mjs';
 
@@ -351,7 +352,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -361,6 +362,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
       if (url === '/api/memory/exchanges') return Response.json({ ok: true, exchanges: [], available: false });
       if (url === '/api/consolidation') return Response.json({ ok: true, running: false, step: null, available: false, lastRun: null,
         pendingIdentity: null, waiting: { conversations: 0, memories: 0, selfBacklog: 0 } });
+      if (url === '/api/memory/snapshots' && !options) return Response.json({ ok: true, snapshots: [] });
       if (url === '/api/behavior' && !options) return Response.json({ ok: true, turns: [] });
       if (url.startsWith('/api/behavior/') && !options) return Response.json({ ok: true, events: [] });
       const body = JSON.parse(options.body);
@@ -750,4 +752,14 @@ test('Consolidation steps say what each one did', () => {
   assert.equal(stepResult('identity', { unchanged: true }), 'No changes');
   assert.equal(stepResult('identity', { proposalId: 2 }), 'Update proposed');
   assert.equal(stepResult('links', { error: 'timeout' }), 'Didn’t finish');
+});
+
+test('snapshots read as words, not folder names', () => {
+  assert.deepEqual(describeSnapshot({ label: 'before-consolidation' }), { title: 'Before a consolidation run', kind: 'consolidation' });
+  assert.equal(describeSnapshot({ label: 'before-first-consolidation' }).title, 'Before first consolidation');
+  assert.equal(describeSnapshot({ label: 'before-restore-of-2026-12-05T19-59-32-602Z-x' }).kind, 'restore');
+  assert.match(describeSnapshot({ label: 'before-restore-of-2026-12-05T19-59-32-602Z-x' }).title, /^Before restoring the snapshot from /);
+  assert.equal(snapshotTime('not-a-snapshot'), '');
+  assert.deepEqual(snapshotCounts({ memories: 1, pendingSuggestions: 0, links: null, conversations: 7, dreams: 2 }),
+    ['1 memory', '7 conversations', '2 dreams']);
 });
