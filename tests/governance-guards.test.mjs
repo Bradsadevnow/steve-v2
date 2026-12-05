@@ -18,6 +18,13 @@ function makeTempWorkspace() {
   return root;
 }
 
+// OpenAI rejects JSON mode unless a message mentions JSON. The fakes enforce the same rule.
+function assertOpenAiJsonRule(body) {
+  if (body.response_format?.type !== 'json_object') return;
+  assert.ok(body.messages.some(message => /json/i.test(message.content)),
+    "OpenAI: 'messages' must contain the word 'json' to use response_format json_object");
+}
+
 test('preserves valid JSON envelopes with inner code fences and rejects raw JSON leaks', async (t) => {
   const root = makeTempWorkspace();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -165,6 +172,7 @@ test('saved conversation extraction is single-run, preserves exact evidence, and
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/chat/completions');
     const body = JSON.parse(options.body);
+    assertOpenAiJsonRule(body);
     const { turns } = JSON.parse(body.messages[1].content);
     assert.ok(turns.every(turn => !Object.hasOwn(turn, 'generation')));
     calls++;
@@ -276,6 +284,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const appraisals = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
+    if (url === cloud) assertOpenAiJsonRule(body);
     if (body.messages[0].content.startsWith('Appraise how Steve')) {
       appraisals.push(body);
       const content = JSON.stringify({ reaction: 'amused', secondary_reaction: 'curious', intensity: 4,
