@@ -64,7 +64,12 @@ export function changeActivity({ sessionId = 'main', activityId, action, payload
     db.prepare('INSERT INTO activity_sessions VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET activity_context_id=excluded.activity_context_id').run(sessionId, contextId);
     const snapshot = getActivityContext(contextId);
     let turn = null;
-    if (!initial) {
+    // After Save for training or Bin, the chat no longer holds the round being ended. Writing the
+    // "Ended" line then would start the new chat with the old card, and Steve would pick it back up.
+    // The end is still recorded in activity_events below.
+    const roundInChat = !end || !previous || Boolean(db.prepare(`SELECT 1 FROM stm_turns
+      WHERE session_id = ? AND consolidated = 0 AND activity_run_id = ? LIMIT 1`).get(sessionId, previous.activity_run_id));
+    if (!initial && roundInChat) {
       const text = end ? `Ended ${previous?.label || 'activity'}. Returned to Open Conversation.`
         : `${action ? `Activity action: ${action}` : 'Started activity'} — ${def.label}. ${context.summary}${context.data.challenge ? ` Challenge: ${context.data.challenge}` : ''}`;
       turn = appendStmTurn({ sessionId, role: 'system', content: text, activity: end && previous ? previous : snapshot });

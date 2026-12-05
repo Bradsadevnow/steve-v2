@@ -215,6 +215,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(thirdDraw.activity.context.data.premise_id, 'premise-046');
   const end = await (await post('/api/activity', { end: true })).json();
   assert.equal(end.activity.activity_id, 'open_conversation');
+  assert.equal(end.brain.stmTurns.at(-1).content, 'Ended Defend a Position. Returned to Open Conversation.', 'a round still in the chat gets its end line');
   assert.deepEqual(end.brain.affect, heldResult.brain.affect, 'ending an activity preserves affect');
   sleepProposalSources = { users: [stream.at(-1).data.userTurn.id, heldResult.userTurn.id], assistants: [heldResult.assistantTurn.id] };
   const sleep = await (await post('/api/sleep', {})).json();
@@ -333,6 +334,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.ok(memoryConversation.exchange.turns.some(item => item.text === 'Keep this for training.'));
   assert.equal((await post(conversationPath + '/extract', {})).status, 400, 'extraction needs the configured GPT connection');
   assert.equal((await fetch(base + conversationPath, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  const endedAfterSave = await (await post('/api/activity', { end: true })).json();
+  assert.deepEqual(endedAfterSave.brain.stmTurns, [], 'ending a round that was saved away leaves the new chat empty');
+  await post('/api/activity', { activity_id: 'premise_deck' });
 
   const binMe = await (await post('/api/chat', { message: 'This should never reach training.' })).json();
   const delayed = await (await post(`/api/behavior/${archiveMe.traceId}/feedback`, { note: 'This note belongs to the earlier turn.', ratings: { expression: 'worked' } })).json();
