@@ -9,6 +9,7 @@ import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { RecallPanel } from '../public/js/recall-panel.js';
+import { ReactionsCard } from '../public/js/reactions-card.js';
 import { MemoryGraph, buildMemoryGraph, memoryLabel } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
@@ -133,7 +134,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, MemoryGraph, memoryLabel,
+    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, console, setTimeout, clearTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
@@ -142,6 +143,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     async fetch(url, options) {
       if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
       if (url === '/api/memory/exchanges') return Response.json({ ok: true, exchanges: [], available: false });
+      if (url === '/api/behavior' && !options) return Response.json({ ok: true, turns: [] });
       if (url.startsWith('/api/behavior/') && !options) return Response.json({ ok: true, events: [] });
       const body = JSON.parse(options.body);
       if (url === '/api/llm/config') {

@@ -151,7 +151,20 @@ main#workspace[data-view="chat"] { width: min(100% - 48px, 1400px); }
 .recall-reason { font-size: .78rem; color: #ffe0ab; }
 .recall-skipped .recall-memory { opacity: .82; border-style: dashed; }
 .chat-head .turn-recall { margin-left: auto; }
-.steve-sidebar { grid-area: steve; min-width: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.reactions-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.reactions-card h2 { margin: 0; font-size: 1.05rem; }
+.reactions-card > .subtext { margin: 0; font-size: .74rem; }
+.reactions-list { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 7px; margin-top: 4px; }
+.reaction-row { display: grid; gap: 4px; width: 100%; padding: 8px 9px; text-align: left; color: var(--text); background: var(--well); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.reaction-row:hover, .reaction-row:focus-visible { border-color: #b86aa3; }
+.reaction-row p { margin: 0; }
+.reaction-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.reaction-cue { display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; overflow-wrap: anywhere; }
+.reaction-cue-status { flex: 0 0 auto; color: var(--muted); }
+.reaction-cue-status.is-played { color: #c2f6d5; }
+.reaction-cue-status.is-skipped, .reaction-cue-status.is-interrupted { color: #ffe0ab; }
+.steve-column { grid-area: steve; min-width: 0; display: flex; flex-direction: column; gap: 12px; height: clamp(410px, calc(100dvh - 149px), 980px); }
+.steve-sidebar { flex: 0 0 auto; min-width: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
 .steve-sidebar-body { display: grid; gap: 14px; padding: 14px; }
 .steve-sidebar h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 1.05rem; }
 .steve-affect { display: grid; gap: 6px; padding: 9px 10px; background: var(--well); border: 1px solid var(--border); border-radius: 10px; }
@@ -830,6 +843,8 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 @media (max-width: 760px) {
   #workspace[data-view="chat"] .conversation { grid-template-columns: minmax(0, 1fr); grid-template-areas: "steve" "chat" "recall"; gap: 10px; }
   .recall-panel { height: auto; max-height: 70dvh; }
+  .steve-column { height: auto; }
+  .reactions-card { max-height: 50dvh; }
   .steve-sidebar .steve-sidebar-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; }
   .steve-sidebar-toggle::after { content: '+'; }
   .steve-sidebar-toggle[aria-expanded='true']::after { content: '−'; }

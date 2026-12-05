@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { getModelFacingCatalog, isModelPoseId } from './poses.mjs';
+import { getModelFacingCatalog, resolveModelPose } from './poses.mjs';
 import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import {
@@ -95,7 +95,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
     `Recalled memories (background only. An episode may come from a fictional activity):\n${memoryLines}`,
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
-    `Poses:\n${catalogLines}`,
+    `Poses (set "pose" to one of these IDs exactly. Reaction names like amused or curious are not poses):\n${catalogLines}`,
     ...(availableCues.length ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5. Keep the dialogue separate from the physical performance. Optionally select up to three cues from this family. Use {"id":"cue_id","intensity":0.6,"startMs":0} for each cue. Intensity and startMs may be omitted for defaults. Keep a cue restrained when it fits the beat.\n${availableCues.map(cue => `- ${cue.id} (${cue.intensity.min}–${cue.intensity.max}): ${cue.description}`).join('\n')}`] : []),
     activityInstructions,
     CONVERSATION_CONTRACT,
@@ -290,9 +290,12 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       if (proposedPose === 'speaking') {
         gateDecision = 'FALLBACK';
         gateReason = 'Speaking is automatic. Used the neutral base pose.';
-      } else if (isModelPoseId(proposedPose)) {
-        committedPose = proposedPose;
-        if (extracted.extractedBy === 'truncated_salvage') {
+      } else if (resolveModelPose(proposedPose)) {
+        const resolved = resolveModelPose(proposedPose);
+        committedPose = resolved.pose;
+        if (resolved.mapped) {
+          gateReason = `Mapped pose "${String(proposedPose).slice(0, 64)}" to ${resolved.pose}.`;
+        } else if (extracted.extractedBy === 'truncated_salvage') {
           gateReason = 'Salvaged structured proposal before JSON closing brace.';
         }
       } else {

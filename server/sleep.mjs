@@ -109,24 +109,16 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       sleepUsage = completion.usage || {};
       sleepFinishReason = completion.finishReason ?? null;
       const parsed = extractJsonProposal(sleepRawOutput);
-      if (parsed.ok && parsed.parsed && typeof parsed.parsed === 'object') {
+      if (parsed.ok && parsed.parsed && typeof parsed.parsed === 'object' && !Array.isArray(parsed.parsed)) {
         consolidated = parsed.parsed;
       }
-    } catch {
-      mode = 'deterministic_fallback';
+    } catch (error) {
+      // Without the local model there is nothing real to consolidate. Leave the chat and mood untouched.
+      return { ok: false, error: `Sleep needs the local model, and it didn't answer. Start Unsloth and try again. Nothing was changed. (${error.message || error})` };
     }
 
     if (!consolidated) {
-      mode = 'deterministic_fallback';
-      const userLines = turns.filter((t) => t.role === 'user').map((t) => t.content);
-      const snippet = userLines.slice(-4).join(' / ').slice(0, 260);
-      consolidated = {
-        dream_summary: `Consolidated ${turns.length} turns offline (deterministic fallback). Recent discussion, which may include fictional premises: ${snippet || 'open conversation'}.`,
-        motifs: ['conversation continuity', 'offline consolidation'],
-        tags: ['session', 'fallback'],
-        identity_update: currentIdentity,
-        memory_proposals: [],
-      };
+      return { ok: false, error: 'The local model returned something Sleep could not read. Nothing was changed. Try again.' };
     }
 
     const stagedProposals = [];

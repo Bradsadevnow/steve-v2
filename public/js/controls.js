@@ -5,6 +5,7 @@ import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
 import { DreamControls } from './dream-controls.js';
 import { RecallPanel } from './recall-panel.js';
+import { ReactionsCard } from './reactions-card.js';
 import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 
@@ -165,6 +166,7 @@ const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
 const recallPanel = new RecallPanel(document);
+const reactionsCard = new ReactionsCard(document, { onSelect: turn => recallPanel.show(turn) });
 const memoryGraph = new MemoryGraph(document, {
   activityLabel: memoryActivityLabel,
   renderMemory: renderMemoryRecord,
@@ -764,6 +766,7 @@ function renderBrain(brain) {
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
   if (latest) recallPanel.observeLatest({ id: latest.trace_id, number: latest.trace_number });
+  if (latest) reactionsCard.observeLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   currentBrain = brain;
   renderActivity(brain);

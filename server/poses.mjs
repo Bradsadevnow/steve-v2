@@ -492,6 +492,33 @@ export function isModelPoseId(poseId) {
   return poseId !== 'speaking' && isValidPoseId(poseId);
 }
 
+// The model sometimes answers with a reaction or mood word instead of a pose ID.
+// Map those to the closest authored pose. A null target means there is no matching pose.
+const POSE_ALIASES = {
+  amused: 'happy', joyful: 'happy', glad: 'happy', warm: 'happy', pleased: 'happy', smiling: 'happy', smile: 'happy',
+  curious: 'thinking', inquisitive: 'thinking', pondering: 'thinking', contemplative: 'thinking', thoughtful: 'thinking', skeptical: 'thinking',
+  puzzled: 'confused', perplexed: 'confused',
+  surprised: 'excited', shocked: 'excited', hyped: 'excited', energetic: 'excited', enthusiastic: 'excited',
+  nervous: 'scared', anxious: 'scared', afraid: 'scared', fearful: 'scared', worried: 'scared',
+  angry: 'annoyed', irritated: 'annoyed', frustrated: 'annoyed', grumpy: 'annoyed',
+  laugh: 'laughing', laughter: 'laughing',
+  sad: null, disappointed: null, idle: 'neutral', calm: 'neutral', relaxed: 'neutral',
+};
+
+/**
+ * Resolve a model-proposed pose to a model pose ID. Returns { pose, mapped } or null when nothing fits.
+ */
+export function resolveModelPose(value) {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim().toLowerCase();
+  if (isModelPoseId(clean)) return { pose: clean, mapped: clean !== value };
+  for (const word of [clean, clean.split(/[\s_-]+/u)[0]]) {
+    if (isModelPoseId(word)) return { pose: word, mapped: true };
+    if (POSE_ALIASES[word]) return { pose: POSE_ALIASES[word], mapped: true };
+  }
+  return null;
+}
+
 /**
  * Minimal catalog meant for Phase 2 AI prompt injection.
  */

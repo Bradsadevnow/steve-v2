@@ -284,6 +284,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
   const requests = [];
   const appraisals = [];
+  let localDown = false;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
     if (url === cloud) assertOpenAiJsonRule(body);
@@ -293,6 +294,7 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
         situation: 'Mock absurdity', keywords: ['tomato dinner', 'salad marketing'] });
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { total_tokens: 280 } });
     }
+    if (url === local && localDown) throw new TypeError('fetch failed');
     requests.push({ url, body, authorization: options.headers.Authorization });
     if (url === local) {
       const consolidation = JSON.stringify({ dream_summary: 'A mock tomato debate.', memory_proposals: [] });
@@ -383,6 +385,17 @@ test('OpenAI streams live proposals through the gate while Sleep uses the local 
   const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
   assert.equal(sparse.details.length, 7);
   assert.ok(sparse.details.every(entry => entry.bucket === 'primary'));
+
+  localDown = true;
+  const turnsBefore = memory.getActiveStmTurns().map(item => item.id);
+  const moodBefore = memory.getLatestAffectState();
+  const refused = await runSleepCycle();
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Start Unsloth/);
+  assert.deepEqual(memory.getActiveStmTurns().map(item => item.id), turnsBefore, 'a failed Sleep leaves the chat alone');
+  assert.deepEqual(memory.getLatestAffectState(), moodBefore, 'and leaves the mood alone');
+  assert.deepEqual(memory.getRecentDreams(5).filter(item => /fallback/.test(item.tags_json)), []);
+  localDown = false;
 
   const sleep = await runSleepCycle();
   assert.equal(sleep.ok, true);

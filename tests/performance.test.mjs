@@ -5,6 +5,7 @@ import { SpeakingMotion } from '../public/js/speaking-motion.js';
 import { AmbientMotion, AMBIENT_CYCLES, sampleCycle } from '../public/js/ambient-motion.js';
 import { AffectPosture } from '../public/js/affect-posture.js';
 import { cuesForReaction, reactionCatalog, scheduleCues } from '../server/reactions.mjs';
+import { resolveModelPose } from '../server/poses.mjs';
 
 const request = (id, startMs = 0) => ({ id, startMs, intensity: 0.7 });
 
@@ -287,4 +288,17 @@ test('a frame missed for the full length of a cue is marked skipped', () => {
   assert.equal(timeline.sample(1200).face, null);
   timeline.afterRender();
   assert.deepEqual(events, ['skipped']);
+});
+
+test('reaction words the model uses as poses map to the nearest authored pose', () => {
+  assert.deepEqual(resolveModelPose('happy'), { pose: 'happy', mapped: false });
+  assert.deepEqual(resolveModelPose(' Happy '), { pose: 'happy', mapped: true });
+  assert.equal(resolveModelPose('amused').pose, 'happy');
+  assert.equal(resolveModelPose('inquisitive').pose, 'thinking');
+  assert.equal(resolveModelPose('inquisitive_tilt').pose, 'thinking');
+  assert.equal(resolveModelPose('surprised').pose, 'excited');
+  assert.equal(resolveModelPose('nervous').pose, 'scared');
+  assert.equal(resolveModelPose('sad'), null, 'Steve has no sad pose yet, so the gate still falls back to neutral');
+  assert.equal(resolveModelPose('speaking'), null, 'speaking stays automatic');
+  assert.equal(resolveModelPose(42), null);
 });
