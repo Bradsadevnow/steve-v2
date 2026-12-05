@@ -12,6 +12,7 @@ import { RecallPanel } from '../public/js/recall-panel.js';
 import { ReactionsCard } from '../public/js/reactions-card.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
+import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog } from '../server/reactions.mjs';
 
@@ -350,7 +351,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, console, setTimeout, clearTimeout, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -358,6 +359,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     async fetch(url, options) {
       if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
       if (url === '/api/memory/exchanges') return Response.json({ ok: true, exchanges: [], available: false });
+      if (url === '/api/consolidation') return Response.json({ ok: true, running: false, step: null, available: false, lastRun: null,
+        pendingIdentity: null, waiting: { conversations: 0, memories: 0, selfBacklog: 0 } });
       if (url === '/api/behavior' && !options) return Response.json({ ok: true, turns: [] });
       if (url.startsWith('/api/behavior/') && !options) return Response.json({ ok: true, events: [] });
       const body = JSON.parse(options.body);
@@ -736,4 +739,15 @@ test('Conversations are named by their card and split into to-extract and done',
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('Consolidation steps say what each one did', () => {
+  assert.equal(stepResult('self', { conversations: 9, proposals: 4 }), '4 suggestions from 9 conversations');
+  assert.equal(stepResult('self', { conversations: 0, proposals: 0 }), 'All caught up');
+  assert.equal(stepResult('links', { added: 1 }), '1 link suggested');
+  assert.equal(stepResult('dream', { id: 3, title: 'The Mustard Ladder' }), '“The Mustard Ladder”');
+  assert.equal(stepResult('dream', { skipped: 'Nothing new to dream about.' }), 'Nothing new to dream about');
+  assert.equal(stepResult('identity', { unchanged: true }), 'No changes');
+  assert.equal(stepResult('identity', { proposalId: 2 }), 'Update proposed');
+  assert.equal(stepResult('links', { error: 'timeout' }), 'Didn’t finish');
 });

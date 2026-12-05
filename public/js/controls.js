@@ -8,6 +8,7 @@ import { RecallPanel } from './recall-panel.js';
 import { ReactionsCard } from './reactions-card.js';
 import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
+import { ConsolidationPanel } from './consolidation-panel.js';
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
@@ -170,6 +171,14 @@ const memoryGraph = new MemoryGraph(document, {
   reload: () => reloadMemory(),
 });
 const memoryConversations = new MemoryConversations(document, { activityLabel: memoryActivityLabel, onDecision: renderBrain });
+// A finished run leaves suggestions in conversations, links on the map, and maybe a new identity proposal.
+const consolidation = new ConsolidationPanel(document, {
+  onFinished: () => {
+    memoryConversations.load();
+    dreams.load();
+  },
+  onIdentityReviewed: brain => { if (brain) renderBrain(brain); },
+});
 const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
 const settingsPanel = document.getElementById('settings-panel');
 const stageSettings = document.getElementById('stage-settings');
@@ -184,6 +193,7 @@ function showView(view) {
   behaviorPanel.hidden = view !== 'behavior';
   behavior.setVisible(view === 'behavior');
   memoryConversations.setVisible(view === 'memory');
+  consolidation.setVisible(view === 'memory');
   memoryGraph.setVisible(view === 'memory');
   dreamsPanel.hidden = view !== 'dreams';
   settingsPanel.hidden = view !== 'settings';

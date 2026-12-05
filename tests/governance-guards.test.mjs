@@ -635,3 +635,116 @@ test('memory links are suggested by GPT, wait for review, and follow corrected m
   memory.supersedeFactById(magic);
   assert.deepEqual(links.listMemoryLinks().map(link => link.to), [corrected], 'retiring a memory drops its links');
 });
+
+test('consolidation searches for Steve, links what is new, dreams, and only proposes identity', async (t) => {
+  const root = makeTempWorkspace();
+  const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const extraction = await load('memory-extraction');
+  const consolidation = await load('consolidation');
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.STEVE_OPENAI_API_KEY;
+    else process.env.STEVE_OPENAI_API_KEY = previousKey;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const activity = { activity_id: 'conversation_starters', activity_run_id: 'run-a', activity_context_id: 'context-a' };
+  const userLine = 'I finally 100% did Elden Ring.';
+  const steveLine = 'Ladders in Souls games are a war crime.';
+  const userTurn = memory.appendStmTurn({ role: 'user', content: userLine, activity });
+  const steveTurn = memory.appendStmTurn({ role: 'assistant', content: `Respect. ${steveLine}`, activity });
+  const saved = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  const calls = { self: 0, links: 0, dream: 0, identity: 0 };
+  let identityReply = null;
+  let identityRequest = null;
+  let linkRequest = null;
+  const reply = content => Response.json({ choices: [{ message: { content: JSON.stringify(content) }, finish_reason: 'stop' }] });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    assertOpenAiJsonRule(body);
+    const system = body.messages[0].content;
+    const input = JSON.parse(body.messages[1].content);
+    if (system.includes('remembers facts about the person')) {
+      return reply({ proposals: [{ about: 'user', key: 'elden_ring_completion', fact: 'The user has 100% completed Elden Ring.', category: 'general',
+        action: 'new', targetId: null, reason: 'A real milestone.', evidence: [{ turnId: userTurn.id, quote: userLine }] }] });
+    }
+    if (system.includes('Extract durable facts about Steve himself')) {
+      calls.self++;
+      return reply({ proposals: [{ about: 'steve', key: 'steve_hates_souls_ladders', fact: 'Steve thinks Souls-game ladders are badly hidden.',
+        category: 'opinion', action: 'new', targetId: null, reason: 'A take he repeats.', evidence: [{ turnId: steveTurn.id, quote: steveLine }] }] });
+    }
+    if (system.includes('Find meaningful links')) {
+      calls.links++;
+      linkRequest = input;
+      const [a, b] = input.memories.map(item => item.id);
+      return reply({ links: [{ from: a, to: b, relation: 'related', reason: 'Both are about Souls games.' }] });
+    }
+    if (system.includes('Write one fictional dream')) {
+      calls.dream++;
+      assert.equal(input.conversations.length, 1);
+      assert.ok(input.conversations[0].lines.some(line => line.includes(steveLine)));
+      return reply({ title: 'The Mustard Ladder', dream: 'I climbed a ladder made of yellow paint.', motifs: ['ladders'] });
+    }
+    if (system.includes('You write Steve’s identity notes')) {
+      calls.identity++;
+      identityRequest = input;
+      return reply(identityReply ?? { unchanged: false, changes: ['First notes.'],
+        identity: '## Who you talk with\n- They finished Elden Ring.\n\n## Who you are\n- Nothing about yourself is confirmed yet.' });
+    }
+    throw new Error(`Unexpected model call: ${system.slice(0, 60)}`);
+  });
+
+  // An older extraction: facts about the user only, so Steve was never searched for.
+  await extraction.extractMemoryExchange(saved.archiveId);
+  memory.getDb().prepare('DELETE FROM self_extractions WHERE exchange_id = ?').run(saved.archiveId);
+  const [userProposal] = extraction.getMemoryExchange(saved.archiveId).proposals;
+  memory.reviewProposal(userProposal.id, 'approved');
+  memory.admitFact({ key: 'souls_games_interest', fact: 'The user plays Dark Souls games.' });
+  assert.deepEqual(consolidation.getConsolidation().waiting, { conversations: 1, memories: 2, selfBacklog: 1 });
+
+  const first = consolidation.startConsolidation();
+  assert.equal(consolidation.startConsolidation().busy, true, 'one run at a time');
+  const run = await first.done;
+  assert.equal(run.status, 'complete');
+  assert.deepEqual(calls, { self: 1, links: 1, dream: 1, identity: 1 });
+  assert.deepEqual(run.steps.self, { conversations: 1, proposals: 1 });
+  assert.equal(run.steps.links.added, 1);
+  assert.equal(run.steps.dream.title, 'The Mustard Ladder');
+
+  // Steve's self-memory waits for review in its conversation, like any other.
+  const selfProposal = extraction.getMemoryExchange(saved.archiveId).proposals.find(p => p.provenance === 'steve_self');
+  assert.equal(selfProposal.status, 'pending');
+  assert.equal(memory.listActiveFacts().some(fact => fact.provenance === 'steve_self'), false);
+  // Identity is built only from approved memories, kept apart by who they are about.
+  assert.equal(identityRequest.aboutSteve.length, 0, 'a pending self-memory cannot shape identity yet');
+  assert.equal(identityRequest.aboutTheUser.length, 2);
+  assert.equal(identityRequest.currentNotes, null);
+  assert.match(memory.getIdentityContext(), /No sleep-cycle notes yet/, 'a proposal is not applied until approved');
+
+  const state = consolidation.getConsolidation();
+  assert.deepEqual(state.waiting, { conversations: 0, memories: 0, selfBacklog: 0 });
+  assert.match(state.pendingIdentity.content, /## Who you are/);
+  const dream = memory.getDb().prepare('SELECT consolidation_run_id, source_exchange_id FROM dreams').get();
+  assert.deepEqual({ ...dream }, { consolidation_run_id: run.id, source_exchange_id: null });
+  assert.equal(memory.getDb().prepare("SELECT count(*) AS n FROM memory_links WHERE status = 'pending'").get().n, 1);
+
+  consolidation.reviewIdentityProposal(state.pendingIdentity.id, 'approved');
+  assert.match(memory.getIdentityContext(), /They finished Elden Ring/);
+  assert.throws(() => consolidation.reviewIdentityProposal(state.pendingIdentity.id, 'approved'), /already reviewed/);
+
+  // Next run: Steve's approved self-memory reaches identity; nothing new to link or dream about.
+  memory.reviewProposal(selfProposal.id, 'approved');
+  identityReply = { unchanged: true };
+  const second = await consolidation.startConsolidation().done;
+  assert.equal(second.steps.dream.skipped, 'Nothing new to dream about.');
+  assert.equal(second.steps.self.conversations, 0);
+  assert.equal(calls.links, 2, 'the new self-memory is linked to the rest');
+  assert.deepEqual(linkRequest.focus.length, 1);
+  assert.equal(identityRequest.aboutSteve[0].category, 'opinion');
+  assert.ok(identityRequest.currentNotes.includes('Elden Ring'));
+  assert.equal(second.steps.identity.unchanged, true);
+  assert.equal(consolidation.getConsolidation().pendingIdentity, null);
+});

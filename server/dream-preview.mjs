@@ -1,5 +1,6 @@
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { getDb, recordDream } from './memory.mjs';
+import { getConsolidation } from './consolidation.mjs';
 
 const dreamPrompt = [
   'Write one short fictional dream in Steve’s first-person voice, sparked by the supplied saved exchange.',
@@ -9,20 +10,23 @@ const dreamPrompt = [
   'Return one JSON object with a short title, the narrative in "dream", and up to four short strings in "motifs". Separate paragraphs in the narrative with blank lines.',
 ].join('\n');
 
-// Dreams are written automatically after Save for training and kept without review.
-// The Dreams tab only reads them. Sleep summaries share the table but have no source exchange.
+// Dreams were once written after every Save for training; now consolidation writes one per run.
+// Both kinds are kept without review. The Dreams tab only reads them. Sleep summaries share the table but have neither source.
 const dreaming = new Set();
 const failures = new Map();
 
 export function getDreamConsole() {
-  const dreams = getDb().prepare(`SELECT * FROM dreams WHERE source_exchange_id IS NOT NULL ORDER BY id DESC LIMIT 100`).all()
+  const dreams = getDb().prepare(`SELECT * FROM dreams WHERE source_exchange_id IS NOT NULL OR consolidation_run_id IS NOT NULL
+    ORDER BY id DESC LIMIT 100`).all()
     .map(row => ({
       id: row.id, title: row.title, dream: row.summary, motifs: JSON.parse(row.motifs_json),
-      sourceExchangeId: row.source_exchange_id, model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
+      sourceExchangeId: row.source_exchange_id, runId: row.consolidation_run_id, model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
     }));
+  const consolidation = getConsolidation();
   return {
     dreams,
     dreaming: [...dreaming],
+    consolidating: consolidation.running && consolidation.step === 'dream',
     failures: [...failures].map(([exchangeId, error]) => ({ exchangeId, error })),
     available: Boolean(getOpenAiConfig()),
   };

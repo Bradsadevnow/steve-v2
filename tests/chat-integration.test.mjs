@@ -230,7 +230,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(sleep.ok, true);
   assert.deepEqual(new Set(sleep.dream.activity_refs.map(ref => ref.activity_id)), new Set(['open_conversation', 'premise_deck']));
   assert.ok(sleep.dream.activity_refs.some(ref => ref.activity_context_id === newDraw.activity.activity_context_id));
-  assert.deepEqual(sleep.brain.identityRevision.activity_refs, sleep.dream.activity_refs);
+  assert.match(sleep.brain.identityContext, /No sleep-cycle notes yet/, 'Sleep no longer rewrites identity; only a reviewed proposal does');
   assert.deepEqual(sleep.brain.receipts[0].activity_refs, sleep.dream.activity_refs);
   const cited = sleep.brain.proposals.find(p => p.proposed_key === 'test_preference');
   assert.deepEqual(JSON.parse(cited.source_turn_ids), sleepProposalSources.users);

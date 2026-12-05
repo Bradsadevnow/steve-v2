@@ -1,6 +1,6 @@
 const dateLabel = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-// Read-only view of the dreams Steve writes after Save for training.
+// Read-only view of Steve's dreams: one per consolidation run (older ones came from single saved conversations).
 export class DreamControls {
   constructor(document) {
     this.document = document;
@@ -18,7 +18,7 @@ export class DreamControls {
       if (!response.ok || !data.ok) throw new Error(data.error || 'Dreams are unavailable.');
       this.state = data;
       this.render();
-      if (data.dreaming.length && this.panel && !this.panel.hidden) {
+      if ((data.dreaming.length || data.consolidating) && this.panel && !this.panel.hidden) {
         this.pollTimer = setTimeout(() => this.load(), 3000);
       }
     } catch (error) {
@@ -27,15 +27,16 @@ export class DreamControls {
   }
 
   statusText() {
-    const { dreams, dreaming, failures, available } = this.state;
+    const { dreams, dreaming, failures, available, consolidating } = this.state;
+    if (consolidating) return 'Steve is dreaming…';
     if (dreaming.length) {
       return `Steve is dreaming about saved conversation ${dreaming.map(id => '#' + id).join(', ')}…`;
     }
     if (failures.length) {
       return failures.map(item => `Couldn’t write a dream for conversation #${item.exchangeId}: ${item.error}`).join(' ');
     }
-    if (!available) return 'Configure Steve’s GPT connection so he can dream after you save a conversation.';
-    return dreams.length ? '' : 'Steve writes a dream each time you use Save for training in Chat.';
+    if (!available) return 'Configure Steve’s GPT connection so he can dream.';
+    return dreams.length ? '' : 'Steve dreams each time consolidation runs, from Memory & Identity.';
   }
 
   render() {
@@ -57,7 +58,7 @@ export class DreamControls {
       heading.textContent = item.title || 'Untitled dream';
       const provenance = this.document.createElement('p');
       provenance.className = 'subtext';
-      provenance.textContent = [dateLabel(item.createdAt), `From conversation #${item.sourceExchangeId}`,
+      provenance.textContent = [dateLabel(item.createdAt), item.runId ? `Consolidation run #${item.runId}` : `From conversation #${item.sourceExchangeId}`,
         `${item.turnCount} messages`, item.model].filter(Boolean).join(' · ');
       const story = this.document.createElement('div');
       story.className = 'dream-story';

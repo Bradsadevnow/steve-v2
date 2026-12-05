@@ -224,9 +224,41 @@ export function initMemoryStore() {
 
   migrateActivitySchema(db);
   const dreamColumns = db.prepare('PRAGMA table_info(dreams)').all();
-  for (const [name, type] of [['title', 'TEXT'], ['source_exchange_id', 'INTEGER'], ['model', 'TEXT']]) {
+  for (const [name, type] of [['title', 'TEXT'], ['source_exchange_id', 'INTEGER'], ['model', 'TEXT'], ['consolidation_run_id', 'INTEGER']]) {
     if (!dreamColumns.some(column => column.name === name)) db.exec(`ALTER TABLE dreams ADD COLUMN ${name} ${type}`);
   }
+  db.exec(`
+    -- One consolidation run: links for new memories, a dream, and an identity proposal.
+    CREATE TABLE IF NOT EXISTS consolidation_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed')),
+      error TEXT,
+      exchange_ids_json TEXT NOT NULL DEFAULT '[]',
+      memory_ids_json TEXT NOT NULL DEFAULT '[]',
+      steps_json TEXT NOT NULL DEFAULT '{}'
+    );
+    -- Identity changes only through a reviewed proposal.
+    CREATE TABLE IF NOT EXISTS identity_proposals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER REFERENCES consolidation_runs(id),
+      content TEXT NOT NULL,
+      changes_json TEXT NOT NULL DEFAULT '[]',
+      based_on_revision_id INTEGER,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'replaced')),
+      model TEXT,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT
+    );
+    -- Saved conversations already searched for memories about Steve himself.
+    CREATE TABLE IF NOT EXISTS self_extractions (
+      exchange_id INTEGER PRIMARY KEY REFERENCES training_exchanges(id),
+      finished_at TEXT NOT NULL,
+      model TEXT,
+      proposal_count INTEGER NOT NULL DEFAULT 0
+    );
+  `);
   // Legacy rows keep their IDs for old receipts and remain outside the new library.
   for (const table of ['ltm_facts', 'memory_proposals', 'identity_revisions']) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'generation')) {
@@ -781,7 +813,7 @@ export function listActiveFacts(limit = 50) {
 
 export function recordDream({
   summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [],
-  title = null, sourceExchangeId = null, model = null,
+  title = null, sourceExchangeId = null, model = null, consolidationRunId = null,
 }) {
   const d = getDb();
   const now = new Date().toISOString();
@@ -801,10 +833,10 @@ export function recordDream({
   try {
     info = d.prepare(`INSERT INTO dreams (
         summary, motifs_json, tags_json, dream_file, turn_count, created_at,
-        source_turn_ids, activity_refs_json, source_scope, title, source_exchange_id, model
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        source_turn_ids, activity_refs_json, source_scope, title, source_exchange_id, model, consolidation_run_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now,
-        ...lineageValues(lineage), title, sourceExchangeId, model);
+        ...lineageValues(lineage), title, sourceExchangeId, model, consolidationRunId);
   } catch (error) {
     fs.rmSync(filePath, { force: true });
     throw error;
@@ -818,6 +850,7 @@ export function recordDream({
     dreamFile: fileName,
     title,
     sourceExchangeId,
+    consolidationRunId,
     model,
     ...lineage,
     turnCount,

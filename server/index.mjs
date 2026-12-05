@@ -27,7 +27,8 @@ import {
 import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
-import { getDreamConsole, writeTrainingDream } from './dream-preview.mjs';
+import { getDreamConsole } from './dream-preview.mjs';
+import { getConsolidation, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
 import { runGovernedTurn } from './turn.mjs';
 import { getConversationActivity, getCurrentActivity, changeActivity, listActivities, listStarterDraws } from './activities.mjs';
@@ -528,6 +529,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
   }
+  const identityReview = pathname.match(/^\/api\/identity-proposals\/([1-9][0-9]*)\/review$/u);
+  if (pathname === '/api/consolidation' || pathname === '/api/consolidation/run' || identityReview) {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
+    }
+    try {
+      if (req.method === 'GET' && pathname === '/api/consolidation') return sendJson(res, 200, { ok: true, ...getConsolidation() });
+      if (req.method === 'POST' && pathname === '/api/consolidation/run') {
+        const started = startConsolidation();
+        if (started.busy) return sendJson(res, 409, { ok: false, error: 'Steve is already consolidating. Give it a moment.' });
+        started.done.then(() => { updateMemoryIndex(); broadcastBrain(); });
+        return sendJson(res, 202, { ok: true, runId: started.runId, ...getConsolidation() });
+      }
+      if (req.method === 'POST' && identityReview) {
+        const { decision } = await readJsonBody(req);
+        const result = reviewIdentityProposal(Number(identityReview[1]), decision);
+        broadcastBrain();
+        return sendJson(res, 200, { ok: true, ...result, ...getConsolidation(), brain: getBrainSnapshot() });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Consolidation route not found.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
   const memoryExchange = pathname.match(/^\/api\/memory\/exchanges(?:\/([1-9][0-9]*)(\/extract)?)?$/u);
   const memoryLink = pathname.match(/^\/api\/memory\/links(?:\/(suggest)|\/([1-9][0-9]*)(\/review)?)?$/u);
   if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange || memoryLink) {
@@ -665,9 +690,6 @@ const server = http.createServer(async (req, res) => {
       }
       const result = clearActiveExchange({ disposition, expectedTurnId: expected_turn_id });
       if (!result.ok) return sendJson(res, result.conflict ? 409 : 400, result);
-      if (result.archiveId) {
-        writeTrainingDream(result.archiveId).catch(error => console.warn(`Dream for saved exchange #${result.archiveId} failed:`, error.message));
-      }
       stageSpeech.clear();
       deliveryUntil = 0;
       broadcast({ type: 'stage_delivery_stop' });

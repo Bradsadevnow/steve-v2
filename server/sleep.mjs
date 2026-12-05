@@ -2,14 +2,12 @@ import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig }
 import {
   appendReceipt,
   getActiveStmTurns,
-  getIdentityAnchors,
   getIdentityContext,
   getDb,
   getLatestIdentityRevision,
   markStmConsolidated,
   recordDream,
   stageMemoryProposal,
-  writeIdentityContext,
 } from './memory.mjs';
 import { resetAffectOnSleep } from './affect.mjs';
 import { describeActivity } from './activities.mjs';
@@ -25,7 +23,7 @@ export function isSleepRunning() {
  * Out-of-band Sleep / Dream Consolidation Cycle:
  * 1. Collect unconsolidated STM turns
  * 2. Extract candidate facts into MemoryProposalQueue (never writing LTM directly)
- * 3. Evolve learned identity notes while keeping immutable anchors intact
+ * 3. (Identity notes now change only through consolidation's reviewed proposals.)
  * 4. Write a compressed DreamArtifact (dreams/*.md + SQLite index)
  * 5. Mark STM turns consolidated and reset affect trajectory
  */
@@ -41,7 +39,6 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
       return { ok: false, error: 'No active short-term turns to consolidate.' };
     }
 
-    const anchors = getIdentityAnchors();
     const currentIdentity = getIdentityContext();
     const transcript = turns
       .map((t) => `[#${t.id} ${t.role} · activity_context=${t.activity_context_id || 'legacy_unknown'}${t.pose ? ` (${t.pose})` : ''}]: ${t.content}`)
@@ -78,7 +75,6 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
             '  "dream_summary": "2-3 sentence thematic summary of what happened this session",',
             '  "motifs": ["short motif 1", "short motif 2"],',
             '  "tags": ["keyword1", "keyword2", "keyword3"],',
-            '  "identity_update": "concise markdown bullets written directly to Steve (e.g. \'Brad is...\', avoiding 3rd-person \'The AI...\' phrasing)",',
             '  "memory_proposals": [',
             '    { "key": "snake_case_key", "fact": "concise user-grounded fact", "category": "preference|project|person|goal", "confidence": 0.85, "rationale": "why worth keeping", "source_turn_ids": [1] }',
             '  ]',
@@ -89,9 +85,7 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
             '## Consolidation Rules',
             '',
             '- Only propose facts directly grounded in what the user said or confirmed; never promote Steve’s own jokes or guesses as facts.',
-            '- Cite the exact user turn IDs supporting each proposal. Activity premises, assigned positions, and invented examples are temporary context, not real beliefs or facts. Preserve that distinction in dreams and identity notes too.',
-            '- In identity_update, record stable patterns supported by the exchange. A single fictional bit does not establish a lasting trait. Leave the notes alone when the conversation adds no evidence.',
-            ...anchors.immutable_charter.map((line) => `- Preserve this pinned identity note: ${line}`),
+            '- Cite the exact user turn IDs supporting each proposal. Activity premises, assigned positions, and invented examples are temporary context, not real beliefs or facts. Preserve that distinction in the summary too.',
           ].join('\n'),
         },
         {
@@ -145,11 +139,6 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
         sourceScope: cited ? 'turns' : 'consolidation_batch',
       });
       if (staged) stagedProposals.push(staged);
-    }
-
-    if (typeof consolidated.identity_update === 'string' && consolidated.identity_update.trim().length > 20
-        && consolidated.identity_update.trim() !== currentIdentity.trim()) {
-      writeIdentityContext(consolidated.identity_update, turnIds);
     }
 
     const dream = recordDream({

@@ -236,6 +236,18 @@
             <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 saved</span>
           </div>
         </div>
+        <section class="card memory-card consolidate-card" aria-labelledby="consolidate-title">
+          <div class="consolidate-head">
+            <div>
+              <h2 id="consolidate-title">Consolidation</h2>
+              <p id="consolidate-waiting" class="subtext"></p>
+            </div>
+            <button id="consolidate-run" class="btn primary glitter-btn" type="button" disabled
+              title="Search older conversations for Steve’s own memories, link new memories, dream, and propose identity notes. You review everything except the dream.">✦ Consolidate</button>
+          </div>
+          <ol id="consolidate-steps" class="consolidate-steps" aria-label="Consolidation steps" hidden></ol>
+          <p id="consolidate-status" class="subtext" role="status"></p>
+        </section>
         <section class="card memory-card memory-card--facts memory-explorer" aria-labelledby="memory-map-title">
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
@@ -331,6 +343,16 @@
           </details>
           <div class="card memory-card memory-card--identity">
             <h2>Steve’s identity</h2>
+            <section id="identity-proposal" class="identity-proposal" aria-labelledby="identity-proposal-title" hidden>
+              <h3 id="identity-proposal-title">✦ Proposed update</h3>
+              <p id="identity-proposal-meta" class="subtext"></p>
+              <ul id="identity-proposal-changes" class="identity-proposal-changes"></ul>
+              <div id="identity-proposal-notes" class="identity-dossier"></div>
+              <div class="row">
+                <button id="identity-proposal-approve" class="btn sm primary" type="button">Approve</button>
+                <button id="identity-proposal-dismiss" class="btn sm quiet" type="button">Dismiss</button>
+              </div>
+            </section>
             <details id="identity-pinned" hidden>
               <summary>Pinned notes</summary>
               <ul id="identity-anchors"></ul>
