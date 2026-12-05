@@ -80,7 +80,7 @@ const identityAnchors = document.getElementById('identity-anchors');
 const identityEvidence = document.getElementById('identity-evidence');
 const memoryFilters = document.getElementById('memory-filters');
 const memoryStatus = document.getElementById('memory-status');
-const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activity', 'kind'].map(key => [key, document.getElementById(`memory-${key}`)]));
+const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activity', 'about', 'kind'].map(key => [key, document.getElementById(`memory-${key}`)]));
 let library = [];
 let libraryRequest = 0;
 let recallWindow;
@@ -502,7 +502,8 @@ async function reloadMemory() {
     library = data.memories;
     recallWindow = data.recallWindow;
     memoryLinks = { links: data.links || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
-    factsCount.textContent = `${library.length} saved`;
+    const aboutSteve = library.filter(item => item.about === 'steve').length;
+    factsCount.textContent = `${library.length - aboutSteve} about you · ${aboutSteve} about Steve`;
     for (const [key, options] of [
       ['reaction', [...new Set(library.flatMap(item => item.reactions))].sort().map(id => [id, memoryLabel(id)])],
       ['activity', [...new Set(library.flatMap(item => item.activity_refs.map(ref => ref.activity_id)))].sort().map(id => [id, memoryActivityLabel(id)])],
@@ -537,6 +538,7 @@ function renderMemoryLibrary() {
       && (!filters.date || new Date(item.date).toLocaleDateString('sv-SE') === filters.date)
       && (!filters.reaction || item.reactions.includes(filters.reaction))
       && (!filters.activity || item.activity_refs.some(ref => ref.activity_id === filters.activity))
+      && (!filters.about || item.about === filters.about)
       && (!filters.kind || item.kind === filters.kind);
   });
   memoryGraph.setLibrary({ items, all: library, recallWindow, ...memoryLinks });

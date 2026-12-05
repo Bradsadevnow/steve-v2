@@ -37,7 +37,7 @@ function describeMemory(row, traceQuery, recent) {
   const keywords = sourceTraces.flatMap(source => JSON.parse(source.search_keywords || '[]'));
   const last = recent.get(row.id);
   return {
-    ...row, reactions: [...new Set(cleanTags)], keywords: [...new Set(keywords)], date: usable.at(-1)?.created_at || row.created_at,
+    ...row, about: row.provenance === 'steve_self' ? 'steve' : 'user', reactions: [...new Set(cleanTags)], keywords: [...new Set(keywords)], date: usable.at(-1)?.created_at || row.created_at,
     sources: sourceTraces.map(source => ({ id: source.trace_id, number: source.number })),
     recallEligible: !evidence.length || usable.length > 0,
     lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (5 - last.age) / 5 : 0,

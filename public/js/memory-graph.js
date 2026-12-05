@@ -87,13 +87,18 @@ export function feelingThreads(positions, reactions, { selected = null, feeling 
   return [...threads.values()];
 }
 
-/** Seed a position for a new star: beside a star it links to, or on the outskirts. */
-export function seedPosition(id, positions, links, count) {
+// Memories about the user gather on the left, Steve's own on the right; links still bridge the two.
+export const SIDE_X = { user: -330, steve: 330 };
+export const STEVE_CORE = '#ffd98a';
+
+/** Seed a position for a new star: beside a star it links to, or on the outskirts of its own side. */
+export function seedPosition(id, positions, links, count, side = null) {
   const anchor = linksOf(links, id).map(item => positions.get(item.id)).find(Boolean);
   const angle = hash(id) * Math.PI * 2;
-  if (anchor) return { x: anchor.x + Math.cos(angle) * 40, y: anchor.y + Math.sin(angle) * 40 };
-  const radius = 60 + Math.sqrt(count) * 34 * (0.6 + hash(id + 9) * 0.4);
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+  const centerX = side ? SIDE_X[side] : 0;
+  if (anchor && !side) return { x: anchor.x + Math.cos(angle) * 40, y: anchor.y + Math.sin(angle) * 40 };
+  const radius = 40 + Math.sqrt(count) * 22 * (0.6 + hash(id + 9) * 0.4);
+  return { x: centerX + Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
 
 /**
@@ -102,21 +107,23 @@ export function seedPosition(id, positions, links, count) {
  * each other, much more weakly than links pull, so emotional neighborhoods form without
  * overriding the shape the links give. `heat` cools toward zero as the layout settles.
  */
-export function stepLayout(nodes, links, heat, reactions = new Map()) {
+export function stepLayout(nodes, links, heat, reactions = new Map(), sides = new Map()) {
   const list = [...nodes.values()];
   const centers = new Map();
+  // Feelings cluster within each side, never across it.
+  const feelingKey = (node, reaction) => `${sides.get(node.id) || ''}:${reaction}`;
   for (const node of list) {
     for (const reaction of reactions.get(node.id) || []) {
-      const center = centers.get(reaction) || { x: 0, y: 0, n: 0 };
+      const center = centers.get(feelingKey(node, reaction)) || { x: 0, y: 0, n: 0 };
       center.x += node.x;
       center.y += node.y;
       center.n++;
-      centers.set(reaction, center);
+      centers.set(feelingKey(node, reaction), center);
     }
   }
   for (const node of list) {
     (reactions.get(node.id) || []).slice(0, 2).forEach((reaction, rank) => {
-      const center = centers.get(reaction);
+      const center = centers.get(feelingKey(node, reaction));
       if (center.n < 2) return;
       const pull = (rank ? 0.002 : 0.006) * heat;
       node.vx += (center.x / center.n - node.x) * pull;
@@ -127,6 +134,7 @@ export function stepLayout(nodes, links, heat, reactions = new Map()) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
+      if (sides.size && sides.get(a.id) !== sides.get(b.id)) continue;
       let dx = b.x - a.x;
       let dy = b.y - a.y;
       let d2 = dx * dx + dy * dy;
@@ -150,12 +158,17 @@ export function stepLayout(nodes, links, heat, reactions = new Map()) {
     const dy = b.y - a.y;
     const d = Math.max(1, Math.hypot(dx, dy));
     const approved = link.status === 'approved';
+    // A link between sides is a long, loose bridge, so the two sides keep their shape.
+    const bridge = sides.size && sides.get(link.from) !== sides.get(link.to);
+    if (bridge) continue; // Bridges are drawn, not felt: each constellation keeps its own shape.
     const pull = (d - (approved ? 80 : 115)) * (approved ? 0.07 : 0.025) * heat;
     a.vx += dx / d * pull; a.vy += dy / d * pull;
     b.vx -= dx / d * pull; b.vy -= dy / d * pull;
   }
   for (const node of list) {
-    node.vx -= node.x * 0.004 * heat;
+    // Each side has its own center; links across still pull, so bridges lean toward the middle.
+    const side = sides.get(node.id);
+    node.vx -= (node.x - (side ? SIDE_X[side] : 0)) * (side ? 0.02 : 0.004) * heat;
     node.vy -= node.y * 0.004 * heat;
     if (node.pinned) {
       node.vx = 0;
@@ -184,6 +197,7 @@ export class MemoryGraph {
     this.hover = null;
     this.visible = false;
     this.nodes = new Map();
+    this.sides = new Map();
     this.heat = 1;
     this.glitter = [];
     this.bursts = [];
@@ -237,6 +251,8 @@ export class MemoryGraph {
     this.byId = new Map(all.map(memory => [memory.id, memory]));
     this.matching = new Set(items.map(memory => memory.id));
     this.reactions = new Map(all.map(memory => [memory.id, memory.reactions || []]));
+    this.sides = new Map(all.map(memory => [memory.id, memory.about === 'steve' ? 'steve' : 'user']));
+    const sidesChanged = this.sideSignature !== (this.sideSignature = [...this.sides].map(([id, side]) => `${id}${side[0]}`).join());
     if (this.reactionFocus && !all.some(memory => this.reactions.get(memory.id).includes(this.reactionFocus))) this.reactionFocus = null;
     this.links = links.filter(link => this.byId.has(link.from) && this.byId.has(link.to));
     this.replaced = replaced;
@@ -246,13 +262,13 @@ export class MemoryGraph {
     let added = 0;
     for (const memory of all) {
       if (this.nodes.has(memory.id)) continue;
-      const seed = seedPosition(memory.id, positions, this.links, all.length);
+      const seed = seedPosition(memory.id, positions, this.links, all.length, this.sides.get(memory.id));
       const node = { id: memory.id, ...seed, vx: 0, vy: 0, born: this.time || 0 };
       this.nodes.set(memory.id, node);
       positions.set(memory.id, node);
       added++;
     }
-    if (added || this.linkSignature !== this.signature()) this.heat = Math.max(this.heat, added === all.length ? 1 : 0.7);
+    if (added || sidesChanged || this.linkSignature !== this.signature()) this.heat = Math.max(this.heat, added === all.length ? 1 : 0.7);
     this.linkSignature = this.signature();
     if (this.reduced || added === all.length) this.settle(added === all.length ? 320 : 120);
     if (this.selected != null && !this.byId.has(this.selected)) this.selected = null;
@@ -268,7 +284,7 @@ export class MemoryGraph {
   }
 
   settle(steps) {
-    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.links, Math.max(0.05, 1 - index / steps), this.reactions);
+    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.links, Math.max(0.05, 1 - index / steps), this.reactions, this.sides);
     this.heat = this.reduced ? 0 : 0.15;
   }
 
@@ -343,14 +359,23 @@ export class MemoryGraph {
 
   renderList() {
     this.list.innerHTML = '';
-    for (const memory of this.items) {
-      const count = this.degree(memory.id);
-      const card = this.button('', () => this.select(memory.id, { focus: true, switchView: true }), 'memory-list-item');
-      card.append(this.element('span', 'memory-list-title', memoryTitle(memory)));
-      card.append(this.element('span', 'memory-list-fact', memory.fact));
-      card.append(this.element('span', 'subtext', [memoryLabel(memory.kind), count ? `${count} ${count === 1 ? 'link' : 'links'}` : ''].filter(Boolean).join(' · ')));
-      this.list.append(card);
+    for (const [side, heading] of [['user', 'About you'], ['steve', 'About Steve']]) {
+      const memories = this.items.filter(memory => (memory.about === 'steve' ? 'steve' : 'user') === side);
+      if (!memories.length) continue;
+      const label = this.element('p', `memory-list-heading memory-list-heading--${side}`, `${heading} · ${memories.length}`);
+      this.list.append(label);
+      for (const memory of memories) this.list.append(this.listCard(memory));
     }
+  }
+
+  listCard(memory) {
+    const count = this.degree(memory.id);
+    const card = this.button('', () => this.select(memory.id, { focus: true, switchView: true }), 'memory-list-item');
+    if (memory.about === 'steve') card.dataset.about = 'steve';
+    card.append(this.element('span', 'memory-list-title', memoryTitle(memory)));
+    card.append(this.element('span', 'memory-list-fact', memory.fact));
+    card.append(this.element('span', 'subtext', [memoryLabel(memory.kind), count ? `${count} ${count === 1 ? 'link' : 'links'}` : ''].filter(Boolean).join(' · ')));
+    return card;
   }
 
   linkSentence(link) {
@@ -719,7 +744,7 @@ export class MemoryGraph {
     this.last = time;
     this.time = (this.time || 0) + dt;
     if (this.heat > 0.01) {
-      stepLayout(this.nodes, this.links, this.heat, this.reactions);
+      stepLayout(this.nodes, this.links, this.heat, this.reactions, this.sides);
       this.heat *= 0.985;
       if (!this.camera.manual) this.fit();
       this.dirty = true;
@@ -761,6 +786,54 @@ export class MemoryGraph {
       ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
     }
     ctx.fill();
+  }
+
+  /** The points of one constellation on screen, with its center and reach. */
+  constellation(screen, side) {
+    const points = [...this.sides].filter(([id, s]) => s === side && screen.has(id)).map(([id]) => screen.get(id));
+    if (!points.length) return null;
+    const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+    const y = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+    const reach = Math.max(...points.map(p => Math.hypot(p.x - x, p.y - y)));
+    return { points, x, y, reach };
+  }
+
+  /** Each constellation sits in its own nebula, breathing slowly. */
+  paintNebulae(screen, t) {
+    const ctx = this.ctx;
+    for (const [side, inner, outer] of [['user', 'rgba(120, 170, 255, 0.20)', 'rgba(150, 90, 220, 0.08)'],
+      ['steve', 'rgba(255, 200, 120, 0.20)', 'rgba(255, 110, 190, 0.08)']]) {
+      const group = this.constellation(screen, side);
+      if (!group) continue;
+      const breathe = this.reduced ? 1 : 1 + 0.04 * Math.sin(t * 0.6 + (side === 'steve' ? 2 : 0));
+      const radius = (group.reach + 70 * this.camera.scale) * 1.15 * breathe;
+      const glow = ctx.createRadialGradient(group.x, group.y, 0, group.x, group.y, radius);
+      glow.addColorStop(0, inner);
+      glow.addColorStop(0.55, outer);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(group.x, group.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** A soft title under each constellation: About you, About Steve. */
+  paintRegions(screen, lit) {
+    const ctx = this.ctx;
+    for (const [side, text, color] of [['user', 'About you', '#bae6fd'], ['steve', 'About Steve', STEVE_CORE]]) {
+      const points = [...this.sides].filter(([id, s]) => s === side && screen.has(id) && lit(id) > 0.5).map(([id]) => screen.get(id));
+      if (!points.length) continue;
+      const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+      const y = Math.max(...points.map(p => p.y)) + 44;
+      ctx.font = '700 12px "Trebuchet MS", ui-rounded, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = color;
+      ctx.fillText(text.toUpperCase().split('').join(' '), x, Math.min(this.height - 44, y));
+    }
+    ctx.globalAlpha = 1;
   }
 
   curve(a, b) {
@@ -813,6 +886,7 @@ export class MemoryGraph {
     }
 
     ctx.globalCompositeOperation = 'lighter';
+    this.paintNebulae(screen, t);
     for (const link of this.links) {
       const a = screen.get(link.from);
       const b = screen.get(link.to);
@@ -846,6 +920,8 @@ export class MemoryGraph {
     // Feeling threads: memories Steve made while feeling the same way, joined in that color.
     const offset = new Map();
     for (const thread of feelingThreads(screen, this.reactions, { selected: this.selected, feeling })) {
+      // Only links cross the gap between constellations, unless you're looking at one star's feelings.
+      if (!thread.lit && this.sides.get(thread.a) !== this.sides.get(thread.b)) continue;
       const a = screen.get(thread.a);
       const b = screen.get(thread.b);
       const color = reactionColor(thread.reaction);
@@ -953,10 +1029,25 @@ export class MemoryGraph {
         ctx.stroke();
         ctx.globalAlpha = alpha;
       }
-      ctx.fillStyle = '#fff3ff';
+      const steve = this.sides.get(id) === 'steve';
+      ctx.fillStyle = steve ? STEVE_CORE : '#fff3ff';
       ctx.beginPath();
       ctx.arc(x, y, Math.max(1.4, r * 0.42), 0, Math.PI * 2);
       ctx.fill();
+      if (steve) {
+        // Two little cat ears catch the light on Steve's own memories.
+        const ear = Math.max(2.2, r * 0.5);
+        ctx.globalAlpha = alpha * 0.9;
+        for (const dir of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(x + dir * ear * 0.35, y - ear * 0.55);
+          ctx.lineTo(x + dir * ear * 1.05, y - ear * 1.75);
+          ctx.lineTo(x + dir * ear * 1.15, y - ear * 0.45);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalAlpha = alpha;
+      }
       this.sparkle(x, y, r * 1.35 * pulse, '#ffffff', alpha * (this.reduced ? 0.4 : 0.35 + 0.25 * Math.sin(t * 3 + hash(id) * 9)));
     }
 
@@ -972,6 +1063,7 @@ export class MemoryGraph {
     }
 
     ctx.globalCompositeOperation = 'source-over';
+    this.paintRegions(screen, lit);
     const labelAll = this.nodes.size <= LABEL_ALL_UNDER;
     for (const [id, node] of this.nodes) {
       const show = labelAll || this.hover === id || focus?.has(id);

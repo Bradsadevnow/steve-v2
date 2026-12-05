@@ -532,7 +532,7 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .memory-map-heading h2 { margin: 0; }
 .memory-view-switch { display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: #100c17; }
 .memory-view-switch [aria-pressed="true"] { background: #3b264b; color: #ffc7eb; border-color: #735085; }
-.memory-map-filters { display: grid; grid-template-columns: minmax(170px, 2fr) repeat(4, minmax(0, 1fr)); gap: 8px; }
+.memory-map-filters { display: grid; grid-template-columns: minmax(170px, 2fr) repeat(5, minmax(0, 1fr)); gap: 8px; }
 .memory-map-filters label { display: grid; min-width: 0; gap: 3px; color: var(--muted); font-size: .77rem; }
 .memory-map-filters :is(input, select) { width: 100%; min-width: 0; }
 .memory-map-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1131,3 +1131,7 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .convo-reviewed > summary::before { content: "▸"; transition: transform .18s ease; }
 .convo-reviewed[open] > summary::before { transform: rotate(90deg); }
 .convo-reviewed > .memory-exchange-proposal { opacity: .82; }
+/* The List view splits into About you / About Steve. */
+.memory-list-heading { margin: 8px 2px 2px; font: 700 .72rem var(--label); letter-spacing: .06em; text-transform: uppercase; color: #bae6fd; }
+.memory-list-heading--steve { color: #ffd98a; }
+.memory-list-item[data-about="steve"] { border-left: 3px solid #ffd98a; }

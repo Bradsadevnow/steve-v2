@@ -27,7 +27,7 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 16; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 17; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
@@ -103,8 +103,13 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ['linked', 'Connected to what came up'],
   ].map(([bucket, heading]) => [heading, recalled.memories.filter(memory => memory.recallBucket === bucket)])
     .filter(([, memories]) => memories.length);
+  // Inside each group, what's about them and what's about Steve himself stay apart.
+  const bySubject = memories => [['user', 'About them'], ['steve', 'About you']]
+    .map(([about, label]) => [label, memories.filter(memory => (memory.about || 'user') === about)])
+    .filter(([, list]) => list.length)
+    .map(([label, list]) => `  ${label}:\n${list.map(memory => `  ${memoryLine(memory)}`).join('\n')}`).join('\n');
   const memoryLines = memoryGroups.length
-    ? memoryGroups.map(([heading, memories]) => `${heading}:\n${memories.map(memoryLine).join('\n')}`).join('\n')
+    ? memoryGroups.map(([heading, memories]) => `${heading}:\n${bySubject(memories)}`).join('\n')
     : '- None recalled.';
 
   const trimmedNotes = identityContext.trim();
