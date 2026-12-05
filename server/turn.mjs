@@ -27,7 +27,7 @@ import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES, rehearsalGestur
 import { MAX_HOLD_MS } from './independent-cues.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 14; // Bump when the arrangement or message formatting changes.
+const PROMPT_LAYOUT_VERSION = 15; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
@@ -121,7 +121,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(identityParagraph ? [identityParagraph] : []),
     ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
-    `What you remember (about the person you're talking with, "the user", and your past together). Confirmed facts are true: rely on them, and answer from them when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
+    `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true: rely on them, and answer from them when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
     `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
     `Poses (set "pose" to one of these IDs exactly. Reaction names like amused or curious are not poses):\n${catalogLines}`,
     ...(appraisal.reaction ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5`] : []),

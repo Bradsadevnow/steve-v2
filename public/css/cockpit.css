@@ -811,6 +811,7 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .convo-section-label { margin: 0 0 6px; color: var(--muted); font: 700 .72rem var(--label); letter-spacing: .04em; text-transform: uppercase; }
 .convo-proposals { padding-bottom: 4px; border-bottom: 1px dashed var(--border); }
 .memory-exchange-proposal[data-status="rejected"] { opacity: .6; }
+.memory-exchange-proposal[data-about="steve"] { border-left: 3px solid var(--pink); box-shadow: inset 0 0 22px color-mix(in srgb, var(--pink) 10%, transparent); }
 .convo-transcript { display: flex; flex-direction: column; gap: 7px; }
 .convo-bubble { max-width: 86%; padding: 7px 11px 8px; border-radius: 14px; overflow-wrap: anywhere; animation: convo-in .25s ease both; }
 .convo-bubble--steve { align-self: flex-start; background: color-mix(in srgb, var(--pink) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--pink) 35%, transparent); border-bottom-left-radius: 4px; }

@@ -244,6 +244,22 @@ test('saved conversation extraction is single-run, preserves exact evidence, and
   assert.deepEqual(memory.listActiveFacts().map(item => item.fact), ['Keeps planetarium programs.']);
   assert.deepEqual({ ...memory.memoryEvidence('memory', active.id)[0] }, expectedEvidence, 'supersession preserves earlier evidence');
 
+  // Steve can remember things about himself, backed only by his own words.
+  const steveLine = 'Pizza parties are a coupon for disrespect.';
+  memory.appendStmTurn({ role: 'user', content: 'What do you think of pizza parties?', activity });
+  const steveSource = memory.appendStmTurn({ role: 'assistant', content: `Honestly? ${steveLine}`, activity });
+  const selfTalk = memory.clearActiveExchange({ disposition: 'saved_for_training' });
+  const selfProposal = { about: 'steve', key: 'steve_hates_pizza_parties', fact: 'Steve thinks pizza parties are a cheap substitute for real appreciation.',
+    category: 'preference', action: 'new', targetId: null, reason: 'A take he will want to keep.', evidence: [{ turnId: steveSource.id, quote: steveLine }] };
+  nextProposals = [{ ...selfProposal, about: 'user' }];
+  await assert.rejects(extraction.extractMemoryExchange(selfTalk.archiveId), /original user turn/, 'Steve’s words never become facts about the user');
+  nextProposals = [selfProposal];
+  const self = (await extraction.extractMemoryExchange(selfTalk.archiveId)).exchange.proposals;
+  assert.equal(self.length, 1);
+  assert.equal(self[0].provenance, 'steve_self');
+  assert.equal(memory.reviewProposal(self[0].id, 'approved').ok, true);
+  assert.equal(memory.listActiveFacts().find(fact => fact.key === 'steve_hates_pizza_parties').provenance, 'steve_self');
+
   assert.throws(() => extraction.deleteMemoryExchange(changed.archiveId), /can't be deleted because 1 saved memory/,
     'a conversation that an approved memory cites stays');
   assert.ok(extraction.getMemoryExchange(changed.archiveId));

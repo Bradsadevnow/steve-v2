@@ -260,7 +260,9 @@ export class MemoryConversations {
     const pending = proposal.status === 'pending';
     const row = element(this.document, 'article', undefined, 'memory-item memory-exchange-proposal');
     row.dataset.status = proposal.status;
-    const meta = [actionLabel[proposal.action], pending ? '' : proposal.status === 'approved' ? 'Approved' : 'Dismissed'].filter(Boolean);
+    const meta = [proposal.provenance === 'steve_self' ? 'About Steve' : '', actionLabel[proposal.action],
+      pending ? '' : proposal.status === 'approved' ? 'Approved' : 'Dismissed'].filter(Boolean);
+    if (proposal.provenance === 'steve_self') row.dataset.about = 'steve';
     row.append(element(this.document, 'p', meta.join(' · '), 'memory-meta-tag'),
       element(this.document, 'h3', proposal.fact), element(this.document, 'p', proposal.rationale, 'subtext'));
     if (proposal.action === 'correction') row.append(element(this.document, 'p', `Current memory · ${proposal.target}`, 'subtext'));
