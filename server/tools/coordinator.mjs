@@ -68,8 +68,10 @@ export class Coordinator {
     };
   }
 
-  /** Adjudicate one nomination (one beat). Returns { decision, stage, receipt, feedback }. */
-  run(modelOutput) {
+  /** Adjudicate one nomination (one beat). Async because an authorized edge
+   * read is fulfilled here (the gate stays synchronous; reads write no state).
+   * Returns { decision, stage, receipt, feedback, fetched? }. */
+  async run(modelOutput) {
     // Parse the single nomination for the pre-gate checks. If it does not parse
     // as exactly one, the pre-checks are skipped and the gate makes the call
     // (it will schema-deny), so parsing never becomes a second decision point.
@@ -109,7 +111,7 @@ export class Coordinator {
       }
     }
 
-    // Through the gate.
+    // Through the gate (synchronous: authorize + apply any state effect).
     const receipt = this.gate.adjudicate(modelOutput);
     this.turnCount += 1;
     this.dayCount += 1;
@@ -117,6 +119,18 @@ export class Coordinator {
     // On a successful read, set the turn's taint from the verb's source.
     if (receipt.decision === ACCEPT && one && m.source) {
       this.taint = m.source;
+    }
+
+    // FULFILL an authorized edge read: the gate said yes, so now reach out.
+    // The fetch touches no canonical state; its data is returned for the
+    // follow-up beat as quoted, attributed input, never as a nomination.
+    let fetched;
+    if (receipt.decision === ACCEPT && one && typeof m.fulfill === 'function') {
+      try {
+        fetched = await m.fulfill(parseArgs(one.args));
+      } catch (e) {
+        fetched = { source: m.source || 'edge', error: `${e.name}: ${e.message}` };
+      }
     }
 
     let feedback = null;
@@ -129,7 +143,7 @@ export class Coordinator {
         allowed: this._enabledVerbs(),
       };
     }
-    return { decision: receipt.decision, stage: 'gate', receipt, feedback };
+    return { decision: receipt.decision, stage: 'gate', receipt, feedback, fetched };
   }
 }
 

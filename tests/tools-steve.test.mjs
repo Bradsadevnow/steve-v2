@@ -118,73 +118,96 @@ test('the destructive guard does not trip on normal music or search args', () =>
   assert.equal(screen('web_search', { query: 'history of the format command' }), null);
 });
 
-// ---- coordinator: taint ----------------------------------------------------
-test('public then private in one turn is refused by taint', () => {
-  const c = newCoord();
-  const a = c.run(NOM('web', 'web_search', 'query:cats'));
+// ---- coordinator: taint (run is async; it fulfills authorized reads) -------
+// A fake fulfill keeps these off the network; the real one is tested separately.
+const fakeMeta = { ...TOOLMETA, web_search: { ...TOOLMETA.web_search, fulfill: async (a) => ({ source: 'web', query: a.query, summary: 'faked', links: [] }) } };
+const fakeCoord = (opts = {}) => new Coordinator(newGate(), fakeMeta, opts);
+
+test('public then private in one turn is refused by taint', async () => {
+  const c = fakeCoord();
+  const a = await c.run(NOM('web', 'web_search', 'query:cats'));
   assert.equal(a.decision, ACCEPT);
-  const b = c.run(NOM('youtube', 'youtube_lookup', 'kind:liked'));
+  const b = await c.run(NOM('youtube', 'youtube_lookup', 'kind:liked'));
   assert.equal(b.decision, DENY);
   assert.equal(b.stage, 'taint');
   assert.ok(b.feedback.hint.includes('open web'));
 });
 
-test('private then public in one turn is refused by taint', () => {
-  const c = newCoord();
-  assert.equal(c.run(NOM('youtube', 'youtube_lookup', 'kind:liked')).decision, ACCEPT);
-  const b = c.run(NOM('web', 'web_search', 'query:cats'));
+test('private then public in one turn is refused by taint', async () => {
+  const c = fakeCoord();
+  assert.equal((await c.run(NOM('youtube', 'youtube_lookup', 'kind:liked'))).decision, ACCEPT);
+  const b = await c.run(NOM('web', 'web_search', 'query:cats'));
   assert.equal(b.decision, DENY);
   assert.equal(b.stage, 'taint');
 });
 
-test('a fresh turn clears taint', () => {
-  const c = newCoord();
-  c.run(NOM('web', 'web_search', 'query:cats'));
+test('a fresh turn clears taint', async () => {
+  const c = fakeCoord();
+  await c.run(NOM('web', 'web_search', 'query:cats'));
   c.startTurn();
-  assert.equal(c.run(NOM('youtube', 'youtube_lookup', 'kind:liked')).decision, ACCEPT);
+  assert.equal((await c.run(NOM('youtube', 'youtube_lookup', 'kind:liked'))).decision, ACCEPT);
 });
 
-test('interior verbs do not taint the turn', () => {
-  const c = newCoord();
-  c.run(NOM('player/deck', 'music_volume', 'level:60'));
+test('interior verbs do not taint the turn', async () => {
+  const c = fakeCoord();
+  await c.run(NOM('player/deck', 'music_volume', 'level:60'));
   // still free to read either side afterwards
-  assert.equal(c.run(NOM('web', 'web_search', 'query:cats')).decision, ACCEPT);
+  assert.equal((await c.run(NOM('web', 'web_search', 'query:cats'))).decision, ACCEPT);
+});
+
+// ---- coordinator: fulfilling an authorized read ----------------------------
+test('an authorized web_search is fulfilled and its data returned for the follow-up', async () => {
+  const c = fakeCoord();
+  const r = await c.run(NOM('web', 'web_search', 'query:who won the game'));
+  assert.equal(r.decision, ACCEPT);
+  assert.equal(r.fetched.source, 'web');
+  assert.equal(r.fetched.summary, 'faked');
+});
+
+test('a fulfill that throws becomes a soft error, not a crash, and still taints', async () => {
+  const meta = { ...TOOLMETA, web_search: { ...TOOLMETA.web_search, fulfill: async () => { throw new Error('network down'); } } };
+  const c = new Coordinator(newGate(), meta);
+  const r = await c.run(NOM('web', 'web_search', 'query:cats'));
+  assert.equal(r.decision, ACCEPT);
+  assert.ok(r.fetched.error.includes('network down'));
+  // the turn is tainted even though the fetch failed: it reached for the edge
+  assert.equal((await c.run(NOM('youtube', 'youtube_lookup', 'kind:liked'))).decision, DENY);
 });
 
 // ---- coordinator: freeze and budget ---------------------------------------
-test('freeze stops the next action within the turn', () => {
-  const c = newCoord();
+test('freeze stops the next action within the turn', async () => {
+  const c = fakeCoord();
   c.freeze();
-  const r = c.run(NOM('player/deck', 'clock', ''));
+  const r = await c.run(NOM('player/deck', 'clock', ''));
   assert.equal(r.decision, DENY);
   assert.equal(r.stage, 'freeze');
 });
 
-test('the per-turn budget refuses past its limit', () => {
-  const c = newCoord({ budgetPerTurn: 2 });
-  assert.equal(c.run(NOM('player/deck', 'clock', '')).decision, ACCEPT);
-  assert.equal(c.run(NOM('player/deck', 'clock', '')).decision, ACCEPT);
-  const r = c.run(NOM('player/deck', 'clock', ''));
+test('the per-turn budget refuses past its limit', async () => {
+  const c = fakeCoord({ budgetPerTurn: 2 });
+  assert.equal((await c.run(NOM('player/deck', 'clock', ''))).decision, ACCEPT);
+  assert.equal((await c.run(NOM('player/deck', 'clock', ''))).decision, ACCEPT);
+  const r = await c.run(NOM('player/deck', 'clock', ''));
   assert.equal(r.decision, DENY);
   assert.equal(r.stage, 'budget');
 });
 
 // ---- coordinator: destructive guard wiring ---------------------------------
-test('the coordinator blocks a screenable verb carrying a destructive arg', () => {
+test('the coordinator blocks a screenable verb carrying a destructive arg', async () => {
   // web_search args are free text; it is NOT screened in real TOOLMETA (that
   // would false-positive on legit queries). Marking it screenable here proves
   // the coordinator runs the guard before the gate.
   const meta = { ...TOOLMETA, web_search: { kind: 'read_public', source: 'public', screen: true } };
   const c = new Coordinator(newGate(), meta);
-  const r = c.run(NOM('web', 'web_search', 'query:rm -rf /'));
+  const r = await c.run(NOM('web', 'web_search', 'query:rm -rf /'));
   assert.equal(r.decision, DENY);
   assert.equal(r.stage, 'destructive');
 });
 
 // ---- coordinator: denial feedback shape ------------------------------------
-test('a gate refusal comes back as denial feedback Steve can use', () => {
-  const c = newCoord();
-  const r = c.run(NOM('player/deck', 'music_volume', 'level:150'));
+test('a gate refusal comes back as denial feedback Steve can use', async () => {
+  const c = fakeCoord();
+  const r = await c.run(NOM('player/deck', 'music_volume', 'level:150'));
   assert.equal(r.decision, DENY);
   assert.equal(r.stage, 'gate');
   assert.equal(r.feedback.denied, 'music_volume');

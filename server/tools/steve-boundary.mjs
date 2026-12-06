@@ -107,9 +107,13 @@ export const SPEC = {
  * the destructive guard should read (none in this batch; it's the floor for
  * when MCP/edge command tools arrive).
  */
+import { webSearch } from './web-search.mjs';
+
 export const TOOLMETA = {
   clock: { kind: 'interior', source: null },
-  web_search: { kind: 'read_public', source: 'public' },
+  // `fulfill` runs AFTER the gate authorizes the read: the coordinator reaches
+  // out and returns the data for the follow-up beat. Nothing here writes state.
+  web_search: { kind: 'read_public', source: 'public', fulfill: (a) => webSearch(a.query) },
   youtube_lookup: { kind: 'read_private', source: 'private' },
   music_play: { kind: 'act_reversible', source: null },
   music_pause: { kind: 'act_reversible', source: null },
