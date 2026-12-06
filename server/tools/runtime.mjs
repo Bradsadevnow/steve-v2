@@ -101,6 +101,36 @@ export function resultForPrompt(outcome) {
   return `TOOL DONE (${outcome.receipt?.claim?.verb ?? 'action'}): ${JSON.stringify(outcome.receipt?.result ?? {})}`;
 }
 
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/** Extract an 11-char YouTube video ID from a raw ID or YouTube URL, or null. */
+export function extractYouTubeId(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw) return null;
+  if (YT_ID_RE.test(raw)) return raw;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    if (!host.includes('youtube.com') && !host.includes('youtu.be') && !host.includes('youtube-nocookie.com')) {
+      return null;
+    }
+    if (host.includes('youtu.be')) {
+      const id = url.pathname.split('/').filter(Boolean)[0] || '';
+      return YT_ID_RE.test(id) ? id : null;
+    }
+    const v = url.searchParams.get('v');
+    if (v && YT_ID_RE.test(v)) return v;
+    const parts = url.pathname.split('/').filter(Boolean);
+    const marker = parts.findIndex((p) => p === 'shorts' || p === 'embed' || p === 'live' || p === 'v');
+    if (marker !== -1 && parts[marker + 1] && YT_ID_RE.test(parts[marker + 1])) {
+      return parts[marker + 1];
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** Build a per-session tool runtime. The principal is Steve, authenticated by
  * the runtime, never nameable by the model. */
 export function createToolRuntime({ principal = 'steve', approvers = null, clock } = {}) {
@@ -109,6 +139,117 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
   if (clock) gateOpts.clock = clock;
   const gate = new Gate(boundary, seed(), VERBS, gateOpts);
   const coordinator = new Coordinator(gate, TOOLMETA, clock ? { clock } : {});
+  const undoneReceipts = new Set();
+
+  function attestationSummary() {
+    const att = gate.attestation();
+    const verbs = Object.entries(SPEC.verbs).map(([name, def]) => ({
+      name,
+      label: def.label,
+      permitted: Boolean(att.verbs[name]?.permitted),
+      writes: Boolean(att.verbs[name]?.writes),
+      what: def.what,
+      args: Object.keys(def.args || {}),
+      source: TOOLMETA[name]?.source ?? null,
+      kind: TOOLMETA[name]?.kind ?? 'interior',
+    }));
+    return {
+      task: att.task,
+      description: SPEC.description,
+      digest: att.digest,
+      scope: SPEC.state_scope,
+      verbs,
+      invariants: att.invariants,
+      outOfScope: ['memory', 'dreams', 'identity'],
+    };
+  }
+
+  function snapshot() {
+    return {
+      enabled: toolsEnabled(),
+      frozen: coordinator.frozen,
+      budget: {
+        turn: coordinator.turnCount, perTurn: coordinator.budgetPerTurn,
+        day: coordinator.dayCount, perDay: coordinator.budgetPerDay,
+      },
+      deck: gate.state.player?.deck ? structuredClone(gate.state.player.deck) : null,
+      attestation: attestationSummary(),
+      undoneReceiptIds: [...undoneReceipts],
+    };
+  }
+
+  /** Operator-driven music deck actions from the cockpit. Respects the same
+   * bounds (11-char IDs, 0..100 volume, 50-track queue cap). */
+  function applyDeckAction({ action, video_id, url, level } = {}) {
+    const d = gate.state.player?.deck;
+    if (!d) throw new Error('Music deck is unavailable.');
+    const op = String(action || '').trim();
+    if (op === 'play') {
+      const id = extractYouTubeId(video_id ?? url);
+      if (!id) throw new Error('Enter a valid YouTube link or 11-character video ID.');
+      d.playing = id;
+      d.paused = false;
+    } else if (op === 'pause') {
+      d.paused = true;
+    } else if (op === 'resume') {
+      if (d.playing) d.paused = false;
+    } else if (op === 'skip' || op === 'ended') {
+      d.playing = d.queue.shift() ?? null;
+      d.queue_count = d.queue.length;
+      d.paused = false;
+    } else if (op === 'queue') {
+      const id = extractYouTubeId(video_id ?? url);
+      if (!id) throw new Error('Enter a valid YouTube link or 11-character video ID.');
+      if (d.queue.length >= 50) throw new Error('Queue is full (50 tracks max).');
+      d.queue.push(id);
+      d.queue_count = d.queue.length;
+    } else if (op === 'volume') {
+      const v = Number(level);
+      if (!Number.isInteger(v) || v < 0 || v > 100) throw new Error('Volume must be an integer from 0 to 100.');
+      d.volume = v;
+    } else if (op === 'clear_queue') {
+      d.queue = [];
+      d.queue_count = 0;
+    } else {
+      throw new Error(`Unknown deck action: ${op || '(none)'}`);
+    }
+    return snapshot();
+  }
+
+  /** Restore the deck state from an accepted reversible receipt's undo record. */
+  function undoDeck(receiptId, undoPayload) {
+    const key = String(receiptId ?? '').trim();
+    if (!key) throw new Error('Receipt ID is required.');
+    if (undoneReceipts.has(key)) throw new Error('That tool action was already undone.');
+    if (!undoPayload || typeof undoPayload !== 'object') throw new Error('This receipt has nothing to undo.');
+    const d = gate.state.player?.deck;
+    if (!d) throw new Error('Music deck is unavailable.');
+
+    if ('playing' in undoPayload && undoPayload.playing !== null && !YT_ID_RE.test(String(undoPayload.playing))) {
+      throw new Error('Invalid playing track in undo record.');
+    }
+    if ('queue' in undoPayload) {
+      if (!Array.isArray(undoPayload.queue) || undoPayload.queue.length > 50
+        || undoPayload.queue.some((id) => !YT_ID_RE.test(String(id)))) {
+        throw new Error('Invalid queue in undo record.');
+      }
+    }
+    if ('volume' in undoPayload) {
+      const v = Number(undoPayload.volume);
+      if (!Number.isInteger(v) || v < 0 || v > 100) throw new Error('Invalid volume in undo record.');
+    }
+
+    if ('playing' in undoPayload) d.playing = undoPayload.playing ?? null;
+    if ('paused' in undoPayload) d.paused = Boolean(undoPayload.paused);
+    if ('queue' in undoPayload) {
+      d.queue = [...undoPayload.queue];
+      d.queue_count = d.queue.length;
+    }
+    if ('volume' in undoPayload) d.volume = undoPayload.volume;
+    undoneReceipts.add(key);
+    return snapshot();
+  }
+
   return {
     boundary,
     gate,
@@ -120,16 +261,9 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     freeze: () => coordinator.freeze(),
     unfreeze: () => coordinator.unfreeze(),
     frozen: () => coordinator.frozen,
-    /** A read-only picture of the runtime for the cockpit. */
-    snapshot: () => ({
-      enabled: toolsEnabled(),
-      frozen: coordinator.frozen,
-      budget: {
-        turn: coordinator.turnCount, perTurn: coordinator.budgetPerTurn,
-        day: coordinator.dayCount, perDay: coordinator.budgetPerDay,
-      },
-      deck: gate.state.player?.deck ? structuredClone(gate.state.player.deck) : null,
-    }),
+    snapshot,
+    applyDeckAction,
+    undoDeck,
     /** Run a nomination line (plus its spoken rationale) through the gate. */
     run: (nominationLine, rationale) => coordinator.run(`${rationale || 'using a tool'}\n${nominationLine}`),
   };
@@ -157,4 +291,14 @@ export function setToolFrozen(sessionId = 'main', frozen = true) {
   const rt = toolRuntimeFor(sessionId);
   if (frozen) rt.freeze(); else rt.unfreeze();
   return rt.snapshot();
+}
+
+/** Apply an operator deck control action for a session and return the new state. */
+export function applyDeckAction(sessionId = 'main', payload) {
+  return toolRuntimeFor(sessionId).applyDeckAction(payload);
+}
+
+/** Undo an accepted reversible receipt for a session and return the new state. */
+export function undoToolReceipt(sessionId = 'main', receiptId, undoPayload) {
+  return toolRuntimeFor(sessionId).undoDeck(receiptId, undoPayload);
 }
