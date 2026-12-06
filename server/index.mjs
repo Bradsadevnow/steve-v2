@@ -32,7 +32,7 @@ import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
 import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
-import { getImaginationSnapshot, seedImaginationFromDreams } from './imagination.mjs';
+import { anchorImagePath, getImaginationSnapshot, paintImaginationAnchor, seedImaginationFromDreams } from './imagination.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
@@ -771,7 +771,7 @@ const server = http.createServer(async (req, res) => {
     }
     return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
   }
-  if (pathname === '/api/imagination' || pathname === '/api/imagination/seed') {
+  if (pathname === '/api/imagination' || pathname === '/api/imagination/seed' || pathname.startsWith('/api/imagination/')) {
     try {
       if (req.method === 'GET' && pathname === '/api/imagination') {
         return sendJson(res, 200, { ok: true, ...getImaginationSnapshot() });
@@ -781,7 +781,21 @@ const server = http.createServer(async (req, res) => {
         const result = await seedImaginationFromDreams({ reset: Boolean(body?.reset) });
         return sendJson(res, 200, { ok: true, ...result, ...getImaginationSnapshot() });
       }
-      return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
+      const anchorGet = /^\/api\/imagination\/anchors\/(\d+)$/.exec(pathname);
+      if (req.method === 'GET' && anchorGet) {
+        const filePath = anchorImagePath(Number(anchorGet[1]));
+        if (!fsSync.existsSync(filePath)) return sendJson(res, 404, { ok: false, error: 'Anchor image not found.' });
+        const bytes = await fs.readFile(filePath);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        res.end(bytes);
+        return;
+      }
+      const anchorPost = /^\/api\/imagination\/nodes\/(\d+)\/anchor$/.exec(pathname);
+      if (req.method === 'POST' && anchorPost) {
+        const painted = await paintImaginationAnchor(Number(anchorPost[1]));
+        return sendJson(res, 200, { ok: true, ...painted, ...getImaginationSnapshot() });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Imagination route not found.' });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }

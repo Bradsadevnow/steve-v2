@@ -6,10 +6,12 @@ import path from 'node:path';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  anchorImagePath,
   applyAisfMutations,
   ensureImaginationTables,
   extendImaginationFromDream,
   getImaginationSnapshot,
+  paintImaginationAnchor,
   parseAisfLines,
   renderImaginationRecord,
   seedImaginationFromDreams,
@@ -34,7 +36,7 @@ test('AISF parser and mutations handle multi-word names and log rejections verba
   const raw = [
     'RELATE(Vacuum Cleaner - Insured, stands in, Damp Stone Hallway)',
     'CREATE(place, Damp Stone Hallway)',
-    'CREATE(inhabitant, Vacuum Cleaner (Insured))',
+    'CREATE(character, Vacuum Cleaner (Insured))',
     'DESCRIBE(Vacuum Cleaner - Insured, wears a tiny insurance headset, hums in the corner)',
     'CONSTRAIN(Damp Stone Hallway, door rule, only opens when ignored)',
     'OCCUR(The Fifth Boss March, Vacuum Cleaner - Insured)',
@@ -95,7 +97,7 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
   globalThis.fetch = async () => {
     calls++;
     const content = calls === 1
-      ? 'CREATE(inhabitant, Fifth Boss)\nCREATE(place, Rainy Ship)\nRELATE(Fifth Boss, marches past, Rainy Ship)'
+      ? 'CREATE(character, Fifth Boss)\nCREATE(place, Rainy Ship)\nRELATE(Fifth Boss, marches past, Rainy Ship)'
       : calls === 2
         ? 'CREATE(place, Break Room)\nCREATE(artifact, Pissa Banner)\nRELATE(Pissa Banner, hangs in, Break Room)\nBAD_LINE(oops)'
         : 'RELATE(Fifth Boss, visits, Break Room)';
@@ -122,6 +124,20 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
       { dataDir: root, db },
     );
     assert.equal(extra.applied.length, 1);
+
+    // Paint an anchor image using faked OpenAI Images API (and verify neighbor props are included for places)
+    let capturedPrompt = '';
+    globalThis.fetch = async (_url, opts) => {
+      capturedPrompt = JSON.parse(opts.body).prompt;
+      return new Response(JSON.stringify({
+        data: [{ b64_json: Buffer.from('fake-png-bytes').toString('base64') }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const breakRoom = getImaginationSnapshot({ dataDir: root, db }).nodes.find(n => n.name === 'Break Room');
+    const painted = await paintImaginationAnchor(breakRoom.id, { dataDir: root, db, config });
+    assert.match(painted.anchorUrl, new RegExp(`/api/imagination/anchors/${breakRoom.id}`));
+    assert.match(capturedPrompt, /Pissa Banner/, 'place anchor prompt includes connected artifacts');
+    assert.ok(fs.existsSync(anchorImagePath(breakRoom.id, root)));
   } finally {
     globalThis.fetch = origFetch;
     fs.rmSync(root, { recursive: true, force: true });

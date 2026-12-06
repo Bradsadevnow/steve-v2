@@ -12,7 +12,6 @@ export const REACTION_COLORS = {
   confused: '#a3f0e0', annoyed: '#ff8a73', angry: '#ff5f6d', nervous: '#d9b3ff', sad: '#8fa0ff',
 };
 const UNTAGGED_COLOR = '#ffa5dc';
-const IMAGINATION_COLORS = { place: '#7fd4ff', inhabitant: '#c6a7ff', artifact: '#ffd86b', event: '#a3f0e0' };
 const reactionColor = id => REACTION_COLORS[id] || UNTAGGED_COLOR;
 const REPLACED_COLOR = '#f6c780';
 const LABEL_ALL_UNDER = 24;
@@ -89,7 +88,7 @@ export function feelingThreads(positions, reactions, { selected = null, feeling 
 }
 
 // Memories about the user gather on the left, Steve's own on the right; links still bridge the two.
-export const SIDE_X = { user: -420, identity: 0, steve: 260, imagination: 720 };
+export const SIDE_X = { user: -330, steve: 330 };
 export const STEVE_CORE = '#ffd98a';
 
 /** Seed a position for a new star: beside a star it links to, or on the outskirts of its own side. */
@@ -169,7 +168,7 @@ export function stepLayout(nodes, links, heat, reactions = new Map(), sides = ne
   for (const node of list) {
     // Each side has its own center; links across still pull, so bridges lean toward the middle.
     const side = sides.get(node.id);
-    node.vx -= (node.x - (side ? SIDE_X[side] : 0)) * (side ? 0.006 : 0.004) * heat;
+    node.vx -= (node.x - (side ? SIDE_X[side] : 0)) * (side ? 0.02 : 0.004) * heat;
     node.vy -= node.y * 0.004 * heat;
     if (node.pinned) {
       node.vx = 0;
@@ -258,7 +257,7 @@ export class MemoryGraph {
     this.byId = new Map(all.map(memory => [memory.id, memory]));
     this.matching = new Set(items.map(memory => memory.id));
     this.reactions = new Map(all.map(memory => [memory.id, memory.reactions || []]));
-    this.sides = new Map(all.map(memory => [memory.id, memory.side || (memory.about === 'steve' ? 'steve' : 'user')]));
+    this.sides = new Map(all.map(memory => [memory.id, memory.about === 'steve' ? 'steve' : 'user']));
     const sidesChanged = this.sideSignature !== (this.sideSignature = [...this.sides].map(([id, side]) => `${id}${side[0]}`).join());
     if (this.reactionFocus && !all.some(memory => this.reactions.get(memory.id).includes(this.reactionFocus))) this.reactionFocus = null;
     this.links = links.filter(link => this.byId.has(link.from) && this.byId.has(link.to));
@@ -366,8 +365,8 @@ export class MemoryGraph {
 
   renderList() {
     this.list.innerHTML = '';
-    for (const [side, heading] of [['user', 'About you'], ['steve', 'About Steve'], ['imagination', 'Imagination']]) {
-      const memories = this.items.filter(memory => (memory.side || (memory.about === 'steve' ? 'steve' : 'user')) === side);
+    for (const [side, heading] of [['user', 'About you'], ['steve', 'About Steve']]) {
+      const memories = this.items.filter(memory => (memory.about === 'steve' ? 'steve' : 'user') === side);
       if (!memories.length) continue;
       const label = this.element('p', `memory-list-heading memory-list-heading--${side}`, `${heading} · ${memories.length}`);
       this.list.append(label);
@@ -816,12 +815,7 @@ export class MemoryGraph {
   /** A soft title under each constellation: About you, About Steve. */
   paintRegions(screen, lit) {
     const ctx = this.ctx;
-    for (const [side, text, color] of [
-      ['user', 'About you', '#bae6fd'],
-      ['identity', 'Identity', STEVE_CORE],
-      ['steve', 'About Steve', STEVE_CORE],
-      ['imagination', 'Imagination', '#c6a7ff'],
-    ]) {
+    for (const [side, text, color] of [['user', 'About you', '#bae6fd'], ['steve', 'About Steve', STEVE_CORE]]) {
       const points = [...this.sides].filter(([id, s]) => s === side && screen.has(id) && lit(id) > 0.5).map(([id]) => screen.get(id));
       if (!points.length) continue;
       const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
@@ -1003,14 +997,8 @@ export class MemoryGraph {
       const r = this.radius(node);
       const pulse = this.reduced ? 1 : 1 + 0.08 * Math.sin(t * 2 + hash(id) * 6);
       const [primary, secondary] = this.reactions.get(id) || [];
-      const mem = this.byId.get(id);
-      const color = mem?.kind === 'imagination'
-        ? (IMAGINATION_COLORS[mem.category] || '#c6a7ff')
-        : mem?.kind === 'identity'
-          ? STEVE_CORE
-          : reactionColor(primary);
-      const dense = this.nodes.size > 60;
-      const glow = r * (hovered || isSelected ? (dense ? 3.2 : 4) : (dense ? 2.0 : 3)) * pulse;
+      const color = reactionColor(primary);
+      const glow = r * (hovered || isSelected ? 4 : 3) * pulse;
       const halo = ctx.createRadialGradient(x, y, 0, x, y, glow);
       halo.addColorStop(0, color);
       halo.addColorStop(0.35, `${color}4d`);

@@ -4,9 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { callOpenAiChat, getOpenAiConfig } from './llm.mjs';
+import { generateDreamImage, HOUSE_STYLE } from './dream-show.mjs';
 import { DATA_DIR, getDb } from './memory.mjs';
 
-export const IMAGINATION_TYPES = ['place', 'inhabitant', 'artifact', 'event'];
+export const IMAGINATION_TYPES = ['place', 'character', 'artifact', 'event'];
 export const AISF_VERBS = ['CREATE', 'RELATE', 'CONSTRAIN', 'OCCUR', 'NAME', 'DESCRIBE'];
 const VALID_TYPES = new Set(IMAGINATION_TYPES);
 const VALID_VERBS = new Set(AISF_VERBS);
@@ -24,6 +25,7 @@ export function ensureImaginationTables(d = getDb()) {
       type TEXT NOT NULL,
       name TEXT NOT NULL COLLATE NOCASE UNIQUE,
       details TEXT NOT NULL DEFAULT '',
+      anchor_image TEXT NOT NULL DEFAULT '',
       aliases_json TEXT NOT NULL DEFAULT '[]',
       source_dream_id INTEGER,
       created_at TEXT NOT NULL
@@ -50,6 +52,9 @@ export function ensureImaginationTables(d = getDb()) {
   const cols = d.prepare('PRAGMA table_info(imagination_nodes)').all().map(c => c.name);
   if (!cols.includes('details')) {
     d.exec("ALTER TABLE imagination_nodes ADD COLUMN details TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.includes('anchor_image')) {
+    d.exec("ALTER TABLE imagination_nodes ADD COLUMN anchor_image TEXT NOT NULL DEFAULT ''");
   }
 }
 
@@ -335,12 +340,17 @@ const AISF_INSTRUCTIONS = [
   'The record above is DISPLAYED using pipes, like: - Fifth Boss | leads | Tiny Brass Band',
   'You do NOT write changes that way.',
   'Write one mutation per line using ONLY these forms (no prose, no numbering, no parentheses inside names):',
-  '  CREATE(<place|inhabitant|artifact|event>, <name>)',
+  '  CREATE(<place|character|artifact|event>, <name>)',
   '  DESCRIBE(<target>, <vivid sensory details, appearance, vibe, role, or what happened there>)',
   '  RELATE(<subject>, <relation>, <object>)',
   '  CONSTRAIN(<target>, <rule>, <value>)',
   '  OCCUR(<event>, <participant>)',
   '  NAME(<target>, <alias>)',
+  'Classification rules:',
+  '- place: rooms, buildings, landscapes, or environments ONLY (never furniture like tables, desks, or counters).',
+  '- character: free-roaming cast (people, bosses, voices, living/speaking objects) who visit or act in places rather than belonging to one.',
+  '- artifact: props, furniture, tools, banners, objects.',
+  '- event: specific happenings or scene beats.',
   'Create as many nodes as the dream warrants, as long as EVERY node you create is rich and detailed enough (with DESCRIBE, CONSTRAIN, and RELATE) to build upon in future dreams.',
   'Do not invent connections between unrelated dreams unless the dream itself or a natural creative echo suggests it.',
 ].join('\n');
@@ -422,13 +432,78 @@ export async function seedImaginationFromDreams({ dataDir = DATA_DIR, db = getDb
   }
 }
 
+/** Return the filesystem path for a node's anchor PNG image. */
+export function anchorImagePath(nodeId, dataDir = DATA_DIR) {
+  return path.join(dataDir, 'imagination', 'anchors', `${Number(nodeId)}.png`);
+}
+
+function connectedNeighbors(db, nodeId, types) {
+  const rows = db.prepare(`
+    SELECT n.id, n.type, n.name, n.details, e.relation, e.from_id, e.to_id
+    FROM imagination_edges e
+    JOIN imagination_nodes n ON n.id = CASE WHEN e.from_id = ? THEN e.to_id ELSE e.from_id END
+    WHERE e.from_id = ? OR e.to_id = ?
+  `).all(nodeId, nodeId, nodeId);
+  const seen = new Set();
+  return rows.filter(r => {
+    if (seen.has(r.id) || (types && !types.includes(r.type))) return false;
+    seen.add(r.id);
+    return true;
+  });
+}
+
+function buildAnchorPrompt(node, constraints, neighbors = []) {
+  const rules = constraints.map(c => `${c.rule}: ${c.value}`).join('; ');
+  const framing = node.type === 'place'
+    ? 'Wide establishing environment reference shot, no extra characters unless described.'
+    : node.type === 'character'
+      ? 'Clear character reference sheet pose centered on a soft, uncluttered background.'
+      : node.type === 'artifact'
+        ? 'Isolated object/prop reference centered on a soft, uncluttered background.'
+        : 'Key scene beat illustration.';
+  const itemsText = neighbors.length
+    ? `${node.type === 'place' ? 'Key props and features inside' : 'Signature gear/items'}: ${neighbors.map(n => n.details ? `${n.name} (${n.details})` : n.name).join('; ')}.`
+    : '';
+  return [
+    `${HOUSE_STYLE}.`,
+    `Reference anchor for ${node.type} "${node.name}".`,
+    node.details ? `Details: ${node.details}.` : '',
+    itemsText,
+    rules ? `Traits/rules: ${rules}.` : '',
+    framing,
+    'No watermarks or UI chrome.',
+  ].filter(Boolean).join(' ');
+}
+
+/** Generate and save a uniform anchor image for an Imagination node using the OpenAI image model. */
+export async function paintImaginationAnchor(nodeId, { dataDir = DATA_DIR, db = getDb(), config = getOpenAiConfig() } = {}) {
+  if (!config) throw new Error('Configure Steve’s OpenAI connection before painting anchor images.');
+  ensureImaginationTables(db);
+  const id = Number(nodeId);
+  const node = db.prepare('SELECT * FROM imagination_nodes WHERE id = ?').get(id);
+  if (!node) throw new Error('Imagination node not found.');
+  const constraints = db.prepare('SELECT rule, value FROM imagination_constraints WHERE target_id = ?').all(id);
+  const neighborTypes = node.type === 'place' ? ['artifact'] : node.type === 'character' ? ['artifact'] : null;
+  const neighbors = neighborTypes ? connectedNeighbors(db, id, neighborTypes).slice(0, 6) : [];
+  const prompt = buildAnchorPrompt(node, constraints, neighbors);
+  const bytes = await generateDreamImage(prompt, config);
+  const outPath = anchorImagePath(id, dataDir);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, bytes);
+  const anchorUrl = `/api/imagination/anchors/${id}`;
+  db.prepare('UPDATE imagination_nodes SET anchor_image = ? WHERE id = ?').run(anchorUrl, id);
+  return { nodeId: id, anchorUrl: `${anchorUrl}?v=${Date.now()}`, prompt, path: outPath };
+}
+
 /** Return the full imagination graph + recent verbatim log tail for the cockpit/API. */
 export function getImaginationSnapshot({ dataDir = DATA_DIR, db = getDb(), tokenBudget = 900 } = {}) {
   ensureImaginationTables(db);
   const nodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id ASC').all().map(row => {
     let aliases = [];
     try { aliases = JSON.parse(row.aliases_json || '[]'); } catch { aliases = []; }
-    return { id: row.id, type: row.type, name: row.name, details: row.details || '', aliases, sourceDreamId: row.source_dream_id, createdAt: row.created_at };
+    const hasFile = dataDir ? fs.existsSync(anchorImagePath(row.id, dataDir)) : false;
+    const anchorUrl = row.anchor_image || (hasFile ? `/api/imagination/anchors/${row.id}` : '');
+    return { id: row.id, type: row.type, name: row.name, details: row.details || '', anchorUrl, aliases, sourceDreamId: row.source_dream_id, createdAt: row.created_at };
   });
   const edges = db.prepare('SELECT * FROM imagination_edges ORDER BY id ASC').all().map(row => ({
     id: row.id, from: row.from_id, relation: row.relation, to: row.to_id, sourceDreamId: row.source_dream_id, createdAt: row.created_at,

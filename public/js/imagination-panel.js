@@ -1,0 +1,842 @@
+// Steve's Imagination tab: a separate scene-builder & world graph built from his dreams,
+// with uniform anchor images for recurring places, inhabitants, artifacts, and events.
+import { seedPosition, stepLayout } from './memory-graph.js';
+
+const TYPE_COLORS = {
+  place: '#38c6ff',
+  character: '#d17dff',
+  artifact: '#ffc933',
+  event: '#38f2c2',
+};
+
+const TYPE_LABELS = {
+  place: 'Place',
+  character: 'Character',
+  artifact: 'Artifact',
+  event: 'Event',
+};
+
+const ROLE_GROUPS = [
+  { type: 'place', title: 'Places (Sets)', open: true },
+  { type: 'character', title: 'Characters (Cast)', open: true },
+  { type: 'artifact', title: 'Artifacts (Props)', open: false },
+  { type: 'event', title: 'Events (Beats)', open: false },
+];
+
+const TYPE_CENTERS = {
+  place: { x: -190, y: -120 },
+  character: { x: 190, y: -120 },
+  artifact: { x: -190, y: 120 },
+  event: { x: 190, y: 120 },
+};
+
+export class ImaginationPanel {
+  constructor(document) {
+    this.document = document;
+    const get = id => document.getElementById(id);
+    this.panel = get('imagination-panel');
+    this.tree = get('imagination-tree');
+    this.skyWrap = get('imagination-sky-wrap');
+    this.viewTreeBtn = get('imagination-view-tree');
+    this.viewSkyBtn = get('imagination-view-sky');
+    this.canvas = get('imagination-canvas');
+    this.ctx = this.canvas?.getContext?.('2d') || null;
+    this.search = get('imagination-search');
+    this.seedBtn = get('imagination-seed');
+    this.status = get('imagination-status');
+    this.inspector = get('imagination-inspector');
+    this.typeButtons = [...document.querySelectorAll('[data-imagination-type]')];
+
+    this.data = { nodes: [], edges: [], constraints: [], totalNodes: 0 };
+    this.view = 'tree';
+    this.typeFilter = 'all';
+    this.selectedId = null;
+    this.hoveredId = null;
+    this.visible = false;
+    this.paintingId = null;
+    this.lastPrompt = null;
+
+    // Physics + camera state
+    this.positions = new Map();
+    this.heat = 0;
+    this.time = 0;
+    this.camera = { x: 0, y: 0, zoom: 1, manual: false };
+    this.drag = null;
+    this.raf = null;
+    this.dust = Array.from({ length: 70 }, (_, i) => ({
+      x: ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1,
+      y: ((Math.sin(i * 78.233) * 24634.6345) % 1 + 1) % 1,
+      r: 0.6 + (i % 4) * 0.45,
+      phase: i * 0.7,
+    }));
+
+    this.bindEvents();
+  }
+
+  bindEvents() {
+    for (const btn of this.typeButtons) {
+      btn.addEventListener('click', () => {
+        this.typeFilter = btn.dataset.imaginationType;
+        for (const b of this.typeButtons) b.setAttribute('aria-pressed', String(b === btn));
+        this.renderTree();
+        this.renderInspector();
+        this.draw();
+      });
+    }
+    this.viewTreeBtn?.addEventListener('click', () => this.setView('tree'));
+    this.viewSkyBtn?.addEventListener('click', () => this.setView('sky'));
+    this.search?.addEventListener('input', () => {
+      this.renderTree();
+      this.renderInspector();
+      this.draw();
+    });
+    this.seedBtn?.addEventListener('click', () => this.seed());
+
+    const get = id => this.document.getElementById(id);
+    get('imagination-zoom-in')?.addEventListener('click', () => this.zoomBy(1.25));
+    get('imagination-zoom-out')?.addEventListener('click', () => this.zoomBy(0.8));
+    get('imagination-fit')?.addEventListener('click', () => this.fit());
+
+    if (this.canvas) {
+      this.canvas.addEventListener('pointerdown', e => this.onPointerDown(e));
+      this.canvas.addEventListener('pointermove', e => this.onPointerMove(e));
+      this.canvas.addEventListener('pointerup', e => this.onPointerUp(e));
+      this.canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        this.zoomBy(e.deltaY < 0 ? 1.12 : 0.89);
+      }, { passive: false });
+    }
+  }
+
+  setView(view) {
+    this.view = view;
+    if (this.tree) this.tree.hidden = view !== 'tree';
+    if (this.skyWrap) this.skyWrap.hidden = view !== 'sky';
+    this.viewTreeBtn?.setAttribute('aria-pressed', String(view === 'tree'));
+    this.viewSkyBtn?.setAttribute('aria-pressed', String(view === 'sky'));
+    if (view === 'sky') {
+      this.resize();
+      this.syncLoop();
+    } else {
+      if (this.raf) { cancelAnimationFrame(this.raf); this.raf = null; }
+      this.renderTree();
+    }
+  }
+
+  setVisible(visible) {
+    this.visible = visible;
+    if (visible) {
+      if (this.view === 'sky') this.resize();
+      void this.load();
+    } else if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = null;
+    }
+  }
+
+  async load() {
+    try {
+      const res = await fetch('/api/imagination');
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not load imagination.');
+      this.setData(data);
+    } catch (err) {
+      if (this.status) this.status.textContent = err.message;
+    }
+  }
+
+  async seed() {
+    if (!this.seedBtn || this.seedBtn.disabled) return;
+    const reset = Boolean(this.data.nodes.length);
+    this.seedBtn.disabled = true;
+    if (this.status) this.status.textContent = reset ? 'Re-seeding imagination from dreams…' : 'Seeding imagination from dreams…';
+    try {
+      const res = await fetch('/api/imagination/seed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reset }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not seed imagination.');
+      this.setData(data);
+      if (this.status) {
+        this.status.textContent = `Seeded ${data.nodes?.length ?? 0} nodes from ${data.seeded ?? 0} dreams (${data.applied ?? 0} mutations).`;
+      }
+    } catch (err) {
+      if (this.status) this.status.textContent = err.message;
+    } finally {
+      this.seedBtn.disabled = false;
+    }
+  }
+
+  async paintAnchor(nodeId) {
+    if (this.paintingId != null) return;
+    this.paintingId = nodeId;
+    this.renderInspector();
+    try {
+      const res = await fetch(`/api/imagination/nodes/${nodeId}/anchor`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not paint anchor image.');
+      this.lastPrompt = data.prompt ? { nodeId, text: data.prompt } : null;
+      this.setData(data);
+      if (this.status) this.status.textContent = 'Anchor image saved.';
+    } catch (err) {
+      if (this.status) this.status.textContent = err.message;
+    } finally {
+      this.paintingId = null;
+      this.renderInspector();
+    }
+  }
+
+  setData(data) {
+    this.data = {
+      nodes: data.nodes || [],
+      edges: data.edges || [],
+      constraints: data.constraints || [],
+      totalNodes: data.totalNodes ?? (data.nodes || []).length,
+    };
+    const validIds = new Set(this.data.nodes.map(n => n.id));
+    for (const id of [...this.positions.keys()]) {
+      if (!validIds.has(id)) this.positions.delete(id);
+    }
+    const links = this.data.edges.map(e => ({ from: e.from, to: e.to, status: 'approved' }));
+    let added = 0;
+    for (const node of this.data.nodes) {
+      if (!this.positions.has(node.id)) {
+        const seed = seedPosition(node.id, this.positions, links, this.data.nodes.length, null);
+        this.positions.set(node.id, { id: node.id, ...seed, vx: 0, vy: 0 });
+        added++;
+      }
+    }
+    if (added) {
+      for (let i = 0; i < 140; i++) {
+        const h = Math.max(0.05, 1 - i / 140);
+        stepLayout(this.positions, links, h);
+        this.applyTypeGravity(h);
+      }
+      this.heat = 0.2;
+      if (!this.camera.manual) this.fit();
+    }
+    if (this.selectedId != null && !validIds.has(this.selectedId)) this.selectedId = null;
+    this.renderTree();
+    this.renderInspector();
+    this.draw();
+    if (this.view === 'sky') this.syncLoop();
+  }
+
+  selectNode(id) {
+    this.selectedId = id;
+    this.renderTree();
+    this.renderInspector();
+    this.draw();
+  }
+
+  renderTree() {
+    if (!this.tree) return;
+    const doc = this.document;
+    this.tree.innerHTML = '';
+    const matching = this.matchingIds();
+    const byId = new Map(this.data.nodes.map(n => [n.id, n]));
+    const places = this.data.nodes.filter(n => n.type === 'place');
+    const placedIds = new Set();
+
+    const makeCard = (titleNode, childrenByRole) => {
+      const card = doc.createElement('section');
+      card.className = 'card imagination-place-card';
+      if (titleNode) {
+        card.dataset.type = 'place';
+        if (this.selectedId === titleNode.id) card.classList.add('selected');
+      }
+
+      const head = doc.createElement('div');
+      head.className = 'imagination-place-head';
+      if (titleNode?.anchorUrl) {
+        const img = doc.createElement('img');
+        img.src = titleNode.anchorUrl;
+        img.alt = titleNode.name;
+        img.className = 'imagination-thumb';
+        head.append(img);
+      }
+      const titleWrap = doc.createElement('div');
+      titleWrap.className = 'imagination-place-title';
+      if (titleNode) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'imagination-place-btn';
+        btn.textContent = titleNode.name;
+        btn.addEventListener('click', () => this.selectNode(titleNode.id));
+        titleWrap.append(btn);
+        if (titleNode.details) {
+          const p = doc.createElement('p');
+          p.className = 'subtext';
+          p.textContent = titleNode.details;
+          titleWrap.append(p);
+        }
+      } else {
+        const h = doc.createElement('h3');
+        h.textContent = 'Unplaced (Not tied to a Place yet)';
+        titleWrap.append(h);
+      }
+      head.append(titleWrap);
+      card.append(head);
+
+      const childWrap = doc.createElement('div');
+      childWrap.className = 'imagination-place-children';
+      for (const [role, items] of childrenByRole) {
+        if (!items.length) continue;
+        const row = doc.createElement('div');
+        row.className = 'imagination-conn-group';
+        row.dataset.type = role;
+        const lbl = doc.createElement('span');
+        lbl.className = 'subtext';
+        lbl.textContent = `${TYPE_LABELS[role]}s`;
+        const chips = doc.createElement('div');
+        chips.className = 'imagination-links';
+        for (const item of items) {
+          const chip = doc.createElement('button');
+          chip.type = 'button';
+          chip.className = 'imagination-link-chip';
+          chip.dataset.type = item.type;
+          if (this.selectedId === item.id) chip.classList.add('selected');
+          chip.textContent = `${item.anchorUrl ? '🖼 ' : ''}${item.name}`;
+          chip.addEventListener('click', () => this.selectNode(item.id));
+          chips.append(chip);
+        }
+        row.append(lbl, chips);
+        childWrap.append(row);
+      }
+      if (childWrap.children.length) card.append(childWrap);
+      return card;
+    };
+
+    for (const place of places) {
+      const propIds = new Set();
+      for (const e of this.data.edges) {
+        if (e.from === place.id) propIds.add(e.to);
+        else if (e.to === place.id) propIds.add(e.from);
+      }
+      // Places hold only their spatial props/artifacts; characters and events are free-roaming.
+      const props = [...propIds]
+        .map(id => byId.get(id))
+        .filter(n => n && n.type === 'artifact');
+      for (const p of props) placedIds.add(p.id);
+
+      const visibleProps = props.filter(p => matching.has(p.id));
+      if (!matching.has(place.id) && !visibleProps.length) continue;
+      placedIds.add(place.id);
+
+      this.tree.append(makeCard(place, [['artifact', visibleProps]]));
+    }
+
+    const freeCharacters = this.data.nodes.filter(n => n.type === 'character' && matching.has(n.id));
+    if (freeCharacters.length) {
+      const card = makeCard(null, [['character', freeCharacters]]);
+      card.querySelector('h3').textContent = `Cast · Characters (${freeCharacters.length})`;
+      this.tree.append(card);
+      for (const c of freeCharacters) placedIds.add(c.id);
+    }
+
+    const events = this.data.nodes.filter(n => n.type === 'event' && matching.has(n.id));
+    if (events.length) {
+      const card = makeCard(null, [['event', events]]);
+      card.querySelector('h3').textContent = `Beats · Events (${events.length})`;
+      this.tree.append(card);
+      for (const ev of events) placedIds.add(ev.id);
+    }
+
+    const unplacedProps = this.data.nodes.filter(n => n.type === 'artifact' && !placedIds.has(n.id) && matching.has(n.id));
+    if (unplacedProps.length) {
+      this.tree.append(makeCard(null, [['artifact', unplacedProps]]));
+    }
+    if (!this.tree.children.length) {
+      const empty = doc.createElement('p');
+      empty.className = 'subtext';
+      empty.textContent = 'No matching places or nodes.';
+      this.tree.append(empty);
+    }
+  }
+
+  matchingIds() {
+    const q = (this.search?.value || '').trim().toLowerCase();
+    const set = new Set();
+    for (const n of this.data.nodes) {
+      if (this.typeFilter !== 'all' && n.type !== this.typeFilter) continue;
+      if (q) {
+        const hay = `${n.name} ${n.details} ${(n.aliases || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      set.add(n.id);
+    }
+    return set;
+  }
+
+  resize() {
+    if (!this.canvas || !this.canvas.parentElement) return;
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+    this.canvas.height = Math.max(320, Math.floor(rect.height * dpr));
+    this.dpr = dpr;
+    this.draw();
+  }
+
+  worldToScreen(wx, wy) {
+    const w = (this.canvas?.width || 600) / (this.dpr || 1);
+    const h = (this.canvas?.height || 420) / (this.dpr || 1);
+    return {
+      x: (wx - this.camera.x) * this.camera.zoom + w / 2,
+      y: (wy - this.camera.y) * this.camera.zoom + h / 2,
+    };
+  }
+
+  screenToWorld(sx, sy) {
+    const w = (this.canvas?.width || 600) / (this.dpr || 1);
+    const h = (this.canvas?.height || 420) / (this.dpr || 1);
+    return {
+      x: (sx - w / 2) / this.camera.zoom + this.camera.x,
+      y: (sy - h / 2) / this.camera.zoom + this.camera.y,
+    };
+  }
+
+  zoomBy(factor) {
+    this.camera.manual = true;
+    this.camera.zoom = Math.max(0.25, Math.min(3.5, this.camera.zoom * factor));
+    this.draw();
+  }
+
+  fit() {
+    this.camera.manual = false;
+    if (!this.positions.size) {
+      this.camera = { x: 0, y: 0, zoom: 1, manual: false };
+      this.draw();
+      return;
+    }
+    const pts = [...this.positions.values()];
+    const minX = Math.min(...pts.map(p => p.x));
+    const maxX = Math.max(...pts.map(p => p.x));
+    const minY = Math.min(...pts.map(p => p.y));
+    const maxY = Math.max(...pts.map(p => p.y));
+    const w = (this.canvas?.width || 600) / (this.dpr || 1);
+    const h = (this.canvas?.height || 420) / (this.dpr || 1);
+    const spanX = Math.max(120, maxX - minX + 100);
+    const spanY = Math.max(120, maxY - minY + 100);
+    this.camera.x = (minX + maxX) / 2;
+    this.camera.y = (minY + maxY) / 2;
+    this.camera.zoom = Math.max(0.3, Math.min(1.6, Math.min(w / spanX, h / spanY) * 0.88));
+    this.draw();
+  }
+
+  hitTest(sx, sy) {
+    let best = null;
+    let bestDist = 16;
+    for (const node of this.data.nodes) {
+      const p = this.positions.get(node.id);
+      if (!p) continue;
+      const sc = this.worldToScreen(p.x, p.y);
+      const d = Math.hypot(sc.x - sx, sc.y - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = node.id;
+      }
+    }
+    return best;
+  }
+
+  onPointerDown(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    this.drag = { startX: sx, startY: sy, camX: this.camera.x, camY: this.camera.y, moved: false };
+  }
+
+  onPointerMove(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    if (this.drag) {
+      const dx = sx - this.drag.startX;
+      const dy = sy - this.drag.startY;
+      if (Math.hypot(dx, dy) > 4) this.drag.moved = true;
+      if (this.drag.moved) {
+        this.camera.manual = true;
+        this.camera.x = this.drag.camX - dx / this.camera.zoom;
+        this.camera.y = this.drag.camY - dy / this.camera.zoom;
+        this.draw();
+      }
+      return;
+    }
+    const hit = this.hitTest(sx, sy);
+    if (hit !== this.hoveredId) {
+      this.hoveredId = hit;
+      this.canvas.style.cursor = hit != null ? 'pointer' : 'grab';
+      this.draw();
+    }
+  }
+
+  onPointerUp(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const wasClick = this.drag && !this.drag.moved;
+    this.drag = null;
+    if (wasClick) {
+      const hit = this.hitTest(sx, sy);
+      this.selectedId = hit;
+      this.renderInspector();
+      this.draw();
+    }
+  }
+
+  applyTypeGravity(heat) {
+    for (const node of this.data.nodes) {
+      const p = this.positions.get(node.id);
+      const c = TYPE_CENTERS[node.type];
+      if (!p || !c) continue;
+      p.vx = (p.vx || 0) + (c.x - p.x) * 0.008 * heat;
+      p.vy = (p.vy || 0) + (c.y - p.y) * 0.008 * heat;
+    }
+  }
+
+  syncLoop() {
+    if (!this.visible || this.raf) return;
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced && this.heat <= 0.01) return;
+    const tick = () => {
+      this.raf = null;
+      if (!this.visible) return;
+      this.time += 0.025;
+      if (this.heat > 0.01) {
+        const links = this.data.edges.map(e => ({ from: e.from, to: e.to, status: 'approved' }));
+        stepLayout(this.positions, links, this.heat);
+        this.applyTypeGravity(this.heat);
+        this.heat *= 0.94;
+      }
+      this.draw();
+      if (!reduced || this.heat > 0.01) this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  drawStar(ctx, x, y, r, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#fff9fd';
+    ctx.beginPath();
+    const spike = r * 1.9;
+    const waist = r * 0.48;
+    ctx.moveTo(0, -spike);
+    ctx.quadraticCurveTo(waist, -waist, spike, 0);
+    ctx.quadraticCurveTo(waist, waist, 0, spike);
+    ctx.quadraticCurveTo(-waist, waist, -spike, 0);
+    ctx.quadraticCurveTo(-waist, -waist, 0, -spike);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  draw() {
+    if (!this.ctx || !this.canvas) return;
+    const ctx = this.ctx;
+    const dpr = this.dpr || 1;
+    const w = this.canvas.width / dpr;
+    const h = this.canvas.height / dpr;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    const matching = this.matchingIds();
+    const dense = this.data.nodes.length > 60;
+    const selectedNode = this.selectedId != null ? this.data.nodes.find(n => n.id === this.selectedId) : null;
+    const selPos = selectedNode ? this.positions.get(selectedNode.id) : null;
+    const glowAt = selPos ? this.worldToScreen(selPos.x, selPos.y) : { x: w / 2, y: h / 2 };
+    const tint = selectedNode ? (TYPE_COLORS[selectedNode.type] || '#c6a7ff') : null;
+
+    // Soft nebula glow
+    const nebula = ctx.createRadialGradient(glowAt.x, glowAt.y, 0, w / 2, h / 2, Math.max(w, h) * 0.75);
+    nebula.addColorStop(0, tint ? `${tint}38` : 'rgba(165, 86, 210, 0.30)');
+    nebula.addColorStop(1, 'rgba(17, 11, 25, 0)');
+    ctx.fillStyle = nebula;
+    ctx.fillRect(0, 0, w, h);
+
+    // Twinkling background starfield
+    for (const s of this.dust) {
+      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(this.time * 1.4 + s.phase));
+      ctx.globalAlpha = twinkle;
+      ctx.fillStyle = '#ffe9f8';
+      ctx.beginPath();
+      ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Edges with starlight shimmer on selected links
+    for (const edge of this.data.edges) {
+      const a = this.positions.get(edge.from);
+      const b = this.positions.get(edge.to);
+      if (!a || !b) continue;
+      const sa = this.worldToScreen(a.x, a.y);
+      const sb = this.worldToScreen(b.x, b.y);
+      const touchesSelected = this.selectedId != null && (edge.from === this.selectedId || edge.to === this.selectedId);
+      const bothMatch = matching.has(edge.from) && matching.has(edge.to);
+      ctx.beginPath();
+      ctx.moveTo(sa.x, sa.y);
+      ctx.lineTo(sb.x, sb.y);
+      ctx.strokeStyle = touchesSelected ? '#ff7ad9' : '#a17cff';
+      ctx.globalAlpha = touchesSelected ? 0.95 : (bothMatch ? 0.42 : 0.08);
+      ctx.lineWidth = touchesSelected ? 2 : 1;
+      ctx.stroke();
+
+      if (touchesSelected) {
+        const t = ((this.time * 0.45 + (edge.id % 7) * 0.13) % 1);
+        const px = sa.x + (sb.x - sa.x) * t;
+        const py = sa.y + (sb.y - sa.y) * t;
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = '#fff5fb';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 4-point sparkle stars
+    for (const node of this.data.nodes) {
+      const p = this.positions.get(node.id);
+      if (!p) continue;
+      const { x, y } = this.worldToScreen(p.x, p.y);
+      if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue;
+      const color = TYPE_COLORS[node.type] || '#c6a7ff';
+      const isSelected = node.id === this.selectedId;
+      const isHovered = node.id === this.hoveredId;
+      const lit = matching.has(node.id);
+      const pulse = 0.92 + 0.12 * Math.sin(this.time * 2.2 + node.id * 0.8);
+      const r = (isSelected ? 7.5 : isHovered ? 6.2 : (dense ? 3.8 : 4.8)) * (isSelected || isHovered ? 1.05 : pulse);
+
+      ctx.globalAlpha = lit ? 1 : 0.18;
+      const glowR = r * (isSelected || isHovered ? 3.8 : (dense ? 2.4 : 3.2));
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, glowR);
+      halo.addColorStop(0, `${color}dd`);
+      halo.addColorStop(1, `${color}00`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      this.drawStar(ctx, x, y, r, color);
+
+      if (node.anchorUrl) {
+        ctx.strokeStyle = '#ffd86b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (isSelected || isHovered) {
+        ctx.font = '600 12px system-ui, sans-serif';
+        ctx.fillStyle = '#fff5fb';
+        ctx.fillText(node.name, x + r + 8, y + 4);
+      }
+    }
+    ctx.restore();
+  }
+
+  renderInspector() {
+    if (!this.inspector) return;
+    const doc = this.document;
+    this.inspector.innerHTML = '';
+    const matching = this.matchingIds();
+
+    if (this.selectedId == null) {
+      const counts = { place: 0, inhabitant: 0, artifact: 0, event: 0 };
+      let anchored = 0;
+      for (const n of this.data.nodes) {
+        if (counts[n.type] != null) counts[n.type]++;
+        if (n.anchorUrl) anchored++;
+      }
+      const summary = doc.createElement('p');
+      summary.className = 'subtext';
+      summary.textContent = this.data.nodes.length
+        ? `${this.data.nodes.length} nodes · ${this.data.edges.length} links · ${anchored} anchor${anchored === 1 ? '' : 's'} ready`
+        : 'No imagination world yet. Click Seed from dreams to build from Steve’s dreams.';
+      this.inspector.append(summary);
+
+      const visibleNodes = this.data.nodes.filter(n => matching.has(n.id));
+      for (const group of ROLE_GROUPS) {
+        if (this.typeFilter !== 'all' && this.typeFilter !== group.type) continue;
+        const items = visibleNodes.filter(n => n.type === group.type);
+        if (!items.length) continue;
+        const details = doc.createElement('details');
+        details.className = 'imagination-group';
+        details.dataset.type = group.type;
+        if (group.open || this.typeFilter === group.type || (this.search?.value || '').trim()) details.open = true;
+        const sum = doc.createElement('summary');
+        const groupAnchors = items.filter(n => n.anchorUrl).length;
+        sum.textContent = groupAnchors
+          ? `${group.title} (${items.length} · ${groupAnchors} anchored)`
+          : `${group.title} (${items.length})`;
+        const list = doc.createElement('div');
+        list.className = 'imagination-node-list';
+        for (const n of items) {
+          const btn = doc.createElement('button');
+          btn.type = 'button';
+          btn.className = 'imagination-node-row';
+          btn.dataset.type = n.type;
+          const name = doc.createElement('strong');
+          name.textContent = n.name;
+          btn.append(name);
+          if (n.anchorUrl) {
+            const dot = doc.createElement('span');
+            dot.className = 'subtext';
+            dot.textContent = '🖼';
+            dot.title = 'Anchor ready';
+            btn.append(dot);
+          }
+          btn.addEventListener('click', () => {
+            this.selectedId = n.id;
+            this.renderInspector();
+            this.draw();
+          });
+          list.append(btn);
+        }
+        details.append(sum, list);
+        this.inspector.append(details);
+      }
+      return;
+    }
+
+    const node = this.data.nodes.find(n => n.id === this.selectedId);
+    if (!node) return;
+
+    const top = doc.createElement('div');
+    top.className = 'row starter-card-meta';
+    const metaLeft = doc.createElement('div');
+    metaLeft.className = 'row';
+    const badge = doc.createElement('span');
+    badge.className = 'activity-pill';
+    badge.textContent = TYPE_LABELS[node.type] || node.type;
+    metaLeft.append(badge);
+    if (node.sourceDreamId) {
+      const src = doc.createElement('span');
+      src.className = 'subtext';
+      src.textContent = `Dream #${node.sourceDreamId}`;
+      metaLeft.append(src);
+    }
+    const back = doc.createElement('button');
+    back.type = 'button';
+    back.className = 'btn quiet sm';
+    back.textContent = 'All nodes';
+    back.addEventListener('click', () => {
+      this.selectedId = null;
+      this.renderInspector();
+      this.draw();
+    });
+    top.append(metaLeft, back);
+
+    const title = doc.createElement('h3');
+    title.textContent = node.name;
+    this.inspector.append(top, title);
+
+    if (node.aliases?.length) {
+      const aka = doc.createElement('p');
+      aka.className = 'subtext';
+      aka.textContent = `Also known as: ${node.aliases.join(', ')}`;
+      this.inspector.append(aka);
+    }
+
+    // Anchor image box
+    const anchorBox = doc.createElement('div');
+    anchorBox.className = 'imagination-anchor-box';
+    if (node.anchorUrl) {
+      const img = doc.createElement('img');
+      img.src = node.anchorUrl;
+      img.alt = `${node.name} anchor`;
+      img.className = 'imagination-anchor-img';
+      anchorBox.append(img);
+    }
+    const paintBtn = doc.createElement('button');
+    paintBtn.type = 'button';
+    paintBtn.className = 'btn primary sm';
+    const isPainting = this.paintingId === node.id;
+    paintBtn.disabled = this.paintingId != null;
+    paintBtn.textContent = isPainting ? 'Painting anchor…' : (node.anchorUrl ? 'Repaint anchor' : 'Paint anchor');
+    paintBtn.addEventListener('click', () => this.paintAnchor(node.id));
+    anchorBox.append(paintBtn);
+    this.inspector.append(anchorBox);
+
+    if (node.details) {
+      const desc = doc.createElement('p');
+      desc.className = 'imagination-details';
+      desc.textContent = node.details;
+      this.inspector.append(desc);
+    }
+
+    if (this.lastPrompt?.nodeId === node.id) {
+      const pd = doc.createElement('details');
+      pd.className = 'imagination-group';
+      const ps = doc.createElement('summary');
+      ps.textContent = 'Last anchor prompt';
+      const pp = doc.createElement('p');
+      pp.className = 'subtext';
+      pp.textContent = this.lastPrompt.text;
+      pd.append(ps, pp);
+      this.inspector.append(pd);
+    }
+
+    const rules = this.data.constraints.filter(c => c.targetId === node.id);
+    if (rules.length) {
+      const h = doc.createElement('h4');
+      h.textContent = 'Rules';
+      const ul = doc.createElement('ul');
+      ul.className = 'imagination-rules';
+      for (const r of rules) {
+        const li = doc.createElement('li');
+        li.textContent = `${r.rule}: ${r.value}`;
+        ul.append(li);
+      }
+      this.inspector.append(h, ul);
+    }
+
+    const byId = new Map(this.data.nodes.map(n => [n.id, n]));
+    const related = this.data.edges.filter(e => e.from === node.id || e.to === node.id);
+    if (related.length) {
+      const h = doc.createElement('h4');
+      h.textContent = `Connections (${related.length})`;
+      this.inspector.append(h);
+      for (const group of ROLE_GROUPS) {
+        const edgesInGroup = related.filter(e => {
+          const otherId = e.from === node.id ? e.to : e.from;
+          return byId.get(otherId)?.type === group.type;
+        });
+        if (!edgesInGroup.length) continue;
+        const sub = doc.createElement('div');
+        sub.className = 'imagination-conn-group';
+        sub.dataset.type = group.type;
+        const label = doc.createElement('span');
+        label.className = 'subtext';
+        label.textContent = group.title;
+        const list = doc.createElement('div');
+        list.className = 'imagination-links';
+        for (const e of edgesInGroup) {
+          const otherId = e.from === node.id ? e.to : e.from;
+          const other = byId.get(otherId);
+          const btn = doc.createElement('button');
+          btn.type = 'button';
+          btn.className = 'imagination-link-chip';
+          btn.dataset.type = other.type;
+          btn.textContent = e.from === node.id ? `${e.relation} → ${other.name}` : `${other.name} → ${e.relation}`;
+          btn.addEventListener('click', () => {
+            this.selectedId = otherId;
+            this.renderInspector();
+            this.draw();
+          });
+          list.append(btn);
+        }
+        sub.append(label, list);
+        this.inspector.append(sub);
+      }
+    }
+  }
+}

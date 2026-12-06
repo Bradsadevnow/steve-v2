@@ -11,6 +11,7 @@ import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
 import { IdentityPanel } from './identity-panel.js';
 import { ToolsPanel, DECISION as TOOL_DECISION, verbOf as toolVerbOf, bodyText as toolBodyText } from './tools-panel.js';
+import { ImaginationPanel } from './imagination-panel.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
 initSparkle();
@@ -194,10 +195,12 @@ const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
 const nerdstatsPanel = document.getElementById('nerdstats-panel');
+const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
+const imagination = new ImaginationPanel(document);
 const tools = new ToolsPanel(document, {
   onUpdate: () => { if (currentBrain) renderChat(currentBrain.stmTurns || []); },
 });
@@ -322,6 +325,8 @@ function showView(requestedView) {
   workspace.dataset.view = view;
   conversation.hidden = view !== 'chat';
   memoryDreamsPanel.hidden = view !== 'memory-dreams';
+  imaginationPanel.hidden = view !== 'imagination';
+  imagination.setVisible(view === 'imagination');
   reactionsPanel.hidden = view !== 'reactions';
   nerdstatsPanel.hidden = view !== 'nerdstats';
   behavior.setVisible(view === 'nerdstats');
@@ -676,61 +681,13 @@ function memoryLineage(row, includeTurns = false) {
     includeTurns && ids.length ? `Message IDs ${ids.join(', ')}` : ''].filter(Boolean).join(' · ') || 'Source unavailable';
 }
 
-let currentImagination = { nodes: [], edges: [], constraints: [] };
-let graphDomain = 'all';
-const imaginationSeedBtn = document.getElementById('imagination-seed');
-const imaginationStatus = document.getElementById('imagination-status');
-const domainButtons = {
-  all: document.getElementById('memory-domain-all'),
-  memory: document.getElementById('memory-domain-memory'),
-  imagination: document.getElementById('memory-domain-imagination'),
-};
-for (const [domain, btn] of Object.entries(domainButtons)) {
-  btn?.addEventListener('click', () => {
-    graphDomain = domain;
-    for (const [k, b] of Object.entries(domainButtons)) b?.setAttribute('aria-pressed', String(k === domain));
-    renderMemoryLibrary();
-  });
-}
-imaginationSeedBtn?.addEventListener('click', async () => {
-  if (imaginationSeedBtn.disabled) return;
-  const reset = Boolean(currentImagination?.nodes?.length);
-  imaginationSeedBtn.disabled = true;
-  if (imaginationStatus) { imaginationStatus.hidden = false; imaginationStatus.textContent = reset ? 'Re-seeding imagination from dreams…' : 'Seeding imagination from dreams…'; }
-  try {
-    const res = await fetch('/api/imagination/seed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reset }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not seed imagination.');
-    currentImagination = data;
-    if (imaginationStatus) imaginationStatus.textContent = `Seeded ${data.nodes?.length ?? 0} nodes from ${data.seeded ?? 0} dreams (${data.applied ?? 0} mutations applied).`;
-    renderMemoryLibrary();
-  } catch (error) {
-    if (imaginationStatus) imaginationStatus.textContent = error.message;
-  } finally {
-    imaginationSeedBtn.disabled = false;
-  }
-});
-
 async function reloadMemory() {
   const version = ++libraryRequest;
   try {
-    const [response, imagRes] = await Promise.all([
-      fetch('/api/memory/library'),
-      fetch('/api/imagination').catch(() => null),
-    ]);
+    const response = await fetch('/api/memory/library');
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not open the memory library.');
     if (version !== libraryRequest) return;
-    if (imagRes?.ok) {
-      try {
-        const imagData = await imagRes.json();
-        if (imagData?.ok) currentImagination = imagData;
-      } catch { /* ignore */ }
-    }
     library = data.memories;
     recallWindow = data.recallWindow;
     memoryLinks = { links: data.links || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
@@ -764,7 +721,7 @@ function memoryActivityLabel(id) {
 function renderMemoryLibrary() {
   const filters = Object.fromEntries(Object.entries(libraryFilter).map(([key, field]) => [key, field.value]));
   const words = filters.search.toLowerCase().trim().split(/\s+/u);
-  const memItems = graphDomain === 'imagination' ? [] : library.filter(item => {
+  const items = library.filter(item => {
     const searchable = [item.fact, item.key.replaceAll('_', ' '), item.category, ...item.keywords].join(' ').toLowerCase();
     return words.every(word => searchable.includes(word))
       && (!filters.date || new Date(item.date).toLocaleDateString('sv-SE') === filters.date)
@@ -773,79 +730,7 @@ function renderMemoryLibrary() {
       && (!filters.about || item.about === filters.about)
       && (!filters.kind || item.kind === filters.kind);
   });
-  const memAll = graphDomain === 'imagination' ? [] : library;
-
-  if (imaginationSeedBtn) {
-    imaginationSeedBtn.textContent = currentImagination?.nodes?.length ? 'Re-seed from dreams' : 'Seed from dreams';
-  }
-  const imagNodesRaw = graphDomain === 'memory' ? [] : (currentImagination?.nodes || []);
-  const imagConstraints = currentImagination?.constraints || [];
-  const imagItems = imagNodesRaw.map(node => {
-    const rules = imagConstraints.filter(c => c.targetId === node.id).map(c => `${c.rule}: ${c.value}`);
-    const details = [
-      node.details || '',
-      `[${node.type}]`,
-      node.aliases?.length ? `aka: ${node.aliases.join(', ')}` : '',
-      ...rules,
-    ].filter(Boolean).join(' · ');
-    return {
-      id: -100000 - node.id,
-      kind: 'imagination',
-      key: node.name,
-      category: node.type,
-      fact: details || node.name,
-      about: 'imagination',
-      side: 'imagination',
-      reactions: [],
-      keywords: [node.type, node.name, node.details || '', ...(node.aliases || []), ...rules],
-      activity_refs: [],
-      sources: [],
-      evidence: [],
-      recallEligible: false,
-      provenance: node.sourceDreamId ? `dream #${node.sourceDreamId}` : 'imagination',
-      date: node.createdAt || new Date().toISOString(),
-    };
-  });
-  const imagFiltered = imagItems.filter(item => {
-    const searchable = [item.fact, item.key, item.category, ...item.keywords].join(' ').toLowerCase();
-    return words.every(word => searchable.includes(word));
-  });
-  const imagLinks = graphDomain === 'memory' ? [] : (currentImagination?.edges || []).map(edge => ({
-    id: -100000 - edge.id,
-    from: -100000 - edge.from,
-    to: -100000 - edge.to,
-    relation: 'related',
-    reason: edge.relation,
-    status: 'approved',
-  }));
-  const identityNode = (graphDomain === 'all' && imagItems.length)
-    ? [{
-      id: -1,
-      kind: 'identity',
-      key: 'Steve · Identity',
-      category: 'identity',
-      fact: 'Central identity anchor — factual memories and imagination branch from here.',
-      about: 'steve',
-      side: 'identity',
-      reactions: [],
-      keywords: ['identity', 'steve'],
-      activity_refs: [],
-      sources: [],
-      evidence: [],
-      recallEligible: false,
-      provenance: 'identity',
-      date: new Date().toISOString(),
-    }]
-    : [];
-
-  memoryGraph.setLibrary({
-    items: [...identityNode, ...memItems, ...imagFiltered],
-    all: [...identityNode, ...memAll, ...imagItems],
-    recallWindow,
-    links: [...(graphDomain === 'imagination' ? [] : memoryLinks.links), ...imagLinks],
-    replaced: graphDomain === 'imagination' ? [] : memoryLinks.replaced,
-    findingLinks: memoryLinks.findingLinks,
-  });
+  memoryGraph.setLibrary({ items, all: library, recallWindow, ...memoryLinks });
 }
 
 function memoryInspectorText(parent, tag, text, className) {
@@ -857,10 +742,6 @@ function memoryInspectorText(parent, tag, text, className) {
 
 // The detail half of a memory's popup on the map: where it came from and how it's been used.
 function renderMemoryDetails(inspector, memory, windowSize) {
-  if (memory.kind === 'imagination' || memory.kind === 'identity') {
-    memoryInspectorText(inspector, 'p', `${memoryLabel(memory.category || memory.kind)} · ${memory.provenance}`, 'subtext');
-    return;
-  }
   memoryInspectorText(inspector, 'p', `${memoryLabel(memory.kind)} · ${new Date(memory.date).toLocaleDateString()} · ${memoryLabel(memory.provenance)}`, 'subtext');
   memoryInspectorText(inspector, 'p', memoryLineage(memory), 'subtext');
   if (!memory.recallEligible) memoryInspectorText(inspector, 'p', 'Source exchange unavailable for recall.', 'subtext');

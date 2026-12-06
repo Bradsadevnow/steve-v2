@@ -23,6 +23,7 @@
               <span id="nav-identity-badge" class="nav-badge" aria-hidden="true" hidden>1</span>
             </span>
           </button>
+          <button type="button" class="view-btn" data-view="imagination" aria-pressed="false" aria-controls="imagination-panel"><span class="sticker sticker-dreams"><span>Imagination</span></span></button>
           <button type="button" class="view-btn" data-view="nerdstats" aria-pressed="false" aria-controls="nerdstats-panel"><span class="sticker sticker-behavior"><span>NerdStats</span></span></button>
           <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
         </nav>
@@ -354,19 +355,12 @@
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
             <div class="memory-map-actions">
-              <div class="memory-view-switch" role="group" aria-label="Graph domain">
-                <button id="memory-domain-all" class="btn sm quiet" type="button" aria-pressed="true">All</button>
-                <button id="memory-domain-memory" class="btn sm quiet" type="button" aria-pressed="false">Memory</button>
-                <button id="memory-domain-imagination" class="btn sm quiet" type="button" aria-pressed="false">Imagination</button>
-              </div>
-              <button id="imagination-seed" class="btn sm quiet" type="button" title="Seed Steve’s imagination from his existing dreams">Seed from dreams</button>
               <div class="memory-view-switch" role="group" aria-label="Memory view">
                 <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
                 <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
               </div>
             </div>
           </div>
-          <p id="imagination-status" class="subtext" role="status" hidden></p>
           <form id="memory-filters" class="memory-map-filters" aria-label="Memory filters">
             <label class="memory-search">Search <input id="memory-search" type="search" placeholder="Find a memory or keyword" /></label>
             <label>Day <input id="memory-date" type="date" /></label>
@@ -606,6 +600,51 @@
           <summary>Playback log</summary>
           <div id="cue-receipts" class="settings-content list-box"></div>
         </details>
+      </section>
+
+      <section id="imagination-panel" class="settings imagination-page" aria-labelledby="imagination-title" hidden>
+        <header class="imagination-head">
+          <div>
+            <h1 id="imagination-title">Imagination</h1>
+            <p id="imagination-status" class="subtext" role="status">Steve’s dream-world scene builder — separate from factual memory.</p>
+          </div>
+          <div class="row">
+            <input id="imagination-search" type="search" placeholder="Filter places, cast, props…" aria-label="Search imagination" />
+            <button id="imagination-seed" class="btn primary sm" type="button">Re-seed from dreams</button>
+          </div>
+        </header>
+        <div class="imagination-toolbar">
+          <div class="memory-view-switch" role="group" aria-label="Imagination view">
+            <button id="imagination-view-tree" class="btn sm quiet" type="button" aria-pressed="true">Tree</button>
+            <button id="imagination-view-sky" class="btn sm quiet" type="button" aria-pressed="false">Sky</button>
+          </div>
+          <div class="subview-nav" role="group" aria-label="Node types">
+            <button type="button" class="subview-btn active" data-imagination-type="all" aria-pressed="true">All</button>
+            <button type="button" class="subview-btn" data-imagination-type="place" aria-pressed="false">Places</button>
+            <button type="button" class="subview-btn" data-imagination-type="character" aria-pressed="false">Characters</button>
+            <button type="button" class="subview-btn" data-imagination-type="artifact" aria-pressed="false">Artifacts</button>
+            <button type="button" class="subview-btn" data-imagination-type="event" aria-pressed="false">Events</button>
+          </div>
+        </div>
+        <div class="imagination-layout">
+          <div id="imagination-tree" class="imagination-tree" aria-label="Imagination scene hierarchy"></div>
+          <div id="imagination-sky-wrap" class="card imagination-sky" hidden>
+            <canvas id="imagination-canvas" aria-label="Imagination constellation"></canvas>
+            <ul class="imagination-legend" aria-label="Node types">
+              <li data-type="place">Places</li>
+              <li data-type="character">Characters</li>
+              <li data-type="artifact">Artifacts</li>
+              <li data-type="event">Events</li>
+              <li data-type="anchor">Anchor ready</li>
+            </ul>
+            <div class="memory-sky-zoom" role="group" aria-label="Zoom">
+              <button id="imagination-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
+              <button id="imagination-zoom-out" class="btn sm quiet" type="button" aria-label="Zoom out">−</button>
+              <button id="imagination-fit" class="btn sm quiet" type="button">Fit</button>
+            </div>
+          </div>
+          <aside id="imagination-inspector" class="card imagination-inspector" aria-label="Selected imagination node"></aside>
+        </div>
       </section>
 
       <section id="nerdstats-panel" class="settings nerdstats-panel" aria-labelledby="nerdstats-title" hidden>
