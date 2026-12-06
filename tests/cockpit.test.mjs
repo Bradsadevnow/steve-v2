@@ -712,6 +712,27 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.match(el('chat-log').children[0].children[1].textContent, /handing it the wet socks/);
 });
 
+test('Behavior turn details distinguish completed, cut-off, and unconfirmed voice', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const behavior = new BehaviorControls({ getElementById: get, createElement: () => new Element() });
+  behavior.renderDetail({
+    turn: { id: 'voice', number: 1, started_at: '2026-12-05', status: 'committed', activity_label: 'Open conversation' },
+    dialogue: [], feedback: [], events: [{ kind: 'voice', attempt_id: 'attempt', data: {
+      playedText: 'One. Two.',
+      phrases: [{ text: 'One.', status: 'played' }, { text: 'Two.', status: 'interrupted' },
+        { text: 'Three.', status: 'unconfirmed' }],
+    } }],
+  });
+  const voice = get('behavior-detail-body').children.find(panel => panel.children[0]?.textContent === 'Voice playback');
+  assert.deepEqual(voice.children.slice(1).map(line => line.textContent), [
+    'Stage confirmed · One.', 'Cut off during phrase · Two.', 'Playback unconfirmed · Three.',
+  ]);
+});
+
 test('Behavior keeps a draft on its turn and drills into the heatmap count', async (t) => {
   const elements = new Map();
   const el = id => {

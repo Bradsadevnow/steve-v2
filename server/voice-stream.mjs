@@ -190,17 +190,17 @@ export function createVoiceStream({ engine, send, fallback, record, sampleRate =
       session.recorded = true;
       clearTimeout(session.settleTimer);
       for (const phrase of session.phrases) {
-        // A generated phrase the stage never confirmed was not heard.
+        // Generation alone cannot establish what the stage played.
         if (phrase.status === 'generated') phrase.status = session.outcome ? 'unplayed' : 'unconfirmed';
       }
-      const heard = session.phrases.filter(phrase => ['played', 'interrupted'].includes(phrase.status));
+      const completed = session.phrases.filter(phrase => phrase.status === 'played');
       record?.(turn, {
         engine: 'voxcpm2', style: session.style, outcome: session.outcome || 'complete', reason: session.reason || null,
         firstAudioMs: session.firstAudioMs,
         phrases: session.phrases.map(({ seq, text, status, audioMs, generationStartMs, error }) =>
           ({ seq, text, status, audioMs, generationStartMs, ...(error && { error }) })),
         generatedText: stripSpeechTags(session.phrases.filter(p => p.status !== 'unspoken' && p.status !== 'failed').map(p => p.text).join(' ')),
-        playedText: stripSpeechTags(heard.map(p => p.text).join(' ')),
+        playedText: stripSpeechTags(completed.map(p => p.text).join(' ')),
         interrupted: session.phrases.some(phrase => ['interrupted', 'unspoken'].includes(phrase.status)),
       });
       if (active === session) active = null;

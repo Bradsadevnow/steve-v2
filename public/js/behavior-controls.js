@@ -680,6 +680,18 @@ export class BehaviorControls {
         ...(playback?.cues || gate?.cues || []).map(cue => `${cue.label || title(cue.id)} · ${title(cue.status || 'selected')} · ${cue.intensity ?? 'default'} intensity`),
         !playback && !gate?.cues.length ? 'No expression cues selected.' : null,
       ].filter(Boolean));
+      const voice = find('voice');
+      if (voice) {
+        const labels = {
+          played: 'Stage confirmed', interrupted: 'Cut off during phrase',
+          unconfirmed: 'Playback unconfirmed', unplayed: 'Playback unconfirmed',
+          unspoken: 'Stopped before playback was confirmed', failed: 'Voice generation failed',
+        };
+        section('Voice playback', [
+          voice.outcome === 'fallback' ? 'Switched to clip voice.' : voice.reason,
+          ...(voice.phrases || []).map(phrase => `${labels[phrase.status] || title(phrase.status)} · ${phrase.text}`),
+        ].filter(Boolean));
+      }
       const commit = find('commit');
       if (commit) section('Persistent mood', [
         `${title(commit.affectBefore.mood)} → ${title(commit.affectAfter.mood)}`,
