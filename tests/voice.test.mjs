@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createVoiceStream, spokenWithTags, stripSpeechTags, takePhrases, voiceStyle } from '../server/voice-stream.mjs';
 import { createVoiceEngine } from '../server/voice-engine.mjs';
+import { StageVoice } from '../public/js/stage-voice.js';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 async function settleQueue(session) {
@@ -104,9 +105,42 @@ test('cancelling stops generation and playback, and keeps generated apart from p
   const { summary } = records[0];
   assert.equal(summary.outcome, 'cancelled');
   assert.equal(summary.interrupted, true);
-  assert.equal(summary.playedText, 'One.');
+  assert.equal(summary.playedText, '', 'an interrupted phrase does not count as completed dialogue');
+  assert.equal(summary.phrases[0].status, 'interrupted');
   assert.ok(summary.phrases.some(p => p.status === 'unspoken'));
   assert.equal(stream.active, null);
+});
+
+test('the stage only confirms complete phrases after synthesis and playback both finish', () => {
+  const element = { addEventListener() {} };
+  const reports = [];
+  const voice = new StageVoice(element, element, () => {}, () => {}, event => reports.push(event));
+  const sources = [];
+  voice.enabled = true;
+  voice.context = {
+    currentTime: 0,
+    createBuffer: () => ({ duration: 1, getChannelData: () => new Float32Array(1) }),
+    createBufferSource() {
+      const source = { connect() {}, start() {}, stop() {} };
+      sources.push(source);
+      return source;
+    },
+  };
+  const chunk = turnId => voice.streamChunk({ turnId, seq: 0, rate: 48000, pcm: 'AAA=' });
+  chunk('incomplete');
+  voice.context.currentTime = 2;
+  sources[0].onended();
+  voice.stopStream('incomplete');
+  assert.deepEqual(reports.map(report => [report.turnId, report.complete]), [['incomplete', false]]);
+
+  chunk('complete');
+  voice.streamPhraseEnd({ turnId: 'complete', seq: 0 });
+  assert.equal(reports.length, 1, 'the synthesis marker alone is insufficient');
+  voice.context.currentTime = 4;
+  sources[1].onended();
+  assert.deepEqual(reports.map(report => [report.turnId, report.complete]), [['incomplete', false], ['complete', true]]);
+  voice.stopStream('complete');
+  assert.equal(reports.length, 2, 'stopping after a completed phrase does not report twice');
 });
 
 test('an engine failure before any audio falls back to the clip voice once, with the whole reply', async () => {

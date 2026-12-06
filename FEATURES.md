@@ -131,6 +131,7 @@ Files live in `data/dreams/shows/<id>/` (`scene-N.png`, `scene-N-detail.png`, `s
 
 - **Turn IDs and receipts.** A turn record connects the incoming stimulus, activity, appraisal, memories sent to composition, reply model and prompt version, validation decision, affect change, and reported stage outcome. The server also tracks interrupted attempts and supports retrying an uncommitted turn by ID.
 - **Read the actual playback result.** A cue selected by the model is a proposal. Playback receipts distinguish what played, what was interrupted, and what was skipped because of stage availability or manual control.
+- **See which phrases finished.** Full Turn Details shows streamed voice phrases the stage confirmed, phrases that were cut off, and phrases whose playback is unconfirmed.
 - **Review history.** Behavior loads up to 500 recent turns. Select a heatmap cell to drill into a reaction and intensity.
 - **Compare patterns.** The reaction heatmap counts turns per family and intensity. Its cells drill into the corresponding turns. The dashboard also summarizes mood, playback, repeated cues or recalled items, validation, token use, and timing from first text through confirmed stage start.
 - **Leave private rehearsal feedback.** On a specific turn, save a note and optionally rate reaction fit, recall usefulness, expression fit, mood continuity, or repetition. Feedback stays attached to that turn as the conversation advances. Separate storage keeps it out of model recall and training exports.
