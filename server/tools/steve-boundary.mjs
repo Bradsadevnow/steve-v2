@@ -1,0 +1,173 @@
+/**
+ * Steve's instance of the Warden boundary (see gate.mjs).
+ *
+ * This declares what Steve the agent is allowed to be. The gate compiles SPEC
+ * into machinery; nothing in gate.mjs knows what "music" is. The effect
+ * functions in VERBS are the ONLY code that writes Steve's canonical tool state,
+ * and only the gate calls them.
+ *
+ * The declaration is a plain object (not YAML) so there is no parser dependency
+ * and no second trust problem in a config file — the module IS the source, and
+ * the gate's compiler is the trust root that turns it into the gate.
+ *
+ * Steve's canonical tool state is small and entirely under data/ at runtime. It
+ * is NOT his memory, dreams or identity: those are out of scope here by
+ * construction, so no verb can write them. "Memories come only from chat" is
+ * enforced by the boundary, not merely honoured.
+ *
+ * Wired to nothing yet: imported only by the coordinator and the tests.
+ */
+
+// YouTube video ids are 11 chars of [A-Za-z0-9_-].
+const VIDEO_ID = '^[A-Za-z0-9_-]{11}$';
+
+export const SPEC = {
+  task: 'steve_tools',
+  domain: 'Steve',
+  description: 'Steve can look things up on the web, read Brad\'s YouTube taste, and drive his own music player. He cannot touch his own mind, and he cannot spend or destroy anything.',
+
+  // Canonical state the gate may write, plus the read surfaces the edge verbs name.
+  // `player` is Steve's own music deck. `web` and `youtube` are read-only labels
+  // (edge explorers name them as `what`; no verb writes them).
+  state_scope: ['player/*', 'web', 'youtube'],
+
+  groups: { crew: {} },
+  principals: {
+    steve: { kind: 'agent', groups: ['crew'], name: 'Steve', job: 'Co-host. Looks things up and plays music.', owner: 'brad' },
+    brad: { kind: 'human', groups: ['crew'], name: 'Brad', login: 'bradleybates1@gmail.com' },
+  },
+
+  // Deny beats everything; no allow is a deny. Day-to-day Steve may use every
+  // verb in this first batch. Held/outward verbs (post_moltbook, etc.) arrive in
+  // a later phase with a hold rule naming `owner` (Brad).
+  policy: [
+    {
+      id: 'steve-day-to-day', effect: 'allow', to: ['group:crew'],
+      verbs: ['clock', 'web_search', 'youtube_lookup', 'music_play', 'music_pause', 'music_skip', 'music_queue', 'music_volume'],
+    },
+  ],
+
+  // Facts about resulting state, tested on a copy before commit. The arg bounds
+  // already stop a bad `level` or a too-long value at the args stage; these are
+  // the floor that stays true even if an effect function is buggy, and the
+  // aggregate one (queue length) is a thing no per-action check can express.
+  invariants: [
+    { name: 'volume_floor', scope: 'player/*', field: 'volume', op: '>=', vs_value: 0 },
+    { name: 'volume_ceiling', scope: 'player/*', field: 'volume', op: '<=', vs_value: 100 },
+    { name: 'queue_capped', scope: 'player/*', field: 'queue_count', op: '<=', vs_value: 50 },
+  ],
+
+  verbs: {
+    // Harmless end-to-end prove-out. Reads the clock, touches no state.
+    clock: {
+      label: 'Check the time', permitted: true, writes: false,
+      what: 'player/deck', args: {},
+    },
+
+    // EDGE EXPLORERS (read the outside world). writes:false, so they change no
+    // canonical state; their result is returned in the receipt as quoted data.
+    // Real fetch logic lands in later steps; here the effect is a stub.
+    web_search: {
+      label: 'Search the web', permitted: true, writes: false,
+      what: 'web', args: { query: { type: 'str', max_len: 200 } },
+    },
+    youtube_lookup: {
+      label: 'Read Brad\'s YouTube', permitted: true, writes: false,
+      what: 'youtube', args: { kind: { type: 'str', enum: ['liked', 'playlists', 'subscriptions'] } },
+    },
+
+    // INTERIOR WRITES (Steve's own music deck). The only code touching player state.
+    music_play: {
+      label: 'Play a track', permitted: true, writes: true,
+      what: 'player/deck', args: { video_id: { type: 'str', pattern: VIDEO_ID } },
+    },
+    music_pause: {
+      label: 'Pause', permitted: true, writes: true,
+      what: 'player/deck', args: {},
+    },
+    music_skip: {
+      label: 'Skip to the next queued track', permitted: true, writes: true,
+      what: 'player/deck', args: {},
+    },
+    music_queue: {
+      label: 'Queue a track', permitted: true, writes: true,
+      what: 'player/deck', args: { video_id: { type: 'str', pattern: VIDEO_ID } },
+    },
+    music_volume: {
+      label: 'Set the volume', permitted: true, writes: true,
+      what: 'player/deck', args: { level: { type: 'int', min: 0, max: 100 } },
+    },
+  },
+};
+
+/**
+ * Per-verb metadata the GATE does not need but the COORDINATOR does: the risk
+ * class and, for taint, whether a verb reads the public internet or Brad's
+ * private data. `screen: true` marks a verb whose args carry a literal command
+ * the destructive guard should read (none in this batch; it's the floor for
+ * when MCP/edge command tools arrive).
+ */
+export const TOOLMETA = {
+  clock: { kind: 'interior', source: null },
+  web_search: { kind: 'read_public', source: 'public' },
+  youtube_lookup: { kind: 'read_private', source: 'private' },
+  music_play: { kind: 'act_reversible', source: null },
+  music_pause: { kind: 'act_reversible', source: null },
+  music_skip: { kind: 'act_reversible', source: null },
+  music_queue: { kind: 'act_reversible', source: null },
+  music_volume: { kind: 'act_reversible', source: null },
+};
+
+/** Fresh canonical tool state. In-memory for now; persisted under data/ later. */
+export function seed() {
+  return { player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } } };
+}
+
+const deck = (state) => state.player.deck;
+
+/** The verbs. Plain functions over canonical state; only the gate may call them.
+ * None validates anything — the gate already did. Each reversible write returns
+ * an `undo` the coordinator can store for an Undo button later. */
+export const VERBS = {
+  clock: () => ({ now: new Date().toISOString() }),
+
+  // Stubs until steps 3 and 5 wire the real APIs. They return shaped, clearly
+  // attributed data and touch no state.
+  web_search: (state, what, a) => ({ source: 'web', query: a.query, note: 'web search not wired yet', results: [] }),
+  youtube_lookup: (state, what, a) => ({ source: 'youtube', kind: a.kind, note: 'youtube not connected yet', items: [] }),
+
+  music_play: (state, what, a) => {
+    const d = deck(state);
+    const undo = { playing: d.playing, paused: d.paused };
+    d.playing = a.video_id;
+    d.paused = false;
+    return { playing: d.playing, undo };
+  },
+  music_pause: (state) => {
+    const d = deck(state);
+    const undo = { paused: d.paused };
+    d.paused = true;
+    return { paused: true, undo };
+  },
+  music_skip: (state) => {
+    const d = deck(state);
+    const undo = { playing: d.playing, queue: [...d.queue], queue_count: d.queue_count };
+    d.playing = d.queue.shift() ?? null;
+    d.queue_count = d.queue.length;
+    d.paused = false;
+    return { playing: d.playing, undo };
+  },
+  music_queue: (state, what, a) => {
+    const d = deck(state);
+    const undo = { queue: [...d.queue], queue_count: d.queue_count };
+    d.queue.push(a.video_id);
+    d.queue_count = d.queue.length;
+    return { queued: a.video_id, queue_count: d.queue_count, undo };
+  },
+  music_volume: (state, what, a) => {
+    const d = deck(state);
+    const undo = { volume: d.volume };
+    d.volume = a.level;
+    return { volume: d.volume, undo };
+  },
+};
