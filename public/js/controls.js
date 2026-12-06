@@ -58,6 +58,7 @@ const speakerInput = document.getElementById('speaker-input');
 const chatInput = document.getElementById('chat-input');
 const pttBtn = document.getElementById('ptt-btn');
 const sendChatBtn = document.getElementById('send-chat-btn');
+const retryChatBtn = document.getElementById('retry-chat-btn');
 const saveExchange = document.getElementById('save-exchange');
 const binExchange = document.getElementById('bin-exchange');
 const activityLabel = document.getElementById('activity-label');
@@ -130,6 +131,7 @@ let poseOrder = [];
 let currentState = null;
 let currentBrain = null;
 let chatInFlight = false;
+let failedChat = null;
 let preferencesBusy = false;
 let thinkingDraft = '';
 let thinkingIsSummary = false;
@@ -139,6 +141,8 @@ let previewFrame = null;
 
 function syncChatAvailability() {
   sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy;
+  retryChatBtn.disabled = sendChatBtn.disabled;
+  retryChatBtn.hidden = failedChat === null;
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight;
   thinkingEffort.disabled = chatInFlight || preferencesBusy || !currentBrain?.llm;
@@ -1044,6 +1048,7 @@ async function clearChat(disposition) {
     });
     const result = await res.json();
     if (!res.ok || !result.ok) throw new Error(result.error || 'Could not clear the chat.');
+    failedChat = null;
     renderBrain(result.brain);
     chatStatus.textContent = result.archiveId ? 'Saved for training. Chat cleared.' : 'Exchange binned.';
   } catch (err) {
@@ -1162,16 +1167,18 @@ function renderBrain(brain) {
   renderIdentityDossier(brain.identityContext || '');
 }
 
-async function sendChat({ openingContextId } = {}) {
+async function sendChat({ openingContextId, retry } = {}) {
   if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
-  const isOpening = openingContextId !== undefined;
-  const message = chatInput.value.trim();
+  const isOpening = retry?.isOpening ?? (openingContextId !== undefined);
+  const message = retry?.message ?? chatInput.value.trim();
+  const speaker = retry?.speaker ?? (speakerInput.value.trim() || 'Brad');
   if (!isOpening && !message) return;
   const effort = thinkingEffort.value || 'none';
   const thinking = effort !== 'none';
 
   chatError.textContent = '';
   chatStatus.textContent = thinking ? 'Thinking…' : 'Replying…';
+  failedChat = null;
   chatInFlight = true;
   syncChatAvailability();
   thinkingDraft = '';
@@ -1194,10 +1201,8 @@ async function sendChat({ openingContextId } = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...(isOpening ? { opening_context_id: openingContextId } : {
-          message,
-          speaker: speakerInput.value.trim() || 'Brad',
-        }),
+        ...(retry ? { retry_id: retry.id, speaker }
+          : isOpening ? { opening_context_id: openingContextId } : { message, speaker }),
         thinking_effort: effort,
         stream: true,
       }),
@@ -1237,8 +1242,9 @@ async function sendChat({ openingContextId } = {}) {
     if (!res.ok || !data.ok) {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';
+      if (data.retryable && data.traceId) failedChat = { id: data.traceId, message, speaker, isOpening };
     } else {
-      if (!isOpening) chatInput.value = '';
+      if (!isOpening && chatInput.value.trim() === message) chatInput.value = '';
       chatStatus.textContent = data.receipt?.finishReason === 'length'
         ? 'Reply reached its length limit'
         : '';
@@ -1529,6 +1535,7 @@ function connectWebSocket() {
 pttBtn.addEventListener('click', () => togglePtt());
 window.addEventListener('focus', () => sendWs({ type: 'deck_focus' }));
 sendChatBtn.addEventListener('click', () => sendChat());
+retryChatBtn.addEventListener('click', () => { if (failedChat) return sendChat({ retry: failedChat }); });
 saveExchange.addEventListener('click', () => clearChat('saved_for_training'));
 binExchange.addEventListener('click', () => clearChat('binned'));
 thinkingEffort.addEventListener('change', setThinking);

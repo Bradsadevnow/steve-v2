@@ -78,6 +78,8 @@ export class SteveStageRuntime {
     this.affectPosture = new AffectPosture();
     this.ambient = new AmbientMotion(this.sceneStartedAt);
     this.idleWeight = 1;
+    this.listening = false;
+    this.listeningWeight = 0;
     this.motionOverlays = MOTION_OVERLAY_BONES.map(name => ({ name, node: null, baseGain: 1, base: new THREE.Quaternion() }));
     this.canvas = canvas;
     this.poses = {};
@@ -725,7 +727,7 @@ export class SteveStageRuntime {
     let microY = 0;
     if (this.idleWeight > 0) {
       const sceneSeconds = (now - this.sceneStartedAt) / 1000;
-      const stillness = (1 - Math.max(0, this.mood.edge) * 0.65) * this.idleWeight;
+      const stillness = (1 - Math.max(0, this.mood.edge) * 0.65) * this.idleWeight * (1 - 0.6 * this.listeningWeight);
       microX = (Math.sin(sceneSeconds * 0.65) * 0.03 + Math.sin(sceneSeconds * 1.9) * 0.01) * stillness;
       microY = Math.cos(sceneSeconds * 0.52) * 0.02 * stillness;
     }
@@ -904,7 +906,7 @@ export class SteveStageRuntime {
     const humanoid = this.vrm.humanoid;
     if (!humanoid) return;
     const posture = this.affectPosture.sample(this.mood);
-    const ambient = this.ambient.sample(now, this.mood, this.idleWeight);
+    const ambient = this.ambient.sample(now, this.mood, this.idleWeight, this.listeningWeight);
     const speech = this.speaking.sample(now, this.mood.energy);
     const handoff = dampFactor(dt, 140);
     for (const overlay of this.motionOverlays) {
@@ -957,6 +959,9 @@ export class SteveStageRuntime {
       const idleTarget = this.stageSettings.idleMotion ? 1 : 0;
       this.idleWeight = THREE.MathUtils.lerp(this.idleWeight, idleTarget, dampFactor(dt, 300));
       if (Math.abs(this.idleWeight - idleTarget) < 0.001) this.idleWeight = idleTarget;
+      const listeningTarget = this.listening ? idleTarget : 0;
+      this.listeningWeight = THREE.MathUtils.lerp(this.listeningWeight, listeningTarget, dampFactor(dt, 320));
+      if (Math.abs(this.listeningWeight - listeningTarget) < 0.001) this.listeningWeight = listeningTarget;
 
       const poseDef = this.poses[this.activePoseId] || this.poses.neutral || {};
 

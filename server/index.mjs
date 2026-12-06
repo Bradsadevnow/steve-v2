@@ -213,8 +213,34 @@ const showPlayer = createShowPlayer({
 });
 let chatsInProgress = 0;
 let manualStageRevision = 0;
+const STAGE_LISTENING_DELAY_MS = 700;
+let stageListeningTimer = null;
+let stageListeningTurn = null;
 let deliveryUntil = 0;
 let feedbackTarget = null;
+
+function scheduleStageListening(turnId) {
+  stageListeningTimer = setTimeout(() => {
+    stageListeningTimer = null;
+    stageListeningTurn = turnId;
+    broadcast({ type: 'stage_listening', active: true, turnId });
+  }, STAGE_LISTENING_DELAY_MS);
+  stageListeningTimer.unref();
+}
+
+function stopStageListening() {
+  clearTimeout(stageListeningTimer);
+  stageListeningTimer = null;
+  if (stageListeningTurn === null) return;
+  const turnId = stageListeningTurn;
+  stageListeningTurn = null;
+  broadcast({ type: 'stage_listening', active: false, turnId });
+}
+
+function takeManualStageControl() {
+  manualStageRevision++;
+  stopStageListening();
+}
 
 function broadcastBehavior(id, quickRating = null, playback) {
   const event = JSON.stringify({ type: 'behavior_update', id, feedbackTarget, quickRating, playback });
@@ -275,7 +301,7 @@ function applyPose(poseId, { response = '', source = 'human' } = {}) {
   const previousPose = state.activePose;
   const interrupted = impulseTimer !== null;
 
-  if (source !== 'ai' && source !== 'lifecycle-return') manualStageRevision++;
+  if (source !== 'ai' && source !== 'lifecycle-return') takeManualStageControl();
   if (source !== 'lifecycle-return') {
     deliveryUntil = 0;
     stagePerformance.stop(source === 'ai' ? 'Replaced by a chat pose' : 'Manual pose override');
@@ -510,12 +536,12 @@ const server = http.createServer(async (req, res) => {
         stop: reqUrl.searchParams.get('stop') === '1',
       };
       if (command.stop === true) {
-        manualStageRevision++;
+        takeManualStageControl();
         stagePerformance.stop();
         return sendJson(res, 200, { ok: true });
       }
       const id = stagePerformance.play(command.cues ?? [{ id: command.cue, intensity: command.intensity, holdMs: command.holdMs }]);
-      manualStageRevision++;
+      takeManualStageControl();
       return sendJson(res, 200, { ok: true, id });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
@@ -574,7 +600,7 @@ const server = http.createServer(async (req, res) => {
         const id = stagePerformance.play(cues.map(({ id, intensity, startMs, holdMs, sentence }) => ({
           id, intensity, startMs: single ? 0 : startMs, holdMs, ...(!single && sentence && { sentence }),
         })), null, single ? {} : { sentenceStartsMs });
-        manualStageRevision++;
+        takeManualStageControl();
         return sendJson(res, 200, { ok: true, id });
       }
       return sendJson(res, 404, { ok: false, error: 'Behavior route not found.' });
@@ -884,7 +910,9 @@ const server = http.createServer(async (req, res) => {
     let voiceTurn = null;
     const controller = new AbortController();
     const disconnected = () => {
-      if (!res.writableEnded) controller.abort();
+      if (res.writableEnded) return;
+      if (turnStarted) stopStageListening();
+      controller.abort();
     };
     const sendEvent = (event, data) => {
       if (!res.destroyed && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -921,6 +949,7 @@ const server = http.createServer(async (req, res) => {
         thinking: body.thinking,
         thinkingEffort: body.thinking_effort,
         signal: controller.signal,
+        onTurnStarted: scheduleStageListening,
         // Stream from GPT when the chat is streaming or the voice can follow along; otherwise keep the plain request.
         onProgress: (streaming || (voiceEngine.state === 'ready' && streamingStageLive())) ? (event) => {
           followVoice(event);
@@ -928,6 +957,7 @@ const server = http.createServer(async (req, res) => {
           if (streaming && event.type !== 'appraised') sendEvent(event.type, event);
         } : undefined,
         applyPoseFn: (pose, options, trace) => {
+          stopStageListening();
           const overridden = stageRevision !== manualStageRevision;
           if (!overridden) applyPose(pose, options);
           else {
@@ -962,7 +992,10 @@ const server = http.createServer(async (req, res) => {
       if (result.ok && result.response) {
         if (voiceTurn) voiceTurn.finish(result.spokenResponse || result.response);
         else stageSpeech.say(result.response);
-      } else voiceTurn?.cancel('The turn did not finish.');
+      } else {
+        voiceTurn?.cancel('The turn did not finish.');
+        if (result.retryable) broadcastBehavior(result.traceId);
+      }
       if (streaming) {
         sendEvent('done', { ...result, brain: getBrainSnapshot() });
         return res.end();
@@ -977,7 +1010,10 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 400, { ok: false, error: err.message || 'Invalid chat request.' });
     } finally {
-      if (turnStarted) chatsInProgress--;
+      if (turnStarted) {
+        stopStageListening();
+        chatsInProgress--;
+      }
       res.off('close', disconnected);
     }
   }
@@ -1168,6 +1204,9 @@ wss.on('connection', (ws) => {
       if (ws.role === 'controls' || ws.role === 'stage') {
         ws.send(JSON.stringify(stageSpeech.getState(ws.role === 'stage' ? ws : undefined)));
       }
+      if (ws.role === 'stage' && stageListeningTurn !== null) {
+        ws.send(JSON.stringify({ type: 'stage_listening', active: true, turnId: stageListeningTurn }));
+      }
       stagePerformance.notify();
       return;
     }
@@ -1180,7 +1219,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'performance_play' && ws.role === 'controls') {
       try {
         stagePerformance.play(msg.cues);
-        manualStageRevision++;
+        takeManualStageControl();
       } catch (error) {
         ws.send(JSON.stringify({ type: 'performance_error', error: error.message }));
       }
@@ -1188,7 +1227,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'performance_stop' && ws.role === 'controls') {
-      manualStageRevision++;
+      takeManualStageControl();
       stagePerformance.stop();
       return;
     }

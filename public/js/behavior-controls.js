@@ -671,7 +671,8 @@ export class BehaviorControls {
         `${count(composition.firstTextMs, ' ms')} to first text · ${count(composition.durationMs, ' ms')} in composition · ${count(composition.usage?.total_tokens, ' tokens')}`,
       ]);
       const gate = find('gate');
-      if (gate) section('Validation', [`${title(gate.decision)} · ${gate.reason}`, `Reply pose · ${title(gate.acceptedPose)}`, ...gate.rejectedCues]);
+      if (gate) section('Validation', [`${title(gate.decision)} · ${gate.reason}`,
+        ...(gate.acceptedPose ? [`Reply pose · ${title(gate.acceptedPose)}`] : []), ...gate.rejectedCues]);
       const stagePose = find('stage_pose');
       const playback = find('performance');
       if (gate || playback) section('Stage cues', [
@@ -680,6 +681,18 @@ export class BehaviorControls {
         ...(playback?.cues || gate?.cues || []).map(cue => `${cue.label || title(cue.id)} · ${title(cue.status || 'selected')} · ${cue.intensity ?? 'default'} intensity`),
         !playback && !gate?.cues.length ? 'No expression cues selected.' : null,
       ].filter(Boolean));
+      const voice = find('voice');
+      if (voice) {
+        const labels = {
+          played: 'Stage confirmed', interrupted: 'Cut off during phrase',
+          unconfirmed: 'Playback unconfirmed', unplayed: 'Playback unconfirmed',
+          unspoken: 'Stopped before playback was confirmed', failed: 'Voice generation failed',
+        };
+        section('Voice playback', [
+          voice.outcome === 'fallback' ? 'Switched to clip voice.' : voice.reason,
+          ...(voice.phrases || []).map(phrase => `${labels[phrase.status] || title(phrase.status)} · ${phrase.text}`),
+        ].filter(Boolean));
+      }
       const commit = find('commit');
       if (commit) section('Persistent mood', [
         `${title(commit.affectBefore.mood)} → ${title(commit.affectAfter.mood)}`,
@@ -687,7 +700,7 @@ export class BehaviorControls {
           `${label} · ${commit.affectBefore[key].toFixed(2)} → ${commit.affectAfter[key].toFixed(2)}`),
       ]);
       const interrupted = find('cancelled') || find('failed');
-      if (interrupted) section('Attempt ended', [interrupted.reason]);
+      if (interrupted && interrupted.reason !== gate?.reason) section('Attempt ended', [interrupted.reason]);
     }
     section('Private feedback', feedback.length ? feedback.flatMap(item => [
       `${title(item.source)} · ${localDate(item.created_at)}`, item.note,

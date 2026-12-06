@@ -190,12 +190,11 @@ export class StageVoice {
     source.connect(this.streamBus);
     const at = Math.max(this.stream.nextTime, this.context.currentTime + LEAD_SECONDS);
     source.start(at);
-    source.onended = () => this.checkQuiet();
     this.soundAt(at);
     this.stream.nextTime = at + buffer.duration;
     let phrase = this.stream.phrases.get(seq);
     if (!phrase) {
-      phrase = { seq, startTime: at, endTime: 0, sources: [], timer: null, reported: false };
+      phrase = { seq, startTime: at, endTime: 0, sources: [], finished: false, reported: false };
       this.stream.phrases.set(seq, phrase);
       if (Number.isInteger(sentence) && !this.stream.sentences.has(sentence)) {
         this.stream.sentences.add(sentence);
@@ -205,6 +204,11 @@ export class StageVoice {
     }
     phrase.sources.push(source);
     phrase.endTime = this.stream.nextTime;
+    source.onended = () => {
+      if (this.stream?.turnId !== turnId) return;
+      if (phrase.finished && source === phrase.sources.at(-1)) this.reportPhrase(turnId, phrase, true);
+      this.checkQuiet();
+    };
   }
 
   setSounding(sounding) {
@@ -246,14 +250,13 @@ export class StageVoice {
   streamPhraseEnd({ turnId, seq }) {
     const phrase = this.stream?.turnId === turnId ? this.stream.phrases.get(seq) : null;
     if (!phrase) return;
-    const wait = Math.max(0, phrase.endTime - this.context.currentTime) * 1000 + 30;
-    phrase.timer = setTimeout(() => this.reportPhrase(turnId, phrase, true), wait);
+    phrase.finished = true;
+    if (this.context.currentTime >= phrase.endTime) this.reportPhrase(turnId, phrase, true);
   }
 
   reportPhrase(turnId, phrase, complete) {
     if (phrase.reported) return;
     phrase.reported = true;
-    clearTimeout(phrase.timer);
     this.sendReport({ type: 'voice_played', turnId, seq: phrase.seq, complete });
   }
 
@@ -268,8 +271,7 @@ export class StageVoice {
       for (const source of phrase.sources) {
         try { source.stop(); } catch { /* already stopped */ }
       }
-      if (phrase.startTime <= now && !phrase.reported) this.reportPhrase(turnId, phrase, now >= phrase.endTime && phrase.endTime > 0);
-      clearTimeout(phrase.timer);
+      if (phrase.startTime <= now && !phrase.reported) this.reportPhrase(turnId, phrase, phrase.finished && now >= phrase.endTime);
     }
     this.stream = null;
     this.lipSync?.reset();

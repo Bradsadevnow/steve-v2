@@ -259,6 +259,31 @@ test('Dreams keeps the selected version, scene details, and audio preview during
   assert.equal(get('dream-version').value, '4');
 });
 
+test('Dreams disables recording until the local voice engine is ready and keeps saved narration playable', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const dreams = new DreamControls({ getElementById: get, createElement: () => new Element() });
+  const show = { id: 1, status: 'needs_voice', scenes: [] };
+  dreams.state = { voiceReady: false };
+  dreams.renderShow(show);
+  const actions = () => get('dream-show-actions').children;
+  const record = () => actions().find(node => node.textContent === 'Record voice');
+  assert.equal(record().disabled, true);
+  assert.ok(actions().some(node => node.textContent.includes('voice engine is unavailable')));
+
+  dreams.state.voiceReady = true;
+  dreams.renderShow(show);
+  assert.equal(record().disabled, false, 'a readiness refresh enables recording for the same show');
+
+  dreams.state.voiceReady = false;
+  dreams.renderShow({ ...show, status: 'ready' });
+  assert.equal(actions().find(node => node.textContent.includes('Play on stage')).disabled, false);
+  assert.equal(get('dream-show-secondary').children.find(node => node.textContent === 'Re-record voice').disabled, true);
+});
+
 test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
   const links = [
     { id: 1, from: 1, to: 2, relation: 'explains', status: 'approved' },
@@ -715,6 +740,48 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   await questionOpening;
   assert.equal(el('chat-log').children.length, 1, 'only Steve’s opener appears as dialogue');
   assert.match(el('chat-log').children[0].children[1].textContent, /handing it the wet socks/);
+
+  el('chat-input').value = 'Try this once';
+  const failed = el('send-chat-btn').listeners.click();
+  await paint();
+  emit('done', { ok: false, error: 'Provider offline', traceId: 'failed-attempt', retryable: true, brain });
+  controller.close();
+  await failed;
+  assert.equal(el('chat-error').textContent, 'Provider offline');
+  assert.equal(el('retry-chat-btn').hidden, false);
+
+  el('chat-input').value = 'Keep this new draft';
+  const retried = el('retry-chat-btn').listeners.click();
+  await paint();
+  assert.equal(sent.retry_id, 'failed-attempt');
+  assert.equal(sent.message, undefined, 'the server reuses the saved message');
+  assert.equal(el('live-user').textContent, 'Try this once');
+  emit('done', { ok: true, traceId: 'failed-attempt', brain });
+  controller.close();
+  await retried;
+  assert.equal(el('retry-chat-btn').hidden, true);
+  assert.equal(el('chat-input').value, 'Keep this new draft');
+});
+
+test('Behavior turn details distinguish completed, cut-off, and unconfirmed voice', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const behavior = new BehaviorControls({ getElementById: get, createElement: () => new Element() });
+  behavior.renderDetail({
+    turn: { id: 'voice', number: 1, started_at: '2026-12-05', status: 'committed', activity_label: 'Open conversation' },
+    dialogue: [], feedback: [], events: [{ kind: 'voice', attempt_id: 'attempt', data: {
+      playedText: 'One. Two.',
+      phrases: [{ text: 'One.', status: 'played' }, { text: 'Two.', status: 'interrupted' },
+        { text: 'Three.', status: 'unconfirmed' }],
+    } }],
+  });
+  const voice = get('behavior-detail-body').children.find(panel => panel.children[0]?.textContent === 'Voice playback');
+  assert.deepEqual(voice.children.slice(1).map(line => line.textContent), [
+    'Stage confirmed · One.', 'Cut off during phrase · Two.', 'Playback unconfirmed · Three.',
+  ]);
 });
 
 test('Behavior keeps a draft on its turn and drills into the heatmap count', async (t) => {
