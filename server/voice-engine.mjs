@@ -53,6 +53,7 @@ function stopLeftoverEngines(config) {
  * `speak` yields raw 16-bit mono PCM at VOICE_SAMPLE_RATE.
  */
 export function createVoiceEngine({ found = findVoiceEngine(), port = PORT, fetchFn = fetch, spawnFn = spawn, cleanup = stopLeftoverEngines,
+  backend = process.env.STEVE_VOICE_BACKEND === 'vulkan' ? 'vulkan' : 'cuda',
   workDir = path.join(os.tmpdir(), 'steve-voice'), onState } = {}) {
   let child = null;
   let state = found ? 'off' : 'unavailable';
@@ -93,7 +94,7 @@ export function createVoiceEngine({ found = findVoiceEngine(), port = PORT, fetc
       const config = path.join(workDir, 'server.json');
       if (restarts === 0) cleanup(config);
       fs.writeFileSync(config, JSON.stringify({
-        host: '127.0.0.1', port, backend: 'cuda', lazy_load: false, max_loaded_models: 1,
+        host: '127.0.0.1', port, backend, lazy_load: false, max_loaded_models: 1,
         // Phrases queue behind one another instead of being refused while the engine is busy.
         busy_timeout_ms: 20_000,
         models: [{ id: 'steve', family: 'voxcpm2', path: found.modelDir, task: 'tts', mode: 'streaming' }],

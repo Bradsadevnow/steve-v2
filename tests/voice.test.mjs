@@ -142,8 +142,9 @@ test('a new turn cancels the one still speaking', () => {
   assert.equal(stream.active.turn.id, 'b');
 });
 
-test('the engine streams PCM from server-sent events and sends the locked voice', async () => {
+test('the engine starts with Vulkan and streams PCM using the locked voice', async (t) => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-voice-test-'));
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
   const pcm = Buffer.from([1, 0, 2, 0]);
   let body;
   const fetchFn = async (url, init) => {
@@ -157,9 +158,12 @@ test('the engine streams PCM from server-sent events and sends the locked voice'
   const child = { once() {}, kill() {} };
   const engine = createVoiceEngine({
     found: { binary: 'x', engineDir: workDir, libDirs: [], modelDir: workDir, sample: 'ref.wav', sampleText: 'hi chat' },
-    fetchFn, spawnFn: () => child, cleanup: () => {}, workDir,
+    fetchFn, spawnFn: () => child, cleanup: () => {}, backend: 'vulkan', workDir,
   });
   assert.equal(await engine.start(), true);
+  t.after(() => engine.stop());
+  const config = JSON.parse(fs.readFileSync(path.join(workDir, 'server.json'), 'utf8'));
+  assert.equal(config.backend, 'vulkan');
   const out = [];
   for await (const part of engine.speak('[laughing] Hi', { style: 'amused' })) out.push(part);
   assert.deepEqual(Buffer.concat(out), pcm);
@@ -167,6 +171,4 @@ test('the engine streams PCM from server-sent events and sends the locked voice'
   assert.equal(body.voice_ref, 'ref.wav');
   assert.equal(body.reference_text, 'hi chat');
   assert.equal(body.seed, 11);
-  engine.stop();
-  fs.rmSync(workDir, { recursive: true, force: true });
 });
