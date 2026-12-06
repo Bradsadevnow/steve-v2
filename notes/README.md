@@ -6,6 +6,7 @@ Keep project decisions and measurements here so another session can pick up the 
 - [Feature inventory](../FEATURES.md) — current cockpit, stage, activity, memory, and model behavior.
 - [Guide for coding agents](../AGENTS.md) — house rules, run and test, where code and art live.
 - [Latest session handoff (Dec 5, 2026)](handoff-2026-12-05-dream-theater.md) — expressiveness fixes, sentence-anchored gestures, sparkle, Dream Theater, and open threads for the art pass.
+- [Steve's tools spec](steve-tools.md) — Steve's tools as a **Warden boundary instance**: the model emits one literal nomination, a deny-by-default gate adjudicates it (schema → what → verb → args → bind → policy → precondition → hold → trial-then-commit with footprint and aggregate invariants), every attempt is receipted, and held actions need Brad's Ed25519 signature on his device. Steve's one extension over Warden is taint, because he reads the open internet. Then web search, YouTube taste and a music player. Spine from Brad's Warden; refinements from Halcyon, runtime_swarm_stack and Chelys. Spec only, not approved.
 - [Dream Theater spec](dream-theater.md) — how dreams become four-picture shows Steve performs, and Brad's decisions.
 - [Independent movement handoff (Dec 5, 2026)](handoff-2026-12-05-independent-movement.md) — independent gestures, holds, and the stacking benchmark.
 - [Session handoff (Dec 4, 2026)](handoff-2026-12-04.md) — saved conversation extraction, memory map, verified behavior, and restart checkpoint.
