@@ -33,11 +33,13 @@ const DEFAULT_LLM_CONFIG = {
   apiKey: process.env.UNSLOTH_API_KEY || '',
   model: '',
   thinkingEnabled: false,
+  thinkingEffort: 'none',
   temperature: 0.7,
   maxTokens: 1536,
   sleepThresholdTokens: 10_000,
   autoSleep: false,
 };
+export const THINKING_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 let db = null;
 let vectorSearchAvailable = false;
@@ -365,7 +367,9 @@ export function getLlmConfig() {
   try {
     const saved = JSON.parse(fs.readFileSync(LLM_CONFIG_PATH, 'utf8'));
     const { chatMode, collabThinking, ...current } = saved;
-    return { ...DEFAULT_LLM_CONFIG, ...current };
+    const thinkingEffort = THINKING_EFFORTS.includes(current.thinkingEffort)
+      ? current.thinkingEffort : current.thinkingEnabled === true ? 'low' : 'none';
+    return { ...DEFAULT_LLM_CONFIG, ...current, thinkingEffort, thinkingEnabled: thinkingEffort !== 'none' };
   } catch {
     return { ...DEFAULT_LLM_CONFIG };
   }
@@ -373,12 +377,16 @@ export function getLlmConfig() {
 
 export function saveLlmConfig(patch = {}) {
   const current = getLlmConfig();
+  if (patch.thinkingEffort !== undefined && !THINKING_EFFORTS.includes(patch.thinkingEffort)) throw new Error('Choose a valid Thinking level.');
+  const thinkingEffort = patch.thinkingEffort
+    ?? (typeof patch.thinkingEnabled === 'boolean' ? patch.thinkingEnabled ? 'low' : 'none' : current.thinkingEffort);
   const next = {
     ...current,
     ...(typeof patch.baseUrl === 'string' ? { baseUrl: patch.baseUrl.trim().replace(/\/+$/, '') } : {}),
     ...(typeof patch.apiKey === 'string' ? { apiKey: patch.apiKey.trim() } : {}),
     ...(typeof patch.model === 'string' ? { model: patch.model.trim() } : {}),
-    ...(typeof patch.thinkingEnabled === 'boolean' ? { thinkingEnabled: patch.thinkingEnabled } : {}),
+    thinkingEffort,
+    thinkingEnabled: thinkingEffort !== 'none',
     ...(Number.isFinite(Number(patch.temperature))
       ? { temperature: Math.max(0, Math.min(1.5, Number(patch.temperature))) }
       : {}),
@@ -402,6 +410,7 @@ export function getPublicLlmConfig() {
     apiKeyMasked: cfg.apiKey ? `${cfg.apiKey.slice(0, 4)}…${cfg.apiKey.slice(-4)}` : '',
     model: cfg.model,
     thinkingEnabled: cfg.thinkingEnabled === true,
+    thinkingEffort: cfg.thinkingEffort,
     temperature: cfg.temperature,
     maxTokens: cfg.maxTokens,
     sleepThresholdTokens: cfg.sleepThresholdTokens,
@@ -441,7 +450,8 @@ export function getActiveStmTurns(sessionId = 'main', limit = 40, { tokenBudget 
       `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at,
               t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json,
               b.id AS trace_id, b.number AS trace_number, json_extract(b.summary_json, '$.reaction') AS trace_reaction,
-              json_extract(b.summary_json, '$.intensity') AS trace_intensity
+              json_extract(b.summary_json, '$.intensity') AS trace_intensity,
+              json_extract(b.summary_json, '$.thinkingEffort') AS trace_thinking_effort
        FROM stm_turns t
        LEFT JOIN activity_contexts c ON c.id = t.activity_context_id
        LEFT JOIN behavior_turns b ON b.reply_id = t.id

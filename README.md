@@ -4,7 +4,7 @@ Steve is an AI co-host: a catgirl VTuber with a 3D avatar, his own voice, a memo
 
 ## Run Steve
 
-Use Node.js 24. To use OpenAI for chat, put your `STEVE_OPENAI_API_KEY` in a local `.env.local` file. For local chat, leave that key unset and configure an OpenAI-compatible Unsloth endpoint under **Settings → Chat & model**. Consolidation, dreams and Dream Theater need the OpenAI key.
+Use Node.js 24. Put your `STEVE_OPENAI_API_KEY` in a local `.env.local` file for OpenAI chat, Sleep, consolidation, dreams, and Dream Theater. **Settings → Chat & memory** shows the configured provider and the model from the latest reply.
 
 ~~~sh
 npm ci
@@ -24,13 +24,13 @@ On Windows, `Start Steve.bat` starts the server and opens both views.
 2. Go to **Chat** and click **Draw**. Steve opens in character. Type a reply to keep talking or change the subject.
 3. On the stage, click **Enable Steve audio** to hear him. His voice streams phrase by phrase while he writes, and his gestures land on the sentence he is saying.
 4. Click the reaction on a reply to see what Steve picked up on, what he recalled, and which cues the stage played.
-5. Open **Dreams**, pick a dream, and press **▶ Play on stage**. He tells it to chat while its four pictures play in the bottom third.
+5. Open **Dreams**, pick a dream, and press **▶ Play on stage**. He tells it to chat while the slideshow plays in the bottom third.
 
 ## How it works
 
 Each activity gives Steve something to do while the same conversation and identity carry forward. A turn appraises the moment, recalls useful memories, streams dialogue, and sends validated gestures to the stage. His voice is recorded locally with VoxCPM2 as he writes. His primary reaction guides his face, voice tone and mood.
 
-Every 5 reviewed conversations, **consolidation** runs. It snapshots his memory first, finds memories about Steve himself, links related memories, writes one dream, and proposes identity notes for review. Every consolidation dream becomes a **Dream Theater** show: GPT writes four scenes with his lines, feelings and gestures, an image model paints four chibi pictures, and his voice records them, all in under two minutes.
+Every 5 reviewed conversations, **consolidation** runs. It snapshots his memory first, finds memories about Steve himself, links related memories, writes one dream, and proposes identity notes for review. Every consolidation dream becomes a **Dream Theater** show. GPT writes four scenes with his lines, feelings and gestures, then the image model paints a wide shot and a close-up for each scene while Steve’s voice records the narration.
 
 The cockpit and stage sparkle: mood-tinted glitter, a cursor trail, and bursts when things happen. Set the level, or turn it off, in Settings.
 

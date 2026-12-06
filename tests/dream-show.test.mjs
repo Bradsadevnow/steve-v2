@@ -132,12 +132,18 @@ test('a consolidation dream gets a show made in the background: script, then voi
   assert.match(request.messages[0].content, /eyes_glance_left/, 'the script prompt carries his real gesture catalog');
   assert.match(request.messages[1].content, /pudding boat/);
   assert.equal(show.scenes.length, 4);
-  assert.equal(imageRequests.length, 4, 'all four pictures are painted');
+  assert.equal(imageRequests.length, 8, 'both shots are painted for every scene');
   assert.ok(imageRequests.every(body => body.model === shows.DREAM_IMAGE_MODEL && body.size === '1536x1024'));
   assert.ok(imageRequests.every(body => body.prompt.startsWith(shows.HOUSE_STYLE) && body.prompt.includes('candy pink starlight')));
   for (const item of show.scenes) {
+    const shots = imageRequests.filter(body => body.prompt.includes(`scene ${item.n}.`));
+    assert.equal(shots.length, 2);
+    assert.match(shots[0].prompt, /wide establishing shot/);
+    assert.match(shots[1].prompt, /close-up/);
     assert.equal(item.imageStatus, 'ready');
+    assert.equal(item.detailShot.imageStatus, 'ready');
     assert.deepEqual(fs.readFileSync(shows.scenePicturePath(show.id, item.n)), PNG);
+    assert.deepEqual(fs.readFileSync(shows.scenePicturePath(show.id, item.n, 'detail')), PNG);
     assert.equal(item.hasVoice, true);
     assert.equal(item.sentenceStartsMs.length, 3);
     const wav = fs.readFileSync(shows.sceneAudioPath(show.id, item.n));
@@ -211,9 +217,14 @@ test('the player streams each scene as its own voice turn, acts it out, and move
   const start = broadcasts.find(m => m.type === 'dream_show_start');
   assert.equal(start.title, 'Gold');
   assert.deepEqual(start.scenes.map(item => item.image?.split('?')[0]), [1, 2, 3, 4].map(n => `/api/dreams/shows/${showId}/scene-${n}.png`));
-  assert.deepEqual(broadcasts.find(m => m.type === 'dream_scene'), { type: 'dream_scene', showId, n: 1, durationMs: show.scenes[0].voiceMs });
+  assert.deepEqual(start.scenes.map(item => item.detailImage?.split('?')[0]), [1, 2, 3, 4].map(n => `/api/dreams/shows/${showId}/scene-${n}-detail.png`));
+  assert.deepEqual(broadcasts.find(m => m.type === 'dream_scene'), {
+    type: 'dream_scene', showId, n: 1, turnId, durationMs: show.scenes[0].voiceMs, detailAtMs: shows.detailCutMs(show.scenes[0]),
+  });
+  assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 3000, 6600, 8000] }), 6600);
+  assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 2200, 9600] }), 6000);
   assert.deepEqual(broadcasts.find(m => m.type === 'stage_delivery'), { type: 'stage_delivery', turnId, reaction: 'amused', intensity: 3, durationMs: show.scenes[0].voiceMs });
-  // Each new picture opens with an entrance move for the scene's feeling and a brow raise, then the scene's own actions.
+  // Only the scene opening adds an entrance beat. The close-up has no separate performance.
   assert.deepEqual(performed[0].cues.map(cue => cue.id), ['chuckle', 'brow_raise', 'eyes_glance_left', 'brow_raise', 'head_shake']);
   assert.equal(performed[0].cues[2].timing, 'then', 'the scene’s first move follows the entrance');
   assert.ok(sent.some(m => m.type === 'voice_end' && m.turnId === turnId));
@@ -238,16 +249,31 @@ test('the player streams each scene as its own voice turn, acts it out, and move
   assert.deepEqual(stops, ['Brad started a chat turn.']);
   assert.deepEqual(broadcasts.slice(-2), [{ type: 'stage_delivery_stop' }, { type: 'dream_show_end' }]);
   assert.equal(player.status(), null);
+
+  const db = memory.getDb();
+  const legacy = JSON.parse(db.prepare('SELECT script_json FROM dream_shows WHERE id = ?').get(showId).script_json);
+  for (const item of legacy.scenes) delete item.detailShot;
+  db.prepare('UPDATE dream_shows SET script_json = ? WHERE id = ?').run(JSON.stringify(legacy), showId);
+  await shows.startPainting(showId).done;
+  player.play(showId);
+  assert.ok(broadcasts.findLast(m => m.type === 'dream_show_start').scenes.every(item => item.image && !item.detailImage),
+    'old shows still use their original pictures without backfilling');
+  assert.equal(broadcasts.findLast(m => m.type === 'dream_scene').detailAtMs, null);
+  player.stop();
 });
 
 test('a refused picture gets one gentler rewrite, then a soft card; a picture can be painted again on its own', async (t) => {
   const { memory, shows } = await setup(t);
   const prompts = [];
+  let failCloseUp = false;
   const refuse = () => Response.json({ error: { code: 'moderation_blocked', message: 'Rejected by the safety system.' } }, { status: 400 });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
     if (isImage(url)) {
       prompts.push(body.prompt);
+      if (failCloseUp && body.prompt.includes('scene 1.') && body.prompt.includes('close-up')) {
+        return Response.json({ error: { message: 'Server overloaded' } }, { status: 500 });
+      }
       if (body.prompt.includes('scene 2') || body.prompt.includes('SCARY')) return refuse();
       if (body.prompt.includes('scene 4')) return Response.json({ error: { message: 'Server overloaded' } }, { status: 500 });
       return picture();
@@ -273,10 +299,18 @@ test('a refused picture gets one gentler rewrite, then a soft card; a picture ca
 
   const before = prompts.length;
   await shows.startPainting(show.id, 1).done;
-  assert.equal(prompts.length, before + 1, 'redoing one picture paints only that scene');
+  assert.equal(prompts.length, before + 1, 'redoing the wide shot paints only that shot');
+  const wideBefore = shows.getShow(show.id).scenes[0].paintedAt;
+  failCloseUp = true;
+  await shows.startPainting(show.id, 1, 'detail').done;
+  assert.equal(prompts.length, before + 2, 'redoing the close-up paints only that shot');
+  assert.equal(shows.getShow(show.id).scenes[0].paintedAt, wideBefore);
+  assert.equal(shows.getShow(show.id).scenes[0].detailShot.imageStatus, 'ready', 'failed repaint keeps the saved shot');
+  assert.match(shows.getShow(show.id).scenes[0].detailShot.imageError, /Server overloaded/);
+  assert.deepEqual(fs.readFileSync(shows.scenePicturePath(show.id, 1, 'detail')), PNG);
+  const beforeRetry = prompts.length;
   await shows.startPainting(show.id).done;
-  [show] = shows.getShowConsole().shows;
-  assert.equal(prompts.length, before + 1 + 2 + 1, 'painting the rest skips the pictures that are done');
+  assert.equal(prompts.length - beforeRetry, 6, 'only the two declined and two failed shots are retried');
   assert.throws(() => shows.startPainting(show.id, 9), /scene was not found/);
 });
 

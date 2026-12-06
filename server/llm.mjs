@@ -246,6 +246,82 @@ export async function callOpenAiChat({ messages, maxTokens, timeoutMs = 45000, e
   return readChatCompletion(res, { model: config.chatModel, onDelta, provider: 'OpenAI' });
 }
 
+/** Live chat with Thinking on. The summary is a separate API output, never part of the reply envelope. */
+export async function callOpenAiThinking({ messages, maxTokens, timeoutMs, thinkingEffort, onDelta, signal }, config) {
+  const stream = typeof onDelta === 'function';
+  const res = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: buildHeaders(config.apiKey),
+    redirect: 'error',
+    body: JSON.stringify({
+      model: config.chatModel,
+      input: messages,
+      max_output_tokens: maxTokens,
+      text: { format: { type: 'json_object' } },
+      reasoning: { effort: thinkingEffort, summary: 'auto' },
+      store: false,
+      stream,
+    }),
+    signal: chatSignal(signal, timeoutMs),
+  });
+
+  if (!res.ok || !res.headers.get('content-type')?.includes('text/event-stream')) {
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(result.error?.message || `OpenAI HTTP ${res.status}`);
+    const reply = readThinkingResponse(result, config.chatModel);
+    onDelta?.({ contentDelta: reply.content, reasoningDelta: reply.reasoningSummary });
+    return reply;
+  }
+
+  for await (const event of readSseEvents(res.body)) {
+    if (event.data === '[DONE]') break;
+    const data = JSON.parse(event.data);
+    switch (data.type ?? event.event) {
+      case 'response.output_text.delta':
+        if (typeof data.delta === 'string') onDelta?.({ contentDelta: data.delta });
+        break;
+      case 'response.reasoning_summary_text.delta':
+        if (typeof data.delta === 'string') onDelta?.({ reasoningDelta: data.delta });
+        break;
+      case 'response.completed':
+      case 'response.incomplete':
+      case 'response.failed':
+        return readThinkingResponse(data.response, config.chatModel);
+      case 'response.refusal.delta':
+        throw new Error('OpenAI declined to generate this reply.');
+      case 'error':
+        throw new Error(data.message || 'OpenAI could not complete this reply.');
+    }
+  }
+  throw new Error('OpenAI’s stream ended before the reply finished.');
+}
+
+function readThinkingResponse(response, model) {
+  const output = response?.output ?? [];
+  if (output.some(item => item.type === 'message' && item.content?.some(part => part.type === 'refusal'))) {
+    throw new Error('OpenAI declined to generate this reply.');
+  }
+  const limited = response?.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens';
+  if (response?.status !== 'completed' && !limited) throw new Error(response?.error?.message || 'OpenAI could not complete this reply.');
+  const content = output.filter(item => item.type === 'message')
+    .flatMap(item => (item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text)).join('');
+  const reasoningSummary = output.filter(item => item.type === 'reasoning')
+    .flatMap(item => (item.summary ?? []).filter(part => part.type === 'summary_text').map(part => part.text)).join('\n\n');
+  const usage = response.usage;
+  return {
+    model: response.model || model,
+    content, reasoningSummary,
+    usage: usage ? {
+      prompt_tokens: usage.input_tokens,
+      prompt_tokens_details: usage.input_tokens_details,
+      completion_tokens: usage.output_tokens,
+      completion_tokens_details: usage.output_tokens_details,
+      total_tokens: usage.total_tokens,
+    } : {},
+    finishReason: limited ? 'length' : 'stop',
+  };
+}
+
 function chatSignal(signal, timeoutMs) {
   const deadline = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;

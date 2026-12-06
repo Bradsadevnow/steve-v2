@@ -295,10 +295,12 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   initAffect();
   memory.saveLlmConfig({ baseUrl: 'http://127.0.0.1:8888/v1', model: 'fixture-gemma', apiKey: 'fixture-local-key' });
   const cloud = 'https://api.openai.com/v1/chat/completions';
+  const cloudThinking = 'https://api.openai.com/v1/responses';
   const local = 'http://127.0.0.1:8888/v1/chat/completions';
   const modelReply = { response: 'A tomato is just a salad with a PR team.', pose: 'happy',
     cues: [{ id: 'subtle_smirk', intensity: 0.5 }, { id: 'unregistered' }] };
   const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
+  const thinkingNote = 'The model considers a short joke about salad marketing.';
   const requests = [];
   const appraisals = [];
   let sleepReply = 'stop';
@@ -306,14 +308,15 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
     if (url === cloud) assertOpenAiJsonRule(body);
-    if (body.messages[0].content.startsWith('Appraise how Steve')) {
+    const system = (body.messages ?? body.input)[0].content;
+    if (system.startsWith('Appraise how Steve')) {
       appraisals.push(body);
       const content = JSON.stringify({ reaction: 'amused', secondary_reaction: 'curious', intensity: 4,
         situation: 'Mock absurdity', keywords: ['tomato dinner', 'salad marketing'] });
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { total_tokens: 280 } });
     }
     assert.notEqual(url, local, 'with an OpenAI key, nothing goes to the local model');
-    const isSleep = body.messages[0].content.startsWith('## Role');
+    const isSleep = system.startsWith('## Role');
     if (isSleep && sleepReply === 'down') throw new TypeError('fetch failed');
     requests.push({ url, body, authorization: options.headers.Authorization });
     if (isSleep) {
@@ -321,8 +324,24 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
       return Response.json({ choices: [{ message: { content: sleepReply === 'cut' ? consolidation.slice(0, 20) : consolidation },
         finish_reason: sleepReply === 'cut' ? 'length' : 'stop' }] });
     }
+    if (url === cloudThinking) {
+      const content = JSON.stringify({ ...modelReply, cues: selectedCues });
+      const response = { status: 'completed', model: body.model, output: [
+        { type: 'reasoning', summary: [{ type: 'summary_text', text: thinkingNote }] },
+        { type: 'message', content: [{ type: 'output_text', text: content }] },
+      ], usage: { input_tokens: 1000, output_tokens: 45 } };
+      if (!body.stream) return Response.json(response);
+      const events = [
+        { type: 'response.reasoning_summary_text.delta', delta: thinkingNote },
+        { type: 'response.output_text.delta', delta: content.slice(0, 25) },
+        { type: 'response.output_text.delta', delta: content.slice(25) },
+        { type: 'response.completed', response },
+      ];
+      return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } });
+    }
     assert.equal(url, cloud);
-    if (body.messages[0].content.startsWith('Write one short fictional dream')) {
+    if (system.startsWith('Write one short fictional dream')) {
       const dream = { title: 'Night Shift', dream: 'I found a rubber duck operating the elevator.', motifs: ['elevator'] };
       return Response.json({ choices: [{ message: { content: JSON.stringify(dream) }, finish_reason: 'stop' }] });
     }
@@ -340,32 +359,42 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   const progress = [];
   const played = [];
   const delivered = [];
-  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', thinking: true, onProgress: event => progress.push(event),
+  memory.saveLlmConfig({ thinkingEnabled: true });
+  assert.equal(memory.getPublicLlmConfig().thinkingEffort, 'low', 'the older toggle still maps to Low');
+  memory.saveLlmConfig({ thinkingEffort: 'high' });
+  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', onProgress: event => progress.push(event),
     applyPoseFn: (pose, options) => delivered.push({ pose, ...options }),
     playPerformance: (cues, trace) => played.push({ cues, trace }) });
   assert.equal(turn.ok, true);
   assert.equal(turn.receipt.provider, 'OpenAI');
   assert.equal(turn.receipt.model, 'gpt-5.6-terra');
-  assert.deepEqual(turn.receipt.usage, fixtureUsage);
+  assert.equal(turn.receipt.usage.prompt_tokens, fixtureUsage.prompt_tokens);
+  assert.equal(turn.receipt.usage.completion_tokens, fixtureUsage.completion_tokens);
   assert.equal(turn.pose, modelReply.pose);
   assert.equal(turn.response, modelReply.response);
   assert.equal(progress.at(-1).text, modelReply.response);
-  assert.ok(progress.every(event => event.type !== 'thinking'));
+  assert.deepEqual(progress.filter(event => event.type === 'thinking'), [{ type: 'thinking', delta: thinkingNote, source: 'summary' }]);
+  assert.equal(turn.reasoningSummary, thinkingNote);
+  assert.equal(turn.spokenResponse, modelReply.response);
+  assert.doesNotMatch(JSON.stringify(turn.receipt), /model considers a short joke/);
   assert.equal(requests[0].authorization, 'Bearer fixture-cloud-key');
-  assert.equal(requests[0].body.reasoning_effort, 'low');
-  assert.deepEqual(requests[0].body.response_format, { type: 'json_object' });
+  assert.equal(requests[0].url, cloudThinking);
+  assert.deepEqual(requests[0].body.reasoning, { effort: 'high', summary: 'auto' });
+  assert.deepEqual(requests[0].body.text.format, { type: 'json_object' });
+  assert.equal(requests[0].body.store, false);
   assert.equal(requests[0].body.enable_thinking, undefined);
   assert.equal(requests[0].body.temperature, undefined);
-  assert.equal(requests[0].body.max_completion_tokens, 2400);
-  assert.match(requests[0].body.messages[0].content, /Immediate reaction: amused, 4\/5/);
-  assert.doesNotMatch(requests[0].body.messages[0].content, /^- speaking:/m);
+  assert.equal(requests[0].body.max_output_tokens, 24000);
+  assert.match(requests[0].body.input[0].content, /Immediate reaction: amused, 4\/5/);
+  assert.doesNotMatch(requests[0].body.input[0].content, /^- speaking:/m);
   assert.deepEqual(delivered, [{ pose: modelReply.pose, response: modelReply.response, source: 'ai',
     delivery: { reaction: 'amused', intensity: 4 } }]);
   assert.equal(appraisals[0].reasoning_effort, 'none');
   assert.equal(played[0].trace.id, turn.traceId);
   assert.deepEqual(played[0].cues.map(cue => cue.id), ['subtle_smirk']);
   const events = memory.getDb().prepare('SELECT kind, data_json FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
-  assert.deepEqual(events.map(event => event.kind), ['stimulus', 'appraisal', 'recall', 'composition', 'gate', 'commit']);
+  assert.deepEqual(events.map(event => event.kind), ['stimulus', 'appraisal', 'recall', 'composition', 'gate', 'reasoning_summary', 'commit']);
+  assert.deepEqual(JSON.parse(events[5].data_json), { text: thinkingNote, effort: 'high' });
   assert.equal(JSON.parse(events[4].data_json).rejectedCues.length, 1);
   assert.equal(JSON.parse(events[1].data_json).secondaryReaction, 'curious');
   assert.deepEqual(JSON.parse(events[2].data_json).keywords, ['tomato dinner', 'salad marketing']);
@@ -374,6 +403,9 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.equal(quick.ok, true);
   assert.equal(requests[1].body.reasoning_effort, 'none');
   assert.equal(requests[1].body.stream, false);
+  assert.doesNotMatch(JSON.stringify(requests[1].body.messages), /model considers a short joke/, 'a summary is never passed back as chat history');
+  assert.equal(memory.getPublicLlmConfig().thinkingEffort, 'high', 'a per-turn override leaves the saved level intact');
+  memory.saveLlmConfig({ thinkingEffort: 'none' });
 
   const tagged = memory.admitFact({ key: 'tomato', fact: 'Tomato makes Steve laugh.', sourceTurnIds: [turn.assistantTurn.id] });
   const contextual = memory.admitFact({ key: 'salad', fact: 'Tomato salad makes dinner.', sourceScope: 'operator' });

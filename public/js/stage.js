@@ -65,6 +65,7 @@ voice.onSentence = (turnId, sentence) => {
   const now = performance.now();
   heardSentences.set(sentence, now);
   runtime.timeline.hear(turnId, sentence, now);
+  dreamFrame.hear(turnId, sentence);
 };
 let lastSwirlAt = -Infinity;
 // Dream shows play their pictures in the bottom third while Steve tells the dream.
@@ -284,7 +285,7 @@ function connectWebSocket() {
       return;
     }
     if (msg.type === 'dream_scene') {
-      dreamFrame.scene(msg);
+      dreamFrame.scene(msg, { waitForVoice: voice.enabled });
       if (avatarLoaded) {
         // Every new picture arrives with a swirl of glitter and twinkles where he moves.
         lastSwirlAt = performance.now();
@@ -398,6 +399,7 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
+    dreamFrame.end();
     runtime.timeline.stop();
     movementPerformance = null;
     renderStageMovement();

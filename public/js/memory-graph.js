@@ -2,9 +2,9 @@
 // A gentle physics layout pulls linked memories together, so the sky grows into its own shape
 // as Steve learns. Click a star to light up its links and open its card.
 export const RELATIONS = {
-  explains: { label: 'explains', color: '#ffa5dc' },
-  context_for: { label: 'context for', color: '#c9a6ff' },
-  related: { label: 'related to', color: '#8ce5b6' },
+  explains: { label: 'explains', color: '#8042cb' },
+  context_for: { label: 'context for', color: '#2d5bc7' },
+  related: { label: 'related to', color: '#237a46' },
 };
 // Each star glows in the color of the reaction Steve had when the memory was made.
 export const REACTION_COLORS = {
@@ -211,6 +211,11 @@ export class MemoryGraph {
     this.list = document.getElementById('facts-list');
     this.canvas = this.ui['sky-canvas'];
     this.ctx = this.canvas?.getContext?.('2d') || null;
+    for (const swatch of this.ui.sky.querySelectorAll('.memory-sky-legend [data-relation]')) {
+      const relation = swatch.dataset.relation;
+      const color = relation === 'replaced' ? REPLACED_COLOR : RELATIONS[relation]?.color;
+      if (color) swatch.style.setProperty('--relation', color);
+    }
     this.reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     this.stars = Array.from({ length: 170 }, (_, index) => ({
       x: hash(index + 1), y: hash(index + 1000), r: hash(index + 2000) * 1.2 + 0.25,
@@ -875,35 +880,6 @@ export class MemoryGraph {
 
     ctx.globalCompositeOperation = 'lighter';
     this.paintNebulae(screen, t);
-    for (const link of this.links) {
-      const a = screen.get(link.from);
-      const b = screen.get(link.to);
-      if (!a || !b) continue;
-      const touches = focus && (feeling ? focus.has(link.from) && focus.has(link.to) : link.from === this.selected || link.to === this.selected);
-      const alpha = (focus ? (touches ? 1 : 0.07) : 0.6) * Math.min(this.matching.has(link.from) ? 1 : 0.3, this.matching.has(link.to) ? 1 : 0.3);
-      const { color } = RELATIONS[link.relation];
-      const bend = this.curve(a, b);
-      const approved = link.status === 'approved';
-      ctx.strokeStyle = color;
-      ctx.setLineDash(approved ? [] : [3, 7]);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(bend.cx, bend.cy, b.x, b.y);
-      if (approved) {
-        ctx.globalAlpha = (touches ? 0.3 : 0.14) * alpha;
-        ctx.lineWidth = touches ? 11 : 7;
-        ctx.stroke();
-      }
-      ctx.globalAlpha = (approved ? 0.8 : 0.5) * alpha;
-      ctx.lineWidth = approved ? (touches ? 2.2 : 1.5) : 1.2;
-      ctx.stroke();
-      const rate = touches ? 14 : focus ? 0 : 3.5;
-      if (approved && !this.reduced && this.glitter.length < MAX_GLITTER && Math.random() < dt * rate) {
-        const forward = link.relation !== 'related' || Math.random() < 0.5;
-        this.glitter.push({ link, t: 0, speed: 0.22 + Math.random() * 0.3, forward, size: 1.4 + Math.random() * 2.2, color });
-      }
-    }
-    ctx.setLineDash([]);
 
     // Feeling threads: memories Steve made while feeling the same way, joined in that color.
     const offset = new Map();
@@ -914,7 +890,7 @@ export class MemoryGraph {
       const b = screen.get(thread.b);
       const color = reactionColor(thread.reaction);
       const filtered = this.matching.has(thread.a) && this.matching.has(thread.b) ? 1 : 0.3;
-      const shown = (focus ? (thread.lit ? 1 : 0.06) : 0.55) * filtered;
+      const shown = (focus ? (thread.lit ? 1 : 0.06) : 0.62) * filtered;
       if (shown < 0.03) continue;
       // Two feelings between the same pair bow apart so both colors show.
       const pair = thread.a < thread.b ? `${thread.a}:${thread.b}` : `${thread.b}:${thread.a}`;
@@ -930,7 +906,7 @@ export class MemoryGraph {
       ctx.globalAlpha = (thread.lit ? 0.2 : 0.1) * shown;
       ctx.lineWidth = thread.lit ? 7 : 5;
       ctx.stroke();
-      ctx.globalAlpha = (thread.lit ? 0.75 : 0.5) * shown;
+      ctx.globalAlpha = (thread.lit ? 0.81 : 0.57) * shown;
       ctx.lineWidth = thread.lit ? 1.4 : 1;
       ctx.stroke();
       if (!this.reduced && shown > 0.3) {
@@ -941,6 +917,39 @@ export class MemoryGraph {
           thread.lit ? 3 : 2.2, color, Math.sin(f * Math.PI) * shown);
       }
     }
+
+    // Lay the relationship strokes over the reaction threads so their colors stay distinct.
+    ctx.globalCompositeOperation = 'source-over';
+    for (const link of this.links) {
+      const a = screen.get(link.from);
+      const b = screen.get(link.to);
+      if (!a || !b) continue;
+      const touches = focus && (feeling ? focus.has(link.from) && focus.has(link.to) : link.from === this.selected || link.to === this.selected);
+      const alpha = (focus ? (touches ? 1 : 0.07) : 0.86) * Math.min(this.matching.has(link.from) ? 1 : 0.3, this.matching.has(link.to) ? 1 : 0.3);
+      const { color } = RELATIONS[link.relation];
+      const bend = this.curve(a, b);
+      const approved = link.status === 'approved';
+      ctx.strokeStyle = color;
+      ctx.setLineDash(approved ? [] : [4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(bend.cx, bend.cy, b.x, b.y);
+      if (approved) {
+        ctx.globalAlpha = (touches ? 0.32 : 0.23) * alpha;
+        ctx.lineWidth = touches ? 10 : 7;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = (approved ? 0.96 : 0.82) * alpha;
+      ctx.lineWidth = approved ? (touches ? 2.6 : 1.9) : 1.6;
+      ctx.stroke();
+      const rate = touches ? 14 : focus ? 0 : 3.5;
+      if (approved && !this.reduced && this.glitter.length < MAX_GLITTER && Math.random() < dt * rate) {
+        const forward = link.relation !== 'related' || Math.random() < 0.5;
+        this.glitter.push({ link, t: 0, speed: 0.22 + Math.random() * 0.3, forward, size: 1.4 + Math.random() * 2.2, color });
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.globalCompositeOperation = 'lighter';
 
     const live = new Set(this.links);
     this.glitter = this.glitter.filter(spark => spark.t < 1 && live.has(spark.link));
@@ -967,9 +976,9 @@ export class MemoryGraph {
         const x = center.x + Math.cos(angle) * 34;
         const y = center.y + Math.sin(angle) * 34;
         ctx.strokeStyle = REPLACED_COLOR;
-        ctx.globalAlpha = 0.45;
+        ctx.globalAlpha = 0.58;
         ctx.setLineDash([2, 4]);
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
         ctx.moveTo(center.x, center.y);
         ctx.lineTo(x, y);

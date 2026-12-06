@@ -1,6 +1,23 @@
 const STATUS_LABELS = {
   queued: 'Queued', playing: 'Playing', played: 'Played', interrupted: 'Interrupted', skipped: 'Skipped',
 };
+const QUEUE_LIMIT = 6;
+const LATEST_START_MS = 5000;
+const DRAG_STEP_MS = 100;
+const seconds = ms => Number((ms / 1000).toFixed(3));
+
+/** Preview the stage's timing for absolute starts, including moves that share a body part. */
+function scheduleRehearsal(queue) {
+  const entries = queue.map(cue => ({ ...cue, startMs: cue.requestedStartMs }));
+  const ends = new Map();
+  for (const cue of [...entries].sort((a, b) => a.startMs - b.startMs)) {
+    const regions = cue.occupiedRegions ?? cue.regions ?? [cue.lane];
+    cue.startMs = Math.max(cue.startMs, ...regions.map(region => ends.get(region) ?? 0));
+    if (cue.startMs > LATEST_START_MS) throw new Error('A move would start after 5 seconds. Try moving an earlier cue.');
+    for (const region of regions) ends.set(region, cue.startMs + cue.durationMs);
+  }
+  return entries;
+}
 
 export class PerformanceControls {
   constructor(document, send) {
@@ -9,13 +26,16 @@ export class PerformanceControls {
     const get = id => document.getElementById(id);
     this.family = get('reaction-family');
     this.bodyPart = get('cue-body-part');
+    this.cueName = get('cue-name');
     this.cueDetail = get('cue-detail');
     this.cueList = get('reaction-cues');
+    this.adjust = get('cue-adjust');
     this.intensity = get('cue-intensity');
     this.intensityValue = get('cue-intensity-value');
     this.hold = get('cue-hold');
     this.holdField = get('cue-hold-field');
     this.timing = get('cue-timing');
+    this.timingField = get('cue-timing-field');
     this.testButton = get('test-cue');
     this.addButton = get('add-cue');
     this.playButton = get('play-cues');
@@ -23,6 +43,11 @@ export class PerformanceControls {
     this.stopRehearsal = get('stop-rehearsal');
     this.sequence = get('cue-sequence');
     this.sequenceActions = get('sequence-actions');
+    this.timeline = get('cue-timeline');
+    this.axis = get('cue-timeline-axis');
+    this.timelineEmpty = get('cue-timeline-empty');
+    this.timelineHelp = get('cue-timeline-help');
+    this.count = get('cue-count');
     this.status = get('cue-stage-status');
     this.error = get('cue-error');
     this.receipts = get('cue-receipts');
@@ -42,10 +67,10 @@ export class PerformanceControls {
     this.stopButton.addEventListener('click', () => send({ type: 'performance_stop' }));
     this.stopRehearsal.addEventListener('click', () => send({ type: 'performance_stop' }));
     get('clear-cues').addEventListener('click', () => {
-      this.queue = [];
-      this.renderSequence();
+      this.setQueue([]);
+      this.addButton.focus({ preventScroll: true });
     });
-    this.renderButtons();
+    this.renderSequence();
   }
 
   setCatalog(catalog = { families: [], cues: [] }) {
@@ -56,7 +81,7 @@ export class PerformanceControls {
       cueIds: catalog.cues.filter(cue => (cue.regions ?? [cue.lane]).includes(id)).map(cue => cue.id),
     }));
     const independent = catalog.cues.some(cue => cue.independent) ? [{ id: 'independent', label: 'Independent moves' }] : [];
-    this.setOptions(this.family, [{ id: '*', label: 'All movements' }, ...independent, ...catalog.families], catalog.families[0]?.id ?? '*');
+    this.setOptions(this.family, [{ id: '*', label: 'All reactions' }, ...independent, ...catalog.families], '*');
     this.setOptions(this.bodyPart, [{ id: '*', label: 'All body parts' }, ...this.bodyParts], '*');
     this.renderCues();
   }
@@ -86,18 +111,22 @@ export class PerformanceControls {
       if (!groupCues.length) continue;
       const group = this.document.createElement('section');
       const heading = this.document.createElement('h3');
-      heading.className = 'field-label';
+      heading.className = 'reaction-group-title';
       heading.textContent = groupPart.label;
       const row = this.document.createElement('div');
-      row.className = 'row';
+      row.className = 'reaction-move-list';
       for (const cue of groupCues) {
-        const button = this.document.createElement('button');
-        button.type = 'button';
-        button.className = 'seg-btn';
+        const button = this.button(cue.label, 'reaction-move', () => {
+          if (this.selected !== cue) this.selectCue(cue);
+          this.renderButtons();
+        });
         button.dataset.cue = cue.id;
-        button.textContent = cue.label;
+        button.dataset.lane = cue.lane;
         button.title = cue.description || cue.label;
-        button.addEventListener('click', () => { if (this.selected !== cue) this.selectCue(cue); this.renderButtons(); });
+        this.makeDraggable(button, () => {
+          const move = this.readCue(cue);
+          return move && { move, offsetMs: 0 };
+        });
         row.append(button);
       }
       group.append(heading, row);
@@ -114,6 +143,7 @@ export class PerformanceControls {
 
   selectCue(cue) {
     this.selected = cue;
+    this.cueName.textContent = cue?.label || 'Choose a move';
     this.intensity.min = String(Math.round((cue?.intensity?.min ?? 0.1) * 100));
     this.intensity.max = String(Math.round((cue?.intensity?.max ?? 1) * 100));
     this.intensity.value = String(Math.round((cue?.intensity?.default ?? 0.7) * 100));
@@ -121,16 +151,18 @@ export class PerformanceControls {
     this.hold.value = '';
     this.holdField.hidden = !cue?.holdTiming;
     this.cueDetail.hidden = !cue;
+    this.adjust.hidden = !cue;
     if (cue) {
       const parts = this.bodyParts.filter(part => part.cueIds.includes(cue.id)).map(part => part.label);
-      this.cueDetail.textContent = [cue.description || cue.label, parts.join(', '), `${cue.durationMs / 1000}s`].filter(Boolean).join(' · ');
+      this.cueDetail.textContent = [cue.description, parts.join(', '), `${seconds(cue.durationMs)} s`].filter(Boolean).join(' · ');
     }
   }
 
-  readCue() {
-    if (!this.selected) return null;
-    const cue = { ...this.selected, intensity: Number(this.intensity.value) / 100 };
-    if (!cue.holdTiming || this.hold.value === '') return cue;
+  readCue(move = this.selected) {
+    if (!move) return null;
+    const adjusted = this.selected?.id === move.id;
+    const cue = { ...move, intensity: adjusted ? Number(this.intensity.value) / 100 : move.intensity?.default ?? 0.7 };
+    if (!adjusted || !cue.holdTiming || this.hold.value === '') return cue;
     const holdMs = Number(this.hold.value);
     if (!Number.isInteger(holdMs) || holdMs < 0 || holdMs > this.catalog.maxHoldMs) {
       this.showError(`Enter a hold between 0 and ${this.catalog.maxHoldMs} ms.`);
@@ -139,40 +171,205 @@ export class PerformanceControls {
     return { ...cue, holdMs, durationMs: cue.holdTiming.enterMs + holdMs + cue.holdTiming.exitMs };
   }
 
-  addCue() {
-    if (this.queue.length >= 6) return;
-    const next = this.readCue();
-    if (!next) return;
+  addCue(next = this.readCue(), startMs) {
+    if (!next || this.queue.length >= QUEUE_LIMIT) return;
     const previous = this.queue.at(-1);
-    const requestedStart = previous ? previous.startMs + (this.timing.value === 'after' ? previous.durationMs : 0) : 0;
-    const regions = cue => cue.occupiedRegions ?? cue.regions ?? [cue.lane];
-    const occupied = regions(next);
-    const overlappingRegions = this.queue.filter(cue => regions(cue).some(region => occupied.includes(region)));
-    const startMs = Math.max(requestedStart, ...overlappingRegions.map(cue => cue.startMs + cue.durationMs));
-    if (startMs > 5000) {
-      this.showError('Keep the start of each cue within five seconds.');
-      return;
+    const suggested = previous ? previous.startMs + (this.timing.value === 'together' ? 0 : previous.durationMs) : 0;
+    this.setQueue([...this.queue, { ...next, requestedStartMs: startMs ?? suggested }]);
+  }
+
+  setQueue(cues) {
+    try {
+      this.queue = scheduleRehearsal(cues);
+    } catch (error) {
+      this.showError(error.message);
+      return false;
     }
     this.showError('');
-    this.queue.push({ ...next, startMs });
     this.renderSequence();
+    return true;
+  }
+
+  moveCue(index, requestedStartMs, focus) {
+    if (!Number.isInteger(requestedStartMs) || requestedStartMs < 0 || requestedStartMs > LATEST_START_MS) {
+      this.showError('Choose a start between 0 and 5 seconds.');
+      return false;
+    }
+    const next = this.queue.map((cue, i) => i === index ? { ...cue, requestedStartMs } : cue);
+    const updated = this.setQueue(next);
+    if (updated && focus) this.sequence.children[index]?.querySelector(focus)?.focus({ preventScroll: true });
+    return updated;
+  }
+
+  makeDraggable(element, getItem) {
+    let origin;
+    let moved = false;
+    element.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      origin = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY };
+      moved = false;
+      delete element.dataset.dragged;
+      element.setPointerCapture(event.pointerId);
+    });
+    element.addEventListener('pointermove', event => {
+      if (origin?.pointerId !== event.pointerId) return;
+      if (!moved) {
+        if (Math.hypot(event.clientX - origin.clientX, event.clientY - origin.clientY) < 6) return;
+        moved = true;
+        element.dataset.dragged = 'true';
+        const item = getItem(origin);
+        if (!item) return;
+        if (item.move && this.queue.length >= QUEUE_LIMIT) {
+          this.showError(`The sequence holds up to ${QUEUE_LIMIT} moves.`);
+          return;
+        }
+        this.drag = item;
+        this.dragLabel = this.el('div', 'cue-drag-label', item.move?.label ?? this.queue[item.index].label);
+        this.dragLabel.setAttribute('aria-hidden', 'true');
+        this.document.body.append(this.dragLabel);
+      }
+      if (this.drag) this.previewDrop(event);
+    });
+    element.addEventListener('pointerup', event => {
+      if (origin?.pointerId !== event.pointerId) return;
+      origin = null;
+      if (this.drag && this.overTimeline(event)) this.dropCue(event);
+      else this.endDrag();
+    });
+    element.addEventListener('lostpointercapture', () => {
+      if (!origin) return;
+      origin = null;
+      this.endDrag();
+    });
+  }
+
+  timeAt(clientX) {
+    const bounds = this.axis.getBoundingClientRect();
+    return bounds.width ? (clientX - bounds.left) / bounds.width * this.timelineMs : 0;
+  }
+
+  dropTime(event) {
+    const ms = this.timeAt(event.clientX) - this.drag.offsetMs;
+    return Math.max(0, Math.min(LATEST_START_MS, Math.round(ms / DRAG_STEP_MS) * DRAG_STEP_MS));
+  }
+
+  previewDrop(event) {
+    this.dragLabel.style.left = `${event.clientX}px`;
+    this.dragLabel.style.top = `${event.clientY}px`;
+    this.timeline.style.setProperty('--cue-drop', `${this.dropTime(event) / this.timelineMs * 100}%`);
+    this.timeline.classList.toggle('drop-ready', this.overTimeline(event));
+  }
+
+  overTimeline({ clientX, clientY }) {
+    const bounds = this.timeline.getBoundingClientRect();
+    return clientX >= bounds.left && clientX <= bounds.right && clientY >= bounds.top && clientY <= bounds.bottom;
+  }
+
+  dropCue(event) {
+    const { index, move } = this.drag;
+    const startMs = this.dropTime(event);
+    this.endDrag();
+    if (move) this.addCue(move, startMs);
+    else this.moveCue(index, startMs, '.cue-bar');
+  }
+
+  endDrag() {
+    this.drag = null;
+    this.dragLabel?.remove();
+    this.dragLabel = null;
+    this.timeline.classList.remove('drop-ready');
+  }
+
+  el(tag, className, text) {
+    const node = this.document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  button(text, className, action) {
+    const button = this.el('button', className, text);
+    button.type = 'button';
+    button.addEventListener('click', event => {
+      if (!button.dataset.dragged || event?.detail === 0) action(event);
+    });
+    return button;
   }
 
   renderSequence() {
-    this.sequence.innerHTML = '';
-    for (const cue of this.queue) {
-      const item = this.document.createElement('li');
-      item.textContent = `${cue.label} · ${cue.startMs / 1000}s · ${Math.round(cue.intensity * 100)}%${cue.holdMs === undefined ? '' : ` · ${cue.holdMs} ms hold`}`;
-      this.sequence.append(item);
+    this.timelineMs = Math.max(6000, Math.ceil(Math.max(0, ...this.queue.map(cue => cue.startMs + cue.durationMs)) / 1000) * 1000);
+    this.timeline.style.setProperty('--cue-seconds', String(seconds(this.timelineMs)));
+    const ticks = [];
+    for (let i = 0; i <= seconds(this.timelineMs); i++) {
+      const tick = this.el('span', 'cue-ruler-tick', `${i}s`);
+      tick.style.left = `${i * 100000 / this.timelineMs}%`;
+      ticks.push(tick);
     }
-    this.sequence.hidden = this.sequenceActions.hidden = !this.queue.length;
+    this.axis.replaceChildren(...ticks);
+    this.sequence.replaceChildren(...this.queue.map((cue, index) => this.renderQueuedCue(cue, index)));
+    const empty = this.queue.length === 0;
+    this.sequence.hidden = this.sequenceActions.hidden = this.timelineHelp.hidden = this.timingField.hidden = this.count.hidden = empty;
+    this.timelineEmpty.hidden = !empty;
+    this.count.textContent = `${this.queue.length} / ${QUEUE_LIMIT}`;
     this.renderButtons();
+  }
+
+  renderQueuedCue(cue, index) {
+    const item = this.el('li', 'cue-timeline-row');
+    item.dataset.lane = cue.lane;
+    const label = this.el('div', 'cue-timeline-label');
+    label.append(this.el('strong', '', cue.label), this.el('span', 'subtext',
+      `${Math.round(cue.intensity * 100)}%${cue.holdMs === undefined ? '' : ` · ${seconds(cue.holdMs)} s hold`}`));
+    const track = this.el('div', 'cue-track');
+    const bar = this.button(`${seconds(cue.durationMs)} s`, 'cue-bar', () => item.querySelector('.cue-start-input')?.focus());
+    bar.style.left = `${cue.startMs / this.timelineMs * 100}%`;
+    bar.style.width = `${cue.durationMs / this.timelineMs * 100}%`;
+    bar.setAttribute('aria-label', `${cue.label}, plays at ${seconds(cue.startMs)} seconds. Use left or right arrow to move it.`);
+    bar.title = `${cue.label} · ${seconds(cue.startMs)}–${seconds(cue.startMs + cue.durationMs)} s`;
+    this.makeDraggable(bar, event => ({ index, offsetMs: this.timeAt(event.clientX) - cue.startMs }));
+    bar.addEventListener('keydown', event => {
+      const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+      if (!direction) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 500 : DRAG_STEP_MS;
+      this.moveCue(index, Math.max(0, Math.min(LATEST_START_MS, cue.requestedStartMs + direction * step)), '.cue-bar');
+    });
+    track.append(bar);
+    const controls = this.el('div', 'cue-timeline-controls');
+    const input = this.el('input', 'cue-start-input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = String(seconds(LATEST_START_MS));
+    input.step = 'any';
+    input.value = String(seconds(cue.requestedStartMs));
+    input.setAttribute('aria-label', `Requested start for ${cue.label} in seconds`);
+    input.addEventListener('change', () => {
+      const ms = Math.round(input.valueAsNumber * 1000);
+      const focus = this.document.activeElement === input ? '.cue-start-input' : null;
+      if (!this.moveCue(index, ms, focus)) input.value = String(seconds(cue.requestedStartMs));
+    });
+    const time = this.el('label', 'cue-start-label');
+    time.append(input, this.el('span', 'subtext', 's'));
+    const remove = this.button('×', 'btn quiet sm cue-remove', () => {
+      this.setQueue(this.queue.filter((_, i) => i !== index));
+      const neighbor = this.sequence.children[Math.min(index, this.queue.length - 1)];
+      (neighbor?.querySelector('.cue-remove') || this.addButton).focus({ preventScroll: true });
+    });
+    remove.setAttribute('aria-label', `Remove ${cue.label} from the sequence`);
+    controls.append(time, remove);
+    if (cue.startMs > cue.requestedStartMs) {
+      controls.append(this.el('span', 'cue-wait subtext', `Plays at ${seconds(cue.startMs)} s`));
+    }
+    item.append(label, track, controls);
+    return item;
   }
 
   play(cues) {
     if (!this.state.stageReady || !cues.length) return;
     this.showError('');
-    this.send({ type: 'performance_play', cues: cues.map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })) });
+    this.send({ type: 'performance_play', cues: cues.map(({ id, intensity, startMs, requestedStartMs, holdMs }) => ({
+      id, intensity, startMs: requestedStartMs ?? startMs, holdMs,
+    })) });
   }
 
   renderButtons() {
@@ -182,9 +379,10 @@ export class PerformanceControls {
       button.classList.toggle('active', selected);
     }
     this.testButton.disabled = !this.selected || !this.state.stageReady;
-    this.addButton.disabled = !this.selected || this.queue.length >= 6;
+    this.addButton.disabled = !this.selected || this.queue.length >= QUEUE_LIMIT;
     this.playButton.disabled = !this.queue.length || !this.state.stageReady;
     this.stopButton.disabled = this.stopRehearsal.disabled = !this.state.activeId;
+    this.stopRehearsal.hidden = !this.state.activeId;
   }
 
   showError(message) {
@@ -196,7 +394,8 @@ export class PerformanceControls {
     this.state = state;
     const active = state.receipts.find(receipt => receipt.id === state.activeId);
     const playing = active?.cues.filter(cue => cue.status === 'playing').map(cue => cue.label).join(', ');
-    this.status.textContent = playing ? `Playing ${playing}` : active ? 'Waiting for stage…' : state.stageReady ? 'Stage ready' : 'Open Steve’s stage to test a cue.';
+    this.status.textContent = playing ? `Playing ${playing}` : active ? 'Waiting for stage…' : state.stageReady ? 'Stage ready' : 'Stage closed';
+    this.status.dataset.ready = String(state.stageReady);
     this.renderButtons();
     this.receipts.innerHTML = '';
     for (const receipt of state.receipts) {

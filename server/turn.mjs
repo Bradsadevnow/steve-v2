@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { getModelFacingCatalog, resolveModelPose } from './poses.mjs';
-import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callOpenAiChat, callOpenAiThinking, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import { SPEECH_TAGS, spokenWithTags, stripSpeechTags } from './voice-stream.mjs';
 import {
@@ -14,6 +14,7 @@ import {
   getIdentityAnchors,
   getIdentityContext,
   getLlmConfig,
+  THINKING_EFFORTS,
 } from './memory.mjs';
 import { applyAffectShift, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
@@ -33,6 +34,14 @@ let lastPrompt = null;
 export const getLastPrompt = () => lastPrompt;
 export const getConversationPrompt = () => CONVERSATION_CONTRACT; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
+// The provider's output limit includes the reasoning tokens and the final reply together.
+const THINKING_LIMITS = {
+  low: { tokens: 6000, timeoutMs: 120000 },
+  medium: { tokens: 12000, timeoutMs: 180000 },
+  high: { tokens: 24000, timeoutMs: 240000 },
+  xhigh: { tokens: 32000, timeoutMs: 300000 },
+  max: { tokens: 48000, timeoutMs: 360000 },
+};
 const RESPONSE_CONTRACT = [
   'Start with one JSON object. Put only Steve’s spoken dialogue in "response", with no activity labels.',
   'The stage handles speaking motion automatically. Choose a base pose that fits, or use neutral.',
@@ -166,6 +175,7 @@ export async function runGovernedTurn({
   onBrainUpdate,
   onProgress,
   thinking,
+  thinkingEffort,
   signal,
   retryId,
   gestureVariant,
@@ -174,6 +184,9 @@ export async function runGovernedTurn({
   const isRetry = retryId !== undefined;
   const operatorText = String(message || '').trim();
   if (!isRetry && openingContextId === undefined && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
+  if (thinkingEffort !== undefined && !THINKING_EFFORTS.includes(thinkingEffort)) {
+    return { ok: false, error: 'Choose a valid Thinking level.' };
+  }
   signal?.throwIfAborted();
   const selected = getCurrentActivity(sessionId);
   const retry = isRetry ? getDb().prepare('SELECT trigger, activity_context_id FROM behavior_turns WHERE id = ? AND session_id = ?')
@@ -191,20 +204,22 @@ export async function runGovernedTurn({
   try {
     onProgress?.({ type: 'turn_started', id: trace.id, attemptId: trace.attemptId, number: trace.number });
     return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
-      applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, signal, rehearsalCatalog });
+      applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog });
   } catch (error) {
     interruptBehaviorTurn(trace, Boolean(signal?.aborted), signal?.aborted ? 'Reply was interrupted.' : 'Turn failed before commit.');
     throw error;
   }
 }
 
-async function runAttempt({ trace, started, activity, sessionId, speaker, userText, applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, signal, rehearsalCatalog }) {
+async function runAttempt({ trace, started, activity, sessionId, speaker, userText, applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog }) {
   const isOpening = trace.trigger === 'activity_opening';
 
   const cfg = getLlmConfig();
   const openAi = getOpenAiConfig();
   const provider = openAi ? 'OpenAI' : 'Unsloth';
-  const enableThinking = typeof thinking === 'boolean' ? thinking : cfg.thinkingEnabled === true;
+  const effort = thinkingEffort ?? (typeof thinking === 'boolean' ? thinking ? 'low' : 'none' : cfg.thinkingEffort);
+  const enableThinking = effort !== 'none';
+  const summaryMode = Boolean(openAi && enableThinking);
 
   // 1. Record user turn in STM
   const db = getDb();
@@ -275,22 +290,26 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   let usage = {};
   let llmError = null;
   let reasoningText = '';
+  let reasoningSummary = '';
   let finishReason = null;
   let firstTextMs = null;
   const compositionStarted = performance.now();
 
   try {
-    const turnMaxTokens = Math.max(cfg.maxTokens || 1536, enableThinking ? 2400 : 1536);
+    const limits = summaryMode ? THINKING_LIMITS[effort] : enableThinking
+      ? { tokens: 2400, timeoutMs: 120000 } : { tokens: 1536, timeoutMs: 45000 };
     let streamedContent = '';
     let lastPreview = '';
     const options = {
       messages,
-      maxTokens: turnMaxTokens,
+      maxTokens: Math.max(cfg.maxTokens || 1536, limits.tokens),
       enableThinking,
-      timeoutMs: enableThinking ? 120000 : 45000,
+      thinkingEffort: effort,
+      timeoutMs: limits.timeoutMs,
       signal,
       onDelta: typeof onProgress === 'function' ? ({ contentDelta, reasoningDelta }) => {
-        if (enableThinking && reasoningDelta) onProgress({ type: 'thinking', delta: reasoningDelta });
+        if (enableThinking && reasoningDelta) onProgress({ type: 'thinking', delta: reasoningDelta,
+          ...(summaryMode && { source: 'summary' }) });
         if (contentDelta) {
           streamedContent += contentDelta;
           const text = extractDialoguePreview(streamedContent);
@@ -303,9 +322,11 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
         }
       } : undefined,
     };
-    const completion = openAi ? await callOpenAiChat(options, openAi) : await callUnslothChat(options);
+    const completion = summaryMode ? await callOpenAiThinking(options, openAi)
+      : openAi ? await callOpenAiChat(options, openAi) : await callUnslothChat(options);
     rawModelOutput = completion.content;
     reasoningText = completion.reasoning || '';
+    reasoningSummary = completion.reasoningSummary || '';
     finishReason = completion.finishReason;
     modelUsed = completion.model;
     usage = completion.usage;
@@ -315,6 +336,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   }
   signal?.throwIfAborted();
   const composition = { model: modelUsed || openAi?.chatModel || cfg.model || '', usage, promptVersion, enableThinking,
+    thinkingEffort: summaryMode ? effort : enableThinking ? 'low' : 'none', thinkingSummaryRequested: summaryMode,
     firstTextMs, durationMs: Math.round(performance.now() - compositionStarted), finishReason, failed: Boolean(llmError) };
   recordBehaviorEvent(trace, 'composition', composition);
 
@@ -428,6 +450,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       secondaryReaction: appraisal.secondaryReaction ?? null, searchKeywords: appraisal.keywords || [],
       gateDecision, rejectedCues: performanceProposal.rejected.length, recallCount: recalled.details.length, recallRefs: recalled.details,
       affectBefore: affectAtCommit, affectAfter: { ...affectAfter, mood: getAffectMoodLabel() }, commitMs: Math.round(performance.now() - started) };
+    if (reasoningSummary) recordBehaviorEvent(trace, 'reasoning_summary', { text: reasoningSummary, effort });
     commitBehaviorTurn(trace, assistantTurn.id, summary);
     db.exec('COMMIT');
     trace.committedAt = performance.now();
@@ -498,6 +521,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     pose: committedPose,
     response: finalResponse,
     spokenResponse,
+    ...(reasoningSummary && { reasoningSummary }),
     gateDecision,
     gateReason,
     affect: affectAfter,

@@ -134,6 +134,7 @@ const state = {
 let impulseTimer = null;
 const impulseReturnStack = [];
 const clients = new Set();
+let deckCockpit = null;
 // STEVE_VOICE_ENGINE: "vox" (default) streams VoxCPM2 while Steve writes; "clip" speaks one clip after
 // the reply; "off" keeps Steve silent.
 const voiceMode = ['vox', 'clip', 'off'].includes(process.env.STEVE_VOICE_ENGINE) ? process.env.STEVE_VOICE_ENGINE : 'vox';
@@ -778,19 +779,20 @@ const server = http.createServer(async (req, res) => {
         const { showId } = startShow(Number(makeShow[1]));
         return sendJson(res, 202, { ok: true, showId });
       }
-      const media = /^\/api\/dreams\/shows\/(\d+)\/scene-([1-4])\.(wav|png)$/.exec(pathname);
+      const media = /^\/api\/dreams\/shows\/(\d+)\/scene-([1-4])(?:(-detail)?\.png|\.wav)$/.exec(pathname);
       if (req.method === 'GET' && media) {
-        const [id, n, kind] = [Number(media[1]), Number(media[2]), media[3]];
-        const file = kind === 'wav' ? sceneAudioPath(id, n) : scenePicturePath(id, n);
+        const id = Number(media[1]), n = Number(media[2]);
+        const audio = pathname.endsWith('.wav');
+        const file = audio ? sceneAudioPath(id, n) : scenePicturePath(id, n, media[3] ? 'detail' : 'wide');
         if (!fsSync.existsSync(file)) return sendJson(res, 404, { ok: false, error: 'Nothing saved for that scene yet.' });
         const bytes = fsSync.readFileSync(file);
-        res.writeHead(200, { 'Content-Type': kind === 'wav' ? 'audio/wav' : 'image/png', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+        res.writeHead(200, { 'Content-Type': audio ? 'audio/wav' : 'image/png', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
         return res.end(bytes);
       }
       if (req.method === 'POST' && pathname === '/api/dreams/shows/stop') {
         return sendJson(res, 200, { ok: true, stopped: showPlayer.stop('Stopped from the cockpit.') });
       }
-      const show = /^\/api\/dreams\/shows\/(\d+)(?:\/(voice|play|pictures|scenes\/([1-4])\/(actions|image)))?$/.exec(pathname);
+      const show = /^\/api\/dreams\/shows\/(\d+)(?:\/(voice|play|pictures|scenes\/([1-4])\/(actions|image)(\/detail)?))?$/.exec(pathname);
       if (show) {
         const id = Number(show[1]);
         if (req.method === 'DELETE' && !show[2]) {
@@ -812,10 +814,10 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 202, { ok: true });
         }
         if (req.method === 'POST' && show[4] === 'image') {
-          startPainting(id, Number(show[3]));
+          startPainting(id, Number(show[3]), show[5] ? 'detail' : 'wide');
           return sendJson(res, 202, { ok: true });
         }
-        if (req.method === 'POST' && show[4] === 'actions') {
+        if (req.method === 'POST' && show[4] === 'actions' && !show[5]) {
           return sendJson(res, 200, { ok: true, show: await redoActions(id, Number(show[3])) });
         }
       }
@@ -882,6 +884,7 @@ const server = http.createServer(async (req, res) => {
         retryId: body.retry_id,
         speaker: body.speaker || 'Brad',
         thinking: body.thinking,
+        thinkingEffort: body.thinking_effort,
         signal: controller.signal,
         // Stream from GPT when the chat is streaming or the voice can follow along; otherwise keep the plain request.
         onProgress: (streaming || (voiceEngine.state === 'ready' && streamingStageLive())) ? (event) => {
@@ -982,6 +985,29 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/ptt') {
     broadcast({ type: 'ptt_toggle', source: 'streamdeck' });
     return sendJson(res, 200, { ok: true });
+  }
+  if (req.method === 'GET' && pathname === '/api/stream-deck') {
+    if (!isLocalDeckRequest(req)) return sendJson(res, 403, { ok: false, error: 'Stream Deck commands are local only.' });
+    try {
+      const action = reqUrl.searchParams.get('action');
+      if (action === 'quiet') {
+        const muted = stageSpeech.getState().enabled;
+        if (!stageSpeech.setMuted(muted)) return sendJson(res, 409, { ok: false, error: 'Enable Steve audio on the stage first.' });
+        if (muted) showPlayer.stop('Muted from the Stream Deck.');
+        return sendJson(res, 200, { ok: true, muted });
+      }
+      if (action !== 'draw' && action !== 'ptt') return sendJson(res, 400, { ok: false, error: 'Unknown Stream Deck command.' });
+      if (action === 'draw' && (chatsInProgress || showPlayer.status())) {
+        return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish before drawing.' });
+      }
+      const cockpit = deckCockpit?.readyState === 1 && deckCockpit.role === 'controls' ? deckCockpit
+        : [...clients].findLast(client => client.role === 'controls' && client.readyState === 1);
+      if (!cockpit) return sendJson(res, 409, { ok: false, error: 'Open Steve’s cockpit first.' });
+      cockpit.send(JSON.stringify({ type: action === 'draw' ? 'deck_draw' : 'ptt_toggle', source: 'streamdeck' }));
+      return sendJson(res, 202, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message || 'Invalid Stream Deck command.' });
+    }
   }
   if (req.method === 'GET' && pathname === '/api/stage') {
     if (!isLocalDeckRequest(req)) return sendJson(res, 403, { ok: false, error: 'Stream Deck camera keys are local only.' });
@@ -1102,11 +1128,17 @@ wss.on('connection', (ws) => {
       ws.performanceReady = ws.role === 'stage' && msg.performanceReady === true;
       ws.voiceStream = ws.role === 'stage' && msg.voiceStream === true;
       ws.visible = msg.visible !== false;
+      if (ws.role === 'controls' && msg.focused === true) deckCockpit = ws;
       broadcast({ type: 'presence', state });
       if (ws.role === 'controls' || ws.role === 'stage') {
         ws.send(JSON.stringify(stageSpeech.getState(ws.role === 'stage' ? ws : undefined)));
       }
       stagePerformance.notify();
+      return;
+    }
+
+    if (msg.type === 'deck_focus' && ws.role === 'controls') {
+      deckCockpit = ws;
       return;
     }
 
@@ -1185,6 +1217,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    if (ws === deckCockpit) deckCockpit = null;
     stageSpeech.disconnect(ws);
     clients.delete(ws);
     if (ws.role === 'stage') stagePerformance.disconnect(ws);

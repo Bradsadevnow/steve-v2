@@ -145,10 +145,15 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(collab.at(-1).data.receipt.promptVersion, openChatPromptVersion);
   assert.equal(collab.at(-1).data.receipt.reasoningText, 'Explore a stream idea.');
   assert.ok(collab.at(-1).data.brain.stmTurns.every(x => !x.content.includes('Explore a stream idea.')));
+  const savedLevel = await (await post('/api/llm/config', { thinkingEffort: 'xhigh' })).json();
+  assert.equal(savedLevel.brain.llm.thinkingEffort, 'xhigh');
+  const reloaded = await (await fetch(base + '/api/brain')).json();
+  assert.equal(reloaded.brain.llm.thinkingEffort, 'xhigh');
   await post('/api/llm/config', { thinkingEnabled: false });
   const fast = await chat({ speaker: 'Display Name Only' });
   assert.equal(requests.at(-1).enable_thinking, false);
   assert.equal(fast.at(-1).data.brain.llm.thinkingEnabled, false);
+  assert.equal(fast.at(-1).data.brain.llm.thinkingEffort, 'none');
   assert.equal(fast.at(-1).data.receipt.speaker, 'Display Name Only');
   assert.ok(requests.at(-1).messages.every(m => !m.content.includes('Display Name Only')));
   assert.equal(fast.at(-1).data.activity.activity_id, 'open_conversation');
@@ -402,6 +407,15 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     send(controls, { type: 'hello', role: 'controls' });
     send(stage, { type: 'hello', role: 'stage', performanceReady: true });
     await Promise.all([stageReady, initialStageVoice, initialCockpitVoice]);
+    for (const [action, type] of [['draw', 'deck_draw'], ['ptt', 'ptt_toggle']]) {
+      const key = nextStageEvent(controls, type);
+      assert.equal((await fetch(`${base}/api/stream-deck?action=${action}`)).status, 202);
+      assert.equal((await key).source, 'streamdeck');
+    }
+    assert.equal((await fetch(base + '/api/stream-deck?action=quiet')).status, 409);
+    assert.equal((await fetch(base + '/api/stream-deck?action=draw', {
+      headers: { Origin: 'https://example.invalid' },
+    })).status, 403);
     await post('/api/pose', { pose: 'neutral' });
     const speakingRoute = base + '/api/stage/speaking?reaction=';
     for (const reaction of ['amused', 'happy', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad']) {

@@ -1,8 +1,8 @@
 # Dream Theater: spec
 
-Steve tells one of his dreams on stage as a four-picture slideshow, in his own voice, acting it out with the same layered gestures he uses in chat.
+Steve tells one of his dreams on stage in four narrated scenes. New shows have a wide shot and a close-up for each scene. Older shows keep the pictures they already have.
 
-Status: built. Script, actions, voice, pictures, and the stage slideshow: per Brad, a frame in the bottom third. Each new picture starts with an entrance move for the scene's feeling plus a brow raise (`SCENE_ENTRANCES`), a glitter swirl and a star burst. Captions are still an option, not built. Brad's decisions are at the end.
+The slideshow lives in a frame in the bottom third. Each scene starts with an entrance move for its feeling plus a brow raise (`SCENE_ENTRANCES`), a glitter swirl and a star burst. The close-up dissolves in during that same performance.
 
 ## What it does
 
@@ -12,7 +12,7 @@ Status: built. Script, actions, voice, pictures, and the stage slideshow: per Br
    - the lines Steve says over that picture;
    - how he feels telling it (a reaction and an intensity);
    - his actions: 2–3 layered gestures on each sentence, from his real gesture catalog.
-3. Each image prompt goes to the OpenAI Images API, and each scene's lines go through Steve's voice engine.
+3. Each image prompt goes to the OpenAI Images API twice with different framing directions. Each scene's lines go through Steve's voice engine once.
 4. Everything is saved, so a show is made once and can be replayed for free.
 5. Brad presses **Play on stage**. The stage shows the slideshow while Steve narrates it and acts it out: lipsync, gestures landing on the sentence he's saying, a face for each scene, and sparkle.
 
@@ -60,7 +60,7 @@ The prompt rules:
 - **`lines` are Steve's own telling of the dream**, in the first person and conversational, like telling chat about a weird dream ("okay so I'm on this boat, right…"). Each scene's lines run about 25–50 words, so the whole show is about 45–80 seconds.
 - **Speech tags are allowed**, only from `SPEECH_TAGS`, and at most one per scene.
 - **Art style is fixed, ever and always: chibi and adorable.** The server owns one `HOUSE_STYLE` constant, something like *"chibi, adorable, soft rounded shapes, big sparkly eyes on any creature, pastel storybook colours, gentle glow, cozy and cute even when the dream is weird."* GPT never chooses the style. It supplies only `palette`, the colours and light for this dream, so each dream still has its own mood.
-- **The `image` text describes the scene, not a style.** The server builds the final prompt as `HOUSE_STYLE + palette + scene`, which keeps the four pictures looking like one set.
+- **The `image` text describes the scene.** The wide shot and close-up share the house style, palette, and scene description. The close-up focuses on a detail already in the description.
 - **Steve is never drawn.** Every picture is seen through his eyes: what he saw in the dream, not him seeing it. Steve the avatar is already on stage telling the story. At most his paws or hoodie sleeves may appear at the bottom edge of the frame, like a first-person view.
 - **Real people from the conversations never appear as recognisable people.** Brad or chat can show up only as silhouettes, symbols or stylised stand-ins, never by name, and nothing photoreal.
 - **No words, captions or logos inside the images.**
@@ -81,11 +81,11 @@ The server then validates and clamps:
 `generateDreamImage(prompt)` calls `POST https://api.openai.com/v1/images/generations` with the same key.
 
 - **Model:** a constant, `DREAM_IMAGE_MODEL`, defaulting to `gpt-image-2`. OpenAI has newer variants listed, so it's one line to change.
-- **Size and quality:** `1536x1024` landscape, to fit the stream tab, and `quality: "medium"`, which is a good speed/cost balance for four images.
-- **Requests:** all four are sent in parallel. Each times out after 120 s.
-- **Storage:** the returned base64 is saved to `data/dreams/shows/<showId>/scene-<n>.png`. `data/` stays out of Git, as always.
-- **Refusals:** if a scene is refused for content policy, GPT is asked once to rewrite only that `image` line more gently, and it's retried. If it still fails, that scene gets a soft gradient card in the mood's colour and the show still plays.
-- **Redo:** a **Redo picture** button on any scene regenerates just that image. Each redo costs one image.
+- **Size and quality** are `1536x1024` landscape and `quality: "medium"`.
+- **Requests** run across four scenes in parallel, with the wide shot followed by the close-up in each scene. Each request times out after 180 seconds.
+- **Storage** uses `scene-<n>.png` for the wide shot and `scene-<n>-detail.png` for the close-up in `data/dreams/shows/<showId>/`.
+- **Refusals** get one gentler rewrite. If a shot is still unavailable, the slideshow uses the other shot or a soft gradient card when both are missing.
+- **Redo** repaints one shot. A failed repaint keeps the saved picture.
 
 ## 3. The voice: pre-render, don't stream
 
@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS dream_shows (
   dream_id INTEGER NOT NULL REFERENCES dreams(id),
   status TEXT NOT NULL,          -- scripting | painting | voicing | ready | needs_voice | failed
   script_json TEXT,              -- { palette, scenes:[{ image, lines, reaction, intensity,
-                                 --   cues, rejectedCues, imageStatus, voiceMs, sentenceStartsMs }] }
+                                 --   cues, rejectedCues, imageStatus, detailShot, voiceMs, sentenceStartsMs }] }
   chat_model TEXT, image_model TEXT,
   error TEXT,
   created_at TEXT NOT NULL
@@ -130,16 +130,16 @@ CREATE TABLE IF NOT EXISTS dream_shows (
 
 | Method | Path | Does |
 | --- | --- | --- |
-| POST | `/api/dreams/:id/show` | Starts a show: script, then voice (pictures come in a later step). Returns `{ showId }` right away. |
+| POST | `/api/dreams/:id/show` | Starts a show. Once the script is ready, pictures and voice run in parallel. Returns `{ showId }` right away. |
 | GET | `/api/dreams` | As before, plus `shows`, `making`, `queued`, `playing` and `voiceReady`. |
 | POST | `/api/dreams/shows/:id/voice` | Record or re-record the voice. |
-| POST | `/api/dreams/shows/:id/pictures` | Paint every scene that has no picture yet, all four at once. |
-| POST | `/api/dreams/shows/:id/scenes/:n/image` | Redo one picture. |
+| POST | `/api/dreams/shows/:id/pictures` | Paint the missing shots the show was created for. |
+| POST | `/api/dreams/shows/:id/scenes/:n/image` | Repaint the wide shot. Add `/detail` to repaint the close-up. |
 | POST | `/api/dreams/shows/:id/scenes/:n/actions` | Redo one scene's actions. Lines and voice are kept. |
 | POST | `/api/dreams/shows/:id/play` | Play it on the stage. |
 | POST | `/api/dreams/shows/stop` | Stop a show that's playing. |
 | DELETE | `/api/dreams/shows/:id` | Delete the show and its files. The dream stays. |
-| GET | `/api/dreams/shows/:id/scene-:n.(wav\|png)` | A scene's recorded voice or picture. |
+| GET | `/api/dreams/shows/:id/scene-:n.(wav\|png)` | A scene's recorded voice or wide shot. Its close-up is at `scene-:n-detail.png`. |
 
 Rules for running shows:
 
@@ -150,15 +150,15 @@ Rules for running shows:
 
 ## 6. Dreams tab
 
-Each dream card gets a **Make a show** button. Dreams from consolidation already have one in progress or ready, because it was made automatically.
+The dream library shows the saved dreams and their show status. Selecting one opens its original story under **Read dream** and its show in a separate theater workspace. **Make a show** prepares a show for an older dream, and a version picker appears when a dream has more than one show.
 
 While a show is being made, the card shows its steps: *Writing the script… → Painting 1/4… → Recording his voice…*
 
 When it's ready, the card shows:
 
-- four thumbnails in a row, each with its lines under it;
+- paired thumbnails within each scene, with narration, local voice preview, and gestures under **Scene details**;
 - under each scene, its reaction as a feeling chip, plus its actions as small chips grouped by sentence (for example *1 · glance · brow raise* / *2 · palm up*), with any rejected cues struck through;
-- **Play on stage**, **Preview here** (plays the slideshow in the cockpit without the stage), **Redo picture** and **Redo actions** on hover, and **Delete show**.
+- **Play on stage**, **Redo** beside each shot, **Redo actions** by the scene, and **Delete show**.
 
 While it plays, the chip for each action lights up as it fires. That works through the existing performance receipts, the same way the Behavior tab shows chat gestures.
 
@@ -169,21 +169,19 @@ Sparkle: a burst when a show finishes, and the thumbnails shimmer in while they'
 The server sends the stage that owns audio a message:
 
 ```json
-{ "type": "dream_show", "showId": 3, "title": "…", "mood": "warm",
-  "scenes": [{ "image": "/dream-shows/3/scene-1.png", "audio": "/dream-shows/3/scene-1.wav", "ms": 14200, "lines": "…" }] }
+{ "type": "dream_show_start", "showId": 3, "title": "…",
+  "scenes": [{ "n": 1, "reaction": "curious", "image": "/api/dreams/shows/3/scene-1.png", "detailImage": "/api/dreams/shows/3/scene-1-detail.png" }] }
 ```
 
 The stage:
 
-1. Preloads all four images and WAVs, then fades in a **dream frame**:
-   - the picture fills the stage behind a soft vignette and drifting stars;
-   - Steve stays in front, shifted to one side and a little smaller, like a storyteller beside his slides.
-2. Plays each scene's WAV through the same audio path and analyser the voice uses, so **lipsync works unchanged**.
-3. Moves each picture slowly in and across (Ken Burns) and crossfades between them over about 0.8 s, timed to the end of each WAV.
+1. Preloads the pictures and fades in the dream frame at the bottom of the stage.
+2. Plays the saved narration through the same audio path and analyser as live voice, so lip sync follows it.
+3. Uses the narration's measured sentence breaks to dissolve into the close-up near the middle. The slideshow then crossfades at the next scene and fades out at the end. A failed image load skips that close-up.
 4. Sets the mood glitter to the show's mood, sends a speech swirl at each new scene, and twinkles the edges on every crossfade.
 5. **Acts each scene out** using the normal performance pipeline, one performance per scene:
-   - When a scene's audio actually starts, the stage sends `dream_scene { showId, scene }` back to the server.
-   - The server calls `stagePerformance.play(scene.cues, showTrace, { sentenceStartsMs: scene.sentenceStartsMs })`. Every stage gets the cues with the measured times, anchored to that moment, so gestures land on the sentence he's saying.
+   - The server announces `dream_scene` with the scene's narration duration and close-up timing. The audio-owning stage adjusts that timing to when the narration becomes audible.
+   - The server calls `stagePerformance.play` once for the scene, with its measured sentence times. Gestures follow the same audible sentence markers as live chat.
    - The same call path also gives receipts, the Behavior log and the cockpit's live chips for free.
    - At the same moment, the scene's `reaction`/`intensity` goes to the stage as a delivery (as `stage_delivery` does in chat). His face and afterglow follow each scene's feeling, and the upper-face split keeps lipsync clean.
    - A small built-in beat fires on every picture change: his eyes glance toward the new picture and back, then the scene's own cues start. It's skipped if that scene's first cue is already a gaze move.
@@ -198,7 +196,7 @@ Interruptions:
 
 ## 8. Cost and limits
 
-- One show is one GPT call plus four images, and more only on redo or a refusal retry.
+- A new show normally uses one GPT script call and eight images. Refusal retries and manual repaints can add image requests. Replays use the saved files.
 - Every consolidation dream makes a show automatically: that's 4 pictures per consolidation run. Brad has approved this cost.
 - Voice is local and free.
 
@@ -213,7 +211,7 @@ Interruptions:
 - Sentence times: a scene rendered as three phrases, with the second ending a sentence, gives `sentenceStartsMs` equal to the real sample offsets.
 - `dream_scene` calls `stagePerformance.play` with that scene's cues and measured times, and then the next scene replaces it. Stopping the show stops the performance.
 - Redo actions changes only that scene's `cues`. The image and WAV files are untouched.
-- Stage: the `dream_show` message builds four scenes with times from `ms`. A chat interrupt stops the show.
+- Stage: the `dream_show_start` message preloads the pictures. `dream_scene` puts the wide shot up and schedules the close-up. A chat interrupt stops the show and cancels the pending cut.
 
 ## Build order
 

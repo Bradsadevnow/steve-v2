@@ -8,8 +8,7 @@ import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
-import { RecallPanel } from '../public/js/recall-panel.js';
-import { ReactionsCard } from '../public/js/reactions-card.js';
+import { TurnDrawer } from '../public/js/turn-drawer.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
@@ -17,25 +16,30 @@ import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
-import { reactionCatalog } from '../server/reactions.mjs';
+import { reactionCatalog, scheduleCues } from '../server/reactions.mjs';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
 // test conversation to the user's real memory. This does not test layout.
 class Element {
   constructor() {
-    this.children = []; this.dataset = {}; this.style = {}; this.value = '';
+    this.children = []; this.dataset = {}; this.style = { setProperty(name, value) { this[name] = value; } }; this.value = '';
     this.textContent = ''; this.hidden = false; this.disabled = false; this.checked = false;
     this.classList = { toggle() {}, add() {}, remove() {} }; this.listeners = {};
   }
   addEventListener(type, fn) { this.listeners[type] = fn; }
   append(...elements) { this.children.push(...elements); }
   appendChild(element) { this.children.push(element); }
+  replaceChildren(...elements) { this.children = elements; }
+  get firstChild() { return this.children[0]; }
   set innerHTML(value) { this.children = []; this.html = value; }
   get innerHTML() { return this.html || ''; }
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
   querySelectorAll() { return []; }
+  querySelector() { return null; }
   focus() {}
+  setPointerCapture() {}
+  remove() {}
 }
 
 test('Reactions can find a movement through another body part it uses', () => {
@@ -84,21 +88,79 @@ test('the cockpit queues independent holds and sends the adjusted timing', () =>
   ]);
 });
 
-test('Recall puts sent memories first, distinguishes earlier turns, and clears with the chat', async (t) => {
+test('the Reactions timeline drops moves, preserves their requested timing, and previews the stage schedule', () => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
-  get('recall-body').innerHTML = '<p>Waiting for a reply.</p>';
-  const panel = new RecallPanel({ getElementById: get, createElement: () => new Element() });
+  const sent = [];
+  const catalog = reactionCatalog();
+  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element(), body: new Element() }, msg => sent.push(msg));
+  controls.setCatalog(catalog);
+  controls.setState({ stageReady: true, activeId: null, receipts: [] });
+  get('cue-timeline-axis').getBoundingClientRect = () => ({ left: 0, width: 600 });
+  const timeline = get('cue-timeline');
+  timeline.getBoundingClientRect = () => ({ left: 0, right: 600, top: 100, bottom: 200 });
+  const cueButton = id => get('reaction-cues').children.flatMap(group => group.children[1]?.children || [])
+    .find(button => button.dataset.cue === id);
+  const pointer = (x, y) => ({ clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0 });
+  const drag = (button, x, startX = 0) => {
+    button.listeners.pointerdown(pointer(startX, 0));
+    button.listeners.pointermove(pointer(x, 150));
+    button.listeners.pointerup(pointer(x, 150));
+  };
+
+  drag(cueButton('head_turn_left'), 0);
+  assert.equal(timeline.style['--cue-drop'], '0%');
+  assert.equal(controls.queue[0].startMs, 0);
+
+  drag(cueButton('head_shake'), 0);
+  assert.equal(controls.queue[1].requestedStartMs, 0);
+  assert.equal(controls.queue[1].startMs, controls.queue[0].durationMs);
+
+  drag(cueButton('eyes_glance_left'), 20);
+  assert.equal(controls.queue[2].startMs, 200, 'a compatible move may overlap');
+
+  const bar = get('cue-sequence').children[1].children[1].children[0];
+  const originalTime = controls.queue[1].startMs;
+  drag(bar, 250, originalTime / 10);
+  assert.equal(controls.queue[1].requestedStartMs, 2500);
+  assert.equal(controls.queue[1].startMs, 2500);
+  get('play-cues').listeners.click();
+  const preview = controls.queue.map(cue => [cue.id, cue.startMs]).sort((a, b) => a[1] - b[1]);
+  assert.deepEqual(scheduleCues(sent.at(-1).cues).map(cue => [cue.id, cue.startMs]), preview);
+
+  const remove = get('cue-sequence').children[0].children[2].children[1];
+  remove.listeners.click();
+  assert.deepEqual(controls.queue.map(cue => cue.id), ['head_shake', 'eyes_glance_left']);
+});
+
+test('the turn drawer keeps recall and cue outcomes together and ignores stale replies', async (t) => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const counts = [];
+  const drawer = new TurnDrawer({ getElementById: get, createElement: () => new Element() }, {
+    onCount: (id, count) => counts.push([id, count]),
+  });
+  get('turn-drawer').hidden = true;
   let finish;
   t.mock.method(globalThis, 'fetch', url => {
+    if (url === '/api/behavior') return Promise.resolve(Response.json({
+      ok: true,
+      turns: [{ id: 'latest', number: 29, status: 'committed', reaction: 'amused', stimulus: "What's my name?" }],
+    }));
     if (url.endsWith('/older')) return new Promise(resolve => { finish = resolve; });
     return Promise.resolve(Response.json({
-      ok: true, turn: { attempt_id: 'latest', activity_label: 'Defend a Position' },
+      ok: true, turn: { attempt_id: 'latest', activity_label: 'Defend a Position', thinkingSummaryRequested: true },
       dialogue: [{ role: 'user', content: "What's my name?" }],
       events: [
+        { kind: 'gate', attempt_id: 'latest', data: { cues: [{ id: 'smile' }, { id: 'head_tilt' }] } },
+        { id: 9, kind: 'performance', attempt_id: 'latest', data: { cues: [{ id: 'smile', status: 'queued' }] } },
+        { kind: 'reasoning_summary', attempt_id: 'latest', data: { effort: 'high', text: 'Use a short answer.' } },
         { kind: 'appraisal', attempt_id: 'latest', data: { situation: 'An airplane argument' } },
         { kind: 'recall', attempt_id: 'latest', data: { candidates: 1, selected: [
           { id: 14, bucket: 'topic', kind: 'fact', text: "The user's name is Brad." },
@@ -107,27 +169,93 @@ test('Recall puts sent memories first, distinguishes earlier turns, and clears w
     }));
   });
   const current = { id: 'latest', number: 29 };
-  panel.observeLatest(current);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(get('recall-turn').textContent, 'Latest turn #29');
+  await drawer.showHistory();
+  assert.equal(get('turn-drawer-title').textContent, 'Recent turns');
+  assert.equal(get('turn-drawer-history').children[0].children[1].textContent, "What's my name?");
+  const loadingCurrent = drawer.show(current);
+  drawer.setPlayback('latest', { eventId: 10, cues: [{ id: 'smile', status: 'played' }, { id: 'head_tilt', status: 'skipped' }] });
+  await loadingCurrent;
+  assert.equal(get('turn-drawer-number').textContent, 'Turn #29');
+  assert.equal(get('turn-drawer-thinking-title').textContent, 'Reasoning summary · High');
+  assert.equal(get('turn-drawer-thinking-text').textContent, 'Use a short answer.');
+  assert.equal(get('turn-drawer-thinking').hidden, false);
+  const stage = get('turn-drawer-stage');
+  assert.equal(stage.children[1].textContent, '2 selected · 1 played');
+  assert.deepEqual(stage.children[2].children.map(cue => cue.children[1].textContent), ['Played', 'Skipped']);
+  assert.deepEqual(counts.at(-1), ['latest', 2]);
+  drawer.setPlayback('newer', { eventId: 11, cues: [{ id: 'wink', status: 'played' }] });
+  assert.equal(stage.children[1].textContent, '2 selected · 1 played');
   const body = get('recall-body');
-  assert.equal(body.children[0].textContent, "You: What's my name?");
-  assert.equal(body.children[1].textContent, 'Activity on this turn · Defend a Position');
+  assert.equal(body.children[1].textContent, "You: What's my name?");
+  assert.equal(body.children[2].textContent, 'Activity on this turn · Defend a Position');
   const topic = body.children.find(node => node.children[0]?.textContent === 'On topic · words and meaning');
   const interpretation = body.children.find(node => node.children[0]?.textContent === 'How Steve read this turn');
   assert.equal(topic.children[1].children[0].textContent, "The user's name is Brad.");
   assert.ok(body.children.indexOf(topic) < body.children.indexOf(interpretation));
-  body.scrollTop = 250;
-  const loading = panel.show({ id: 'older', number: 28 });
-  assert.equal(get('recall-turn').textContent, 'Earlier turn #28');
-  assert.equal(get('recall-latest').hidden, false);
-  assert.equal(body.scrollTop, 0);
-  assert.equal(body.children[0].textContent, 'Loading recall…');
-  panel.observeLatest(null);
+  get('turn-drawer-scroll').scrollTop = 250;
+  const loading = drawer.show({ id: 'older', number: 28 });
+  assert.equal(get('turn-drawer-number').textContent, 'Turn #28');
+  assert.equal(get('turn-drawer-scroll').scrollTop, 0);
+  assert.equal(get('turn-drawer-status').textContent, 'Loading turn…');
+  drawer.close();
   finish(Response.json({ ok: true, events: [] }));
   await loading;
-  assert.equal(get('recall-turn').textContent, '');
-  assert.equal(body.innerHTML, '<p>Waiting for a reply.</p>');
+  assert.equal(get('turn-drawer').hidden, true);
+  assert.equal(drawer.shown, null);
+  assert.equal(get('turn-drawer-stage').hidden, true);
+});
+
+test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const dreams = new DreamControls({ getElementById: get, createElement: () => new Element() });
+  const createdAt = '2026-12-05T18:30:00.000Z';
+  const dream = (id, title) => ({ id, title, createdAt, dream: 'Somewhere among the stars.', motifs: [], runId: id, turnCount: 12 });
+  const scene = { n: 1, image: 'Stars riding a ferry', imageStatus: 'ready', paintedAt: createdAt,
+    lines: 'The stars had their own ferry.', reaction: 'amused', intensity: 3, cues: [], hasVoice: true, voiceMs: 4000 };
+  const show = (id, dreamId, shot) => ({ id, dreamId, createdAt, status: 'ready', scenes: [shot] });
+  const current = show(5, 3, { ...scene, detailShot: { imageStatus: 'pending', painting: true } });
+  const legacy = show(4, 3, scene);
+  dreams.state = { dreams: [dream(3, 'Star ferry'), dream(2, 'Quieter dream')], shows: [current, legacy],
+    available: true, dreaming: [], failures: [] };
+  dreams.render();
+  assert.equal(get('dream-selected-title').textContent, 'Star ferry');
+  assert.equal(get('dream-version-picker').hidden, false);
+  assert.equal(get('dream-version').value, '5');
+  assert.equal(get('dream-scenes').children[0].children[1].children.length, 2);
+  get('dream-version').value = '4';
+  get('dream-version').listeners.change();
+  const row = get('dream-scenes').children[0];
+  const details = row.children[2];
+  const audio = details.children[2];
+  details.open = true;
+  audio.currentTime = 1.5;
+  let pauses = 0;
+  audio.pause = () => { pauses++; };
+  assert.equal(row.children[1].children.length, 1, 'older versions keep their single picture');
+
+  dreams.state = { ...dreams.state, dreams: [dream(6, 'New dream'), ...dreams.state.dreams],
+    shows: [show(7, 3, scene), current, legacy], playing: { showId: 5, scene: 1, of: 4 } };
+  dreams.render();
+  assert.equal(get('dream-selected-title').textContent, 'Star ferry', 'new dreams do not steal selection');
+  assert.equal(get('dream-version').value, '4', 'new versions do not steal selection');
+  assert.equal(get('dream-stop').hidden, false, 'the playing show can be stopped from another version');
+  assert.equal(get('dream-scenes').children[0], row);
+  assert.equal(details.children[2], audio);
+  assert.equal(details.open, true);
+  assert.equal(audio.currentTime, 1.5);
+  assert.equal(pauses, 0);
+
+  get('dream-archive').children[2].listeners.click();
+  assert.equal(get('dream-selected-title').textContent, 'Quieter dream');
+  assert.match(get('dream-show-status').textContent, /No show/);
+  assert.equal(get('dream-version-picker').hidden, true);
+  assert.equal(pauses, 1, 'navigating away stops a local preview');
+  get('dream-archive').children[1].listeners.click();
+  assert.equal(get('dream-version').value, '4');
 });
 
 test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
@@ -338,7 +466,7 @@ test('stage Mood demo changes only the preview and restores the latest live affe
 test('cockpit streams previews and thinking, keeps controls consistent, and handles interruption', async () => {
   const elements = new Map();
   const el = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
-  let brain = { llm: { thinkingEnabled: true }, stmTurns: [], proposals: [], facts: [], dreams: [], receipts: [],
+  let brain = { llm: { thinkingEnabled: true, liveProvider: 'openai', sleepThresholdTokens: 10000, autoSleep: false }, stmTurns: [], proposals: [], facts: [], dreams: [], receipts: [],
     identityContext: 'Fixture identity notes',
     activity: { activity_id: 'open_conversation', activity_context_id: 'first', label: 'Open Conversation', context: { summary: 'Open conversation.', data: {} } },
     activities: [{ id: 'open_conversation', label: 'Open Conversation', actions: [] }, { id: 'premise_deck', label: 'Premise Deck', version: 3, canOpen: true, actions: [{ id: 'draw', label: 'Draw premise' }] }, { id: 'conversation_starters', version: 1, topicOptions: { defaults: ['space'], topics: [{ id: 'space', label: 'Space', count: 10 }] } }] };
@@ -347,10 +475,11 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   let sent;
   const activityCalls = [];
   const clearCalls = [];
+  const settingsCalls = [];
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, RecallPanel, ReactionsCard, MemoryGraph, memoryLabel,
+    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf,
@@ -368,6 +497,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
       if (url.startsWith('/api/behavior/') && !options) return Response.json({ ok: true, events: [] });
       const body = JSON.parse(options.body);
       if (url === '/api/llm/config') {
+        settingsCalls.push(body);
         brain = { ...brain, llm: { ...brain.llm, ...body } };
         return Response.json({ ok: true, brain });
       }
@@ -409,12 +539,23 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   ctx.renderBrain(brain);
   assert.equal(el('steve-affect').hidden, true, 'a snapshot without affect hides stale values');
   assert.equal(el('thinking-options').hidden, false);
-  assert.equal(el('toggle-thinking').checked, true);
+  assert.equal(el('thinking-effort').value, 'low');
+  assert.equal(el('live-model-status').textContent, 'OpenAI');
+  el('llm-threshold').value = '12000';
+  el('llm-threshold').valueAsNumber = 12000;
+  el('llm-threshold').listeners.input();
+  brain = { ...brain, llm: { ...brain.llm, autoSleep: true } };
+  ctx.renderBrain(brain);
+  assert.equal(el('llm-threshold').value, '12000', 'refresh keeps the budget draft');
+  assert.equal(el('toggle-autosleep').checked, true, 'refresh updates untouched fields');
+  await el('memory-preferences').listeners.submit({ preventDefault() {} });
+  assert.deepEqual(settingsCalls.at(-1), { sleepThresholdTokens: 12000 });
+  assert.equal(el('memory-settings-status').textContent, 'Saved');
   el('chat-input').value = 'A new stream idea';
   const pending = ctx.sendChat();
   await ctx.sendChat();
   assert.equal(chatCalls, 1, 'double-submit stays disabled');
-  assert.equal(sent.thinking, true);
+  assert.equal(sent.thinking_effort, 'low');
   assert.equal(sent.opening_context_id, undefined);
   assert.equal(sent.message, 'A new stream idea');
   assert.equal(sent.stream, true);
@@ -449,22 +590,39 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('conversation').hidden, false);
   assert.equal(el('chat-live').hidden, false, 'tab changes keep the stream in the same composer');
   assert.equal(el('live-dialogue').textContent, 'We could try ');
-  brain = { ...brain, affect: { mood: 'warm', valence: 0.53, arousal: 0.41, irritation: 0.05 }, stmTurns: [{ id: 1, role: 'user', content: 'A new stream idea' }, { id: 2, role: 'assistant', pose: 'happy', content: 'We could try a hoodie courtroom.' }], receipts: [{ kind: 'chat_turn', turnIds: [1, 2], reasoningText: 'Consider a hoodie bit.' }] };
+  brain = {
+    ...brain,
+    affect: { mood: 'warm', valence: 0.53, arousal: 0.41, irritation: 0.05 },
+    stmTurns: [
+      { id: 1, role: 'user', content: 'A new stream idea' },
+      { id: 2, role: 'assistant', pose: 'happy', content: 'We could try a hoodie courtroom.',
+        trace_id: 'hoodie', trace_number: 42, trace_reaction: 'amused' },
+    ],
+    replyPlayback: { eventId: 1, cues: [{ id: 'smile', status: 'queued' }, { id: 'head_tilt', status: 'queued' }] },
+    receipts: [{ kind: 'chat_turn', turnIds: [1, 2], model: 'gpt-5.6-terra' }],
+  };
   ctx.renderBrain(brain); // websocket update arriving before the final HTTP event
   assert.equal(el('chat-live').hidden, false);
   assert.equal(el('steve-affect').hidden, false);
   assert.equal(el('steve-valence-meter').value, 0.53);
   assert.equal(el('steve-arousal-value').textContent, '0.41');
   assert.equal(el('steve-irritation-value').textContent, '0.05');
-  emit('done', { ok: true, pose: 'happy', gateDecision: 'ACCEPT', receipt: { finishReason: 'stop' }, brain });
+  emit('done', { ok: true, pose: 'happy', gateDecision: 'ACCEPT', receipt: { finishReason: 'stop' }, brain,
+    reasoningSummary: 'Consider a hoodie bit.', traceId: 'hoodie' });
   controller.close(); await pending;
   assert.equal(el('chat-input').value, '');
   assert.equal(el('send-chat-btn').disabled, false);
   assert.equal(el('chat-live').hidden, true);
   assert.equal(el('thinking-text').textContent, 'Consider a hoodie bit.');
+  assert.equal(el('last-reply-model').textContent, 'gpt-5.6-terra');
   assert.equal(el('chat-log').children.length, 2);
-  el('toggle-thinking').checked = false; await ctx.setThinking();
-  assert.equal(brain.llm.thinkingEnabled, false);
+  const [replyHead, replyBody, replyLink] = el('chat-log').children[1].children;
+  assert.equal(replyHead.children[0].textContent, 'Steve');
+  assert.equal(replyBody.textContent, 'We could try a hoodie courtroom.');
+  assert.equal(replyLink.firstChild.textContent, 'Amused · 2 gestures');
+  assert.equal(replyLink['aria-controls'], 'turn-drawer');
+  el('thinking-effort').value = 'none'; await ctx.setThinking();
+  assert.equal(brain.llm.thinkingEffort, 'none');
   el('chat-input').value = 'Try another idea';
   const interrupted = ctx.sendChat();
   emit('dialogue', { text: 'unfinished' });
@@ -486,7 +644,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(chatCalls, 3, 'the draw requests one streamed opening');
   assert.equal(sent.opening_context_id, brain.activity.activity_context_id);
   assert.equal(sent.message, undefined);
-  assert.equal(sent.thinking, false);
+  assert.equal(sent.thinking_effort, 'none');
   assert.equal(el('starter-draw').disabled, true);
   assert.equal(el('starter-repeat').disabled, true);
   assert.equal(el('live-user-bubble').hidden, true, 'Steve opens without flashing the card in chat');

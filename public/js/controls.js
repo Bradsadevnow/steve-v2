@@ -4,8 +4,7 @@ import { SteveSidebar } from './steve-sidebar.js';
 import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
 import { DreamControls } from './dream-controls.js';
-import { RecallPanel } from './recall-panel.js';
-import { ReactionsCard } from './reactions-card.js';
+import { TurnDrawer } from './turn-drawer.js';
 import { MemoryGraph, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 import { ConsolidationPanel } from './consolidation-panel.js';
@@ -15,9 +14,9 @@ import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLeve
 
 initSparkle();
 const SPARKLE_HELP = {
-  off: 'No glitter or motion. Everything still works the same.',
-  cozy: 'Drifting stars, a glitter trail behind your cursor, little bursts when Steve replies, and some wiggle.',
-  max: 'All of it, bigger, with an extra-thick glitter trail.',
+  off: 'Decorative sparkle is off.',
+  cozy: 'Soft stars, a cursor trail, and small bursts.',
+  max: 'Brighter bursts and a thicker glitter trail.',
 };
 const sparkleButtons = document.querySelectorAll('[data-sparkle-level]');
 function renderSparkleLevel() {
@@ -64,7 +63,8 @@ const activityLabel = document.getElementById('activity-label');
 const starterError = document.getElementById('starter-error');
 let activityBusy = false;
 let clearBusy = false;
-const thinkingToggle = document.getElementById('toggle-thinking');
+const thinkingEffort = document.getElementById('thinking-effort');
+const thinkingLevelNote = document.getElementById('thinking-level-note');
 const thinkingPanel = document.getElementById('thinking-panel');
 const thinkingSummary = document.getElementById('thinking-summary');
 const thinkingText = document.getElementById('thinking-text');
@@ -75,17 +75,16 @@ const liveUserLabel = document.getElementById('live-user-label');
 const liveLabel = document.getElementById('live-label');
 const liveDialogue = document.getElementById('live-dialogue');
 
-// Stage & LLM
-const llmStatus = document.getElementById('llm-status');
+// Settings
 const liveModelStatus = document.getElementById('live-model-status');
-const llmBaseUrl = document.getElementById('llm-base-url');
-const llmApiKey = document.getElementById('llm-api-key');
-const llmModel = document.getElementById('llm-model');
+const lastReplyModel = document.getElementById('last-reply-model');
+const memoryPreferences = document.getElementById('memory-preferences');
+const memorySettingsStatus = document.getElementById('memory-settings-status');
 const llmThreshold = document.getElementById('llm-threshold');
 const toggleAutoSleep = document.getElementById('toggle-autosleep');
-const detectedModelsRow = document.getElementById('detected-models-row');
-const testLlmBtn = document.getElementById('test-llm-btn');
-const saveLlmBtn = document.getElementById('save-llm-btn');
+const saveMemoryBtn = document.getElementById('save-memory-settings');
+const memorySettingsDraft = new Map();
+let memorySettingsSaving = false;
 
 const toggleBlink = document.getElementById('toggle-blink');
 const toggleIdle = document.getElementById('toggle-idle');
@@ -129,10 +128,11 @@ let poses = {};
 let poseOrder = [];
 let currentState = null;
 let currentBrain = null;
-let llmFormInitialized = false;
 let chatInFlight = false;
 let preferencesBusy = false;
 let thinkingDraft = '';
+let thinkingIsSummary = false;
+let recentReasoning = null;
 let dialogueDraft = '';
 let previewFrame = null;
 
@@ -140,7 +140,7 @@ function syncChatAvailability() {
   sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy;
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight;
-  thinkingToggle.disabled = chatInFlight || preferencesBusy;
+  thinkingEffort.disabled = chatInFlight || preferencesBusy || !currentBrain?.llm;
   sleepBtn.disabled = chatInFlight || Boolean(currentBrain?.sleepRunning);
   starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy);
 }
@@ -192,8 +192,20 @@ const behaviorPanel = document.getElementById('behavior-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
-const recallPanel = new RecallPanel(document);
-const reactionsCard = new ReactionsCard(document, { onSelect: turn => recallPanel.show(turn) });
+const turnCueCounts = new Map();
+const turnDrawer = new TurnDrawer(document, {
+  onInspect: id => behavior.openDetail(id),
+  onChange: () => {
+    for (const button of chatLog.querySelectorAll('[data-turn-id]')) {
+      button.setAttribute('aria-expanded', String(button.dataset.turnId === turnDrawer.shown?.id));
+    }
+  },
+  onCount: updateChatCueCount,
+  restoreFocus: opener => {
+    const button = [...chatLog.querySelectorAll('[data-turn-id]')].find(button => button.dataset.turnId === opener?.dataset.turnId);
+    (button || chatInput).focus({ preventScroll: true });
+  },
+});
 const memoryGraph = new MemoryGraph(document, {
   renderDetails: renderMemoryDetails,
   reload: () => reloadMemory(),
@@ -251,13 +263,15 @@ for (const button of document.querySelectorAll('[data-collapse]')) {
 }
 const expandCard = id => setCollapsed(id, false);
 
-const steveSidebar = new SteveSidebar(document, id => behavior.openDetail(id));
+const steveSidebar = new SteveSidebar(document, (id, number, opener) => turnDrawer.show({ id, number }, opener));
 const settingsPanel = document.getElementById('settings-panel');
-const stageSettings = document.getElementById('stage-settings');
+const diagnosticsSettings = document.getElementById('settings-diagnostics');
+const poseSettings = document.getElementById('pose-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
 
 function showView(view) {
   const atBottom = conversation.hidden || isChatAtBottom();
+  if (view !== 'chat') turnDrawer.close({ focus: false });
   workspace.dataset.view = view;
   conversation.hidden = view !== 'chat';
   memoryPanel.hidden = view !== 'memory';
@@ -411,10 +425,14 @@ function renderState(state, clients) {
 
   if (state.stage) {
     for (const btn of document.querySelectorAll('[data-bg]')) {
-      btn.classList.toggle('active', btn.dataset.bg === state.stage.background);
+      const active = btn.dataset.bg === state.stage.background;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     }
     for (const btn of document.querySelectorAll('[data-cam]')) {
-      btn.classList.toggle('active', btn.dataset.cam === state.stage.cameraPreset);
+      const active = btn.dataset.cam === state.stage.cameraPreset;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     }
     toggleBlink.checked = Boolean(state.stage.autoBlink);
     toggleIdle.checked = Boolean(state.stage.idleMotion);
@@ -426,9 +444,27 @@ function renderState(state, clients) {
   renderHistory(state.history || []);
 }
 
+function replyDetailsLabel(reaction, count, effort) {
+  const label = reaction ? reaction.charAt(0).toUpperCase() + reaction.slice(1) : 'Turn details';
+  return [label, count ? `${count} ${count === 1 ? 'gesture' : 'gestures'}` : null,
+    effort && effort !== 'none' ? 'Thinking' : null].filter(Boolean).join(' · ');
+}
+
+function updateChatCueCount(id, count) {
+  if (!id || !Number.isInteger(count) || !currentBrain?.stmTurns?.some(turn => turn.trace_id === id)) return;
+  turnCueCounts.set(id, count);
+  const button = [...chatLog.querySelectorAll('[data-turn-id]')].find(button => button.dataset.turnId === id);
+  if (button) button.firstChild.textContent = replyDetailsLabel(button.dataset.reaction, count, button.dataset.effort);
+}
+
 function renderChat(turns = []) {
   const atBottom = isChatAtBottom();
+  const focusedTurnId = document.activeElement?.dataset.turnId;
   chatLog.innerHTML = '';
+  const traceIds = new Set(turns.map(turn => turn.trace_id));
+  for (const id of turnCueCounts.keys()) {
+    if (!traceIds.has(id)) turnCueCounts.delete(id);
+  }
   const visibleTurns = turns.filter(turn => !(turn.role === 'system'
     && ['conversation_starters', 'premise_deck'].includes(turn.activity_id || turn.activity?.activity_id)));
   if (!visibleTurns.length) {
@@ -440,7 +476,7 @@ function renderChat(turns = []) {
   }
 
   for (const t of visibleTurns) {
-    const bubble = document.createElement('div');
+    const bubble = document.createElement('article');
     const isEvent = t.role === 'system';
     bubble.className = `chat-bubble ${isEvent ? 'event' : t.role === 'assistant' ? 'assistant' : 'user'}`;
 
@@ -450,32 +486,42 @@ function renderChat(turns = []) {
     const activityName = t.activity?.label || 'Activity unknown';
     who.textContent = isEvent ? activityName : t.role === 'assistant' ? 'Steve' : 'You';
     who.title = t.role === 'assistant' ? `${activityName} · Reply pose: ${t.pose || 'neutral'}` : activityName;
-    const ts = document.createElement('span');
+    const ts = document.createElement('time');
+    if (t.created_at) ts.dateTime = t.created_at;
     ts.textContent = t.created_at ? new Date(t.created_at).toLocaleTimeString() : '';
     head.append(who, ts);
-    if (t.role === 'assistant' && t.trace_id) {
-      const inspect = document.createElement('button');
-      inspect.type = 'button';
-      inspect.className = 'turn-inspect';
-      inspect.textContent = t.trace_reaction || 'Turn details';
-      if (t.trace_reaction) inspect.dataset.feeling = feelingOf(t.trace_reaction);
-      inspect.setAttribute('aria-label', `Inspect turn ${t.trace_number}${t.trace_reaction ? `, ${t.trace_reaction}` : ''}`);
-      inspect.addEventListener('click', () => behavior.openDetail(t.trace_id));
-      const recallButton = document.createElement('button');
-      recallButton.type = 'button';
-      recallButton.className = 'turn-inspect turn-recall';
-      recallButton.textContent = 'Recall';
-      recallButton.setAttribute('aria-label', `Show recall for turn ${t.trace_number}`);
-      recallButton.addEventListener('click', () => recallPanel.show({ id: t.trace_id, number: t.trace_number }));
-      head.append(recallButton, inspect);
-    }
 
     const body = document.createElement('div');
     body.className = 'chat-body';
     body.textContent = String(t.content || '');
 
     bubble.append(head, body);
+    let inspect;
+    if (t.role === 'assistant' && t.trace_id) {
+      inspect = document.createElement('button');
+      inspect.type = 'button';
+      inspect.className = 'turn-link chat-turn-link';
+      inspect.dataset.turnId = t.trace_id;
+      inspect.dataset.reaction = t.trace_reaction || '';
+      inspect.dataset.effort = t.trace_thinking_effort || '';
+      if (t.trace_reaction) inspect.dataset.feeling = feelingOf(t.trace_reaction);
+      inspect.setAttribute('aria-controls', 'turn-drawer');
+      inspect.setAttribute('aria-expanded', String(turnDrawer.shown?.id === t.trace_id));
+      inspect.setAttribute('aria-description', `Show details for turn ${t.trace_number}`);
+      const label = document.createElement('span');
+      label.textContent = replyDetailsLabel(t.trace_reaction, turnCueCounts.get(t.trace_id), t.trace_thinking_effort);
+      const arrow = document.createElement('span');
+      arrow.textContent = '›';
+      arrow.setAttribute('aria-hidden', 'true');
+      inspect.append(label, arrow);
+      inspect.addEventListener('click', () => {
+        if (turnDrawer.shown?.id === t.trace_id) turnDrawer.close();
+        else void turnDrawer.show({ id: t.trace_id, number: t.trace_number }, inspect);
+      });
+      bubble.append(inspect);
+    }
     chatLog.appendChild(bubble);
+    if (inspect && t.trace_id === focusedTurnId) inspect.focus({ preventScroll: true });
   }
   if (atBottom) scrollToLatest();
 }
@@ -828,53 +874,62 @@ async function clearChat(disposition) {
 }
 
 async function setThinking() {
-  const requested = thinkingToggle.checked;
+  const requested = thinkingEffort.value;
+  renderThinkingLevel();
   preferencesBusy = true;
   syncChatAvailability();
   chatError.textContent = '';
   try {
     const res = await fetch('/api/llm/config', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ thinkingEnabled: requested }),
+      body: JSON.stringify({ thinkingEffort: requested }),
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save thinking preference.');
-    if (data.brain) renderBrain(data.brain);
+    if (data.brain?.llm?.thinkingEffort !== requested) throw new Error('Restart Steve’s server to save Thinking levels.');
+    renderBrain(data.brain);
   } catch (err) {
-    thinkingToggle.checked = !requested;
     chatError.textContent = String(err);
   } finally {
     preferencesBusy = false;
+    syncThinkingLevel();
     syncChatAvailability();
   }
+}
+
+function syncThinkingLevel() {
+  const llm = currentBrain?.llm;
+  if (!llm || preferencesBusy) return;
+  thinkingEffort.value = llm.thinkingEffort ?? (llm.thinkingEnabled ? 'low' : 'none');
+  renderThinkingLevel();
+}
+
+function renderThinkingLevel() {
+  const option = thinkingEffort.selectedOptions?.[0];
+  if (option) thinkingLevelNote.textContent = `${option.dataset.effort} · ${option.dataset.note}`;
 }
 
 function renderBrain(brain) {
   if (!brain) return;
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
-  recallPanel.observeLatest(latest ? { id: latest.trace_id, number: latest.trace_number } : null);
-  if (latest) reactionsCard.observeLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
+  if (!latest && currentBrain?.stmTurns?.some(turn => turn.trace_id)) turnDrawer.close({ focus: false });
   currentBrain = brain;
+  if (latest) updateChatCueCount(latest.trace_id, brain.replyPlayback?.cues?.length);
   renderActivity(brain);
 
   if (brain.llm) {
-    thinkingToggle.checked = brain.llm.thinkingEnabled === true;
-    liveModelStatus.hidden = brain.llm.liveProvider !== 'openai';
-    liveModelStatus.textContent = liveModelStatus.hidden ? '' : 'OpenAI handles live chat. Unsloth handles Sleep.';
-  }
-
-  if (brain.llm && !llmFormInitialized) {
-    llmFormInitialized = true;
-    llmBaseUrl.value = brain.llm.baseUrl || 'http://127.0.0.1:8888/v1';
-    llmModel.value = brain.llm.model || '';
-    llmThreshold.value = String(brain.llm.sleepThresholdTokens || llmThreshold.defaultValue);
-    toggleAutoSleep.checked = Boolean(brain.llm.autoSleep);
-    if (brain.llm.hasApiKey) {
-      llmApiKey.placeholder = `Saved (${brain.llm.apiKeyMasked})`;
+    syncThinkingLevel();
+    liveModelStatus.textContent = brain.llm.liveProvider === 'openai' ? 'OpenAI'
+      : brain.llm.liveProvider === 'unsloth' ? 'Local fallback' : '—';
+    if (!memorySettingsDraft.has('sleepThresholdTokens')) {
+      llmThreshold.value = String(brain.llm.sleepThresholdTokens ?? llmThreshold.defaultValue);
     }
+    if (!memorySettingsDraft.has('autoSleep')) toggleAutoSleep.checked = Boolean(brain.llm.autoSleep);
+    syncMemorySettings();
   }
+  lastReplyModel.textContent = brain.receipts?.find(receipt => receipt.kind === 'chat_turn')?.model || '—';
 
   if (brain.affect) {
     moodPill.textContent = brain.affect.mood || 'steady';
@@ -902,9 +957,11 @@ function renderBrain(brain) {
     renderChat(brain.stmTurns || []);
     const lastReply = brain.stmTurns?.findLast(turn => turn.role === 'assistant');
     const lastChat = lastReply && brain.receipts?.find(r => r.kind === 'chat_turn' && r.turnIds?.[1] === lastReply.id);
-    thinkingDraft = lastChat?.reasoningText || '';
+    if (recentReasoning?.turnId !== lastReply?.trace_id) recentReasoning = null;
+    thinkingIsSummary = Boolean(recentReasoning);
+    thinkingDraft = recentReasoning?.text || lastChat?.reasoningText || '';
     thinkingText.textContent = thinkingDraft;
-    thinkingSummary.textContent = 'Steve’s thinking';
+    thinkingSummary.textContent = thinkingIsSummary ? 'Reasoning summary' : 'Local model thinking';
     thinkingPanel.hidden = !thinkingDraft;
   }
   renderProposals(brain.proposals || []);
@@ -927,18 +984,20 @@ async function sendChat({ openingContextId } = {}) {
   const isOpening = openingContextId !== undefined;
   const message = chatInput.value.trim();
   if (!isOpening && !message) return;
-  const thinking = thinkingToggle.checked;
+  const effort = thinkingEffort.value || 'none';
+  const thinking = effort !== 'none';
 
   chatError.textContent = '';
   chatStatus.textContent = thinking ? 'Thinking…' : 'Replying…';
   chatInFlight = true;
   syncChatAvailability();
   thinkingDraft = '';
+  thinkingIsSummary = currentBrain?.llm?.liveProvider === 'openai';
   dialogueDraft = '';
   flushPreview();
-  thinkingPanel.hidden = !thinking || currentBrain?.llm?.liveProvider === 'openai';
+  thinkingPanel.hidden = true;
   thinkingPanel.open = false;
-  thinkingSummary.textContent = 'Steve is thinking…';
+  thinkingSummary.textContent = thinkingIsSummary ? 'Reasoning summary' : 'Local model thinking';
   liveUserLabel.textContent = 'You';
   liveUserBubble.hidden = isOpening;
   liveUser.textContent = isOpening ? '' : message;
@@ -956,7 +1015,7 @@ async function sendChat({ openingContextId } = {}) {
           message,
           speaker: speakerInput.value.trim() || 'Brad',
         }),
-        thinking,
+        thinking_effort: effort,
         stream: true,
       }),
     });
@@ -967,6 +1026,8 @@ async function sendChat({ openingContextId } = {}) {
         if (event.event === 'turn_started') {
           behavior.observeTurn(update);
         } else if (event.event === 'thinking') {
+          thinkingIsSummary = update.source === 'summary';
+          thinkingSummary.textContent = thinkingIsSummary ? 'Reasoning summary' : 'Local model thinking';
           thinkingDraft += update.delta || '';
           thinkingPanel.hidden = false;
           schedulePreview();
@@ -974,7 +1035,6 @@ async function sendChat({ openingContextId } = {}) {
           dialogueDraft = update.text || '';
           liveLabel.textContent = 'Steve · replying…';
           chatStatus.textContent = 'Replying…';
-          thinkingSummary.textContent = 'Steve’s thinking';
           schedulePreview();
         } else if (event.event === 'error') {
           throw new Error(update.error || 'Chat stream failed.');
@@ -987,6 +1047,7 @@ async function sendChat({ openingContextId } = {}) {
     } else {
       data = await res.json();
     }
+    if (data.reasoningSummary && data.traceId) recentReasoning = { turnId: data.traceId, text: data.reasoningSummary };
     chatInFlight = false;
     if (data.brain) renderBrain(data.brain);
     if (!res.ok || !data.ok) {
@@ -1006,7 +1067,8 @@ async function sendChat({ openingContextId } = {}) {
     flushPreview();
     chatLive.hidden = true;
     chatLive.setAttribute('aria-busy', 'false');
-    thinkingSummary.textContent = chatStatus.textContent === 'Error' ? 'Steve’s thinking · interrupted' : 'Steve’s thinking';
+    const summaryLabel = thinkingIsSummary ? 'Reasoning summary' : 'Local model thinking';
+    thinkingSummary.textContent = chatStatus.textContent === 'Error' ? `${summaryLabel} · interrupted` : summaryLabel;
     thinkingPanel.hidden = !thinkingDraft;
     if (currentBrain) renderChat(currentBrain.stmTurns || []);
     if (chatStatus.textContent !== 'Error') celebrateReply();
@@ -1061,76 +1123,40 @@ async function runSleepNow() {
   }
 }
 
-async function saveLlmSettings(statusText = 'Saved') {
-  const patch = {
-    baseUrl: llmBaseUrl.value.trim(),
-    model: llmModel.value.trim(),
-    sleepThresholdTokens: Number(llmThreshold.value) || Number(llmThreshold.defaultValue),
-    autoSleep: toggleAutoSleep.checked,
-  };
-  if (llmApiKey.value.trim()) {
-    patch.apiKey = llmApiKey.value.trim();
-  }
-  const res = await fetch('/api/llm/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
-  });
-  const data = await res.json();
-  if (data.ok) {
-    llmApiKey.value = '';
-    llmFormInitialized = false;
-    renderBrain(data.brain);
-    llmStatus.textContent = typeof statusText === 'string' ? statusText : 'Saved';
-  }
+function syncMemorySettings() {
+  llmThreshold.disabled = toggleAutoSleep.disabled = memorySettingsSaving || !currentBrain?.llm;
+  saveMemoryBtn.disabled = llmThreshold.disabled || !memorySettingsDraft.size;
 }
 
-async function testLlmConnection() {
-  llmStatus.textContent = 'Testing…';
-  detectedModelsRow.style.display = 'none';
-  detectedModelsRow.innerHTML = '';
+function editMemorySetting(key, value) {
+  if (value === currentBrain?.llm?.[key]) memorySettingsDraft.delete(key);
+  else memorySettingsDraft.set(key, value);
+  memorySettingsStatus.textContent = '';
+  syncMemorySettings();
+}
 
-  const payload = {
-    baseUrl: llmBaseUrl.value.trim(),
-  };
-  if (llmApiKey.value.trim()) {
-    payload.apiKey = llmApiKey.value.trim();
-  }
-
+async function saveMemorySettings(event) {
+  event.preventDefault();
+  if (saveMemoryBtn.disabled) return;
+  memorySettingsSaving = true;
+  syncMemorySettings();
+  memorySettingsStatus.textContent = 'Saving…';
   try {
-    const res = await fetch('/api/llm/test', {
+    const res = await fetch('/api/llm/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(Object.fromEntries(memorySettingsDraft)),
     });
-    const data = await res.json();
-    if (!data.ok) {
-      llmStatus.textContent = `Auth/Conn error: ${data.error}`;
-      return;
-    }
-
-    if (data.models.length > 0) {
-      if (!llmModel.value.trim()) {
-        llmModel.value = data.models[0];
-      }
-      detectedModelsRow.style.display = 'flex';
-      for (const m of data.models) {
-        const chip = document.createElement('button');
-        chip.className = 'btn sm';
-        chip.textContent = m;
-        chip.addEventListener('click', () => {
-          llmModel.value = m;
-          saveLlmSettings('Saved model');
-        });
-        detectedModelsRow.appendChild(chip);
-      }
-    }
-
-    await saveLlmSettings(
-      `Connected & saved (${data.models.length} model${data.models.length === 1 ? '' : 's'})`
-    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save memory settings.');
+    memorySettingsDraft.clear();
+    renderBrain(data.brain);
+    memorySettingsStatus.textContent = 'Saved';
   } catch (err) {
-    llmStatus.textContent = String(err);
+    memorySettingsStatus.textContent = err.message;
+  } finally {
+    memorySettingsSaving = false;
+    syncMemorySettings();
   }
 }
 
@@ -1227,7 +1253,7 @@ function connectWebSocket() {
   ws.addEventListener('open', () => {
     connDot.className = 'dot ok';
     connText.textContent = 'Connected';
-    sendWs({ type: 'hello', role: 'controls' });
+    sendWs({ type: 'hello', role: 'controls', focused: document.hasFocus() });
   });
 
   ws.addEventListener('message', (event) => {
@@ -1262,6 +1288,8 @@ function connectWebSocket() {
     if (msg.type === 'behavior_update') {
       behavior.updated(msg);
       steveSidebar.setPlayback(msg.id, msg.playback);
+      turnDrawer.setPlayback(msg.id, msg.playback);
+      updateChatCueCount(msg.id, msg.playback?.cues?.length);
       return;
     }
 
@@ -1290,6 +1318,11 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'deck_draw') {
+      void starterControls.drawNext();
+      return;
+    }
+
     if (msg.type === 'error') {
       aiError.textContent = msg.error || 'Command rejected.';
     }
@@ -1310,10 +1343,11 @@ function connectWebSocket() {
 }
 
 pttBtn.addEventListener('click', () => togglePtt());
+window.addEventListener('focus', () => sendWs({ type: 'deck_focus' }));
 sendChatBtn.addEventListener('click', () => sendChat());
 saveExchange.addEventListener('click', () => clearChat('saved_for_training'));
 binExchange.addEventListener('click', () => clearChat('binned'));
-thinkingToggle.addEventListener('change', setThinking);
+thinkingEffort.addEventListener('change', setThinking);
 chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -1322,8 +1356,10 @@ chatInput.addEventListener('keydown', (e) => {
 });
 
 sleepBtn.addEventListener('click', runSleepNow);
-saveLlmBtn.addEventListener('click', saveLlmSettings);
-testLlmBtn.addEventListener('click', testLlmConnection);
+llmThreshold.addEventListener('input', () => editMemorySetting('sleepThresholdTokens', llmThreshold.valueAsNumber));
+toggleAutoSleep.addEventListener('change', () => editMemorySetting('autoSleep', toggleAutoSleep.checked));
+memoryPreferences.addEventListener('submit', saveMemorySettings);
+syncMemorySettings();
 
 burstBtn.addEventListener('click', () => {
   sendWs({ type: 'trigger_burst', kind: 'fireworks_joy' });
@@ -1395,7 +1431,8 @@ sendAiBtn.addEventListener('click', async () => {
 });
 
 window.addEventListener('keydown', (event) => {
-  if (workspace.dataset.view !== 'settings' || !stageSettings.open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+  if (workspace.dataset.view !== 'settings' || !diagnosticsSettings.open || !poseSettings.open ||
+      event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
       (event.target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName))) {
     return;
   }

@@ -21,11 +21,7 @@ export class StarterControls {
 
     this.format.addEventListener('change', () => this.changed());
     this.order.addEventListener('change', () => this.changed());
-    this.draw.addEventListener('click', async () => {
-      if (this.draw.disabled) return;
-      const next = await this.changeActivity(this.matchesDeck() ? { action: 'draw' } : this.startCommand(true));
-      if (next) await this.ask(next.activity_context_id);
-    });
+    this.draw.addEventListener('click', () => this.drawNext());
     this.repeat.addEventListener('click', () => {
       if (!this.repeat.disabled) return this.ask(this.activity.activity_context_id);
     });
@@ -40,6 +36,17 @@ export class StarterControls {
       const text = input.value.trim();
       if (text && !this.busy && await this.changeActivity({ action: 'challenge', payload: { text } })) input.value = '';
     });
+  }
+
+  async drawNext() {
+    if (this.draw.disabled || this.drawing) return;
+    this.drawing = true;
+    try {
+      const next = await this.changeActivity(this.matchesDeck() ? { action: 'draw' } : this.startCommand(true));
+      if (next) await this.ask(next.activity_context_id);
+    } finally {
+      this.drawing = false;
+    }
   }
 
   startCommand(draw) {

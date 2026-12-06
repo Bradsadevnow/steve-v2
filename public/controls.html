@@ -34,17 +34,6 @@
 
     <main id="workspace" data-view="chat">
       <div id="conversation" class="conversation">
-        <section id="recall-panel" class="recall-panel" aria-labelledby="recall-title">
-          <div class="recall-top">
-            <h2 id="recall-title">Recall</h2>
-            <span id="recall-turn" class="subtext"></span>
-            <button id="recall-latest" class="btn quiet sm" type="button" hidden>Latest turn</button>
-            <button id="recall-clear" class="btn quiet sm" type="button" title="Clear the panel until Steve's next reply" hidden>Clear</button>
-          </div>
-          <div id="recall-body" class="recall-body" aria-live="polite">
-            <p class="subtext">After Steve replies, this shows which memories reached his prompt and why.</p>
-          </div>
-        </section>
         <div class="steve-column">
         <aside id="steve-sidebar" class="steve-sidebar" aria-labelledby="steve-sidebar-title">
           <button id="steve-sidebar-toggle" class="btn quiet steve-sidebar-toggle" type="button" aria-controls="steve-sidebar-body" aria-expanded="false">Steve</button>
@@ -98,7 +87,7 @@
             <section id="steve-reaction" aria-labelledby="steve-reaction-title" hidden>
               <div class="steve-reaction-heading">
                 <h3 id="steve-reaction-title" class="field-label">Last reaction</h3>
-                <button id="steve-reaction-turn" class="turn-inspect" type="button"></button>
+                <button id="steve-reaction-turn" class="turn-inspect" type="button" aria-controls="turn-drawer"></button>
               </div>
               <div class="steve-reaction-body" role="status">
                 <span id="steve-reaction-appraisal" class="activity-pill"></span>
@@ -110,13 +99,9 @@
               <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Stage voice is deferred">Stage voice paused</button>
               <button id="stop-cues" class="btn quiet sm" type="button" disabled>Stop cues</button>
             </div>
+            <button id="open-recent-turns" class="turn-link" type="button" aria-controls="turn-drawer">Recent turns <span aria-hidden="true">›</span></button>
           </div>
         </aside>
-        <section id="reactions-card" class="reactions-card" aria-labelledby="reactions-card-title">
-          <h2 id="reactions-card-title">Reactions</h2>
-          <p class="subtext">How Steve read each turn, and the cues he returned. Click one to see its recall.</p>
-          <div id="reactions-list" class="reactions-list" aria-live="polite"></div>
-        </section>
         </div>
 
         <section class="chat-panel" aria-labelledby="chat-title">
@@ -128,10 +113,20 @@
             <div class="row">
               <button id="save-exchange" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
               <button id="bin-exchange" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
-              <label id="thinking-options" class="thinking-switch" title="Give Steve more time before he replies">
-                <input id="toggle-thinking" type="checkbox" />
-                <span class="sticker sticker-thinking"><span>Thinking</span></span>
-              </label>
+              <div id="thinking-options" class="thinking-switch">
+                <label for="thinking-effort" class="sticker sticker-thinking"><span>Thinking level</span></label>
+                <div class="thinking-level">
+                  <select id="thinking-effort" aria-describedby="thinking-level-note" disabled>
+                    <option value="none" data-note="Paste is good." data-effort="Off">1 · Steve Stifler</option>
+                    <option value="low" data-note="Intelligence overridden by impulse." data-effort="Low">2 · Steve-O</option>
+                    <option value="medium" data-note="Functional adult." data-effort="Medium">3 · Steve Harvey</option>
+                    <option value="high" data-note="Visionary." data-effort="High">4 · Steve Jobs</option>
+                    <option value="xhigh" data-note="Engineering wizard." data-effort="Extra high">5 · Steve Wozniak</option>
+                    <option value="max" data-note="Smartest in the cosmos." data-effort="Max">6 · Stephen Hawking</option>
+                  </select>
+                  <span id="thinking-level-note">Off · Paste is good.</span>
+                </div>
+              </div>
             </div>
           </div>
           <div id="chat-scroll" class="chat-scroll">
@@ -169,18 +164,43 @@
               </form>
             </details>
             <details id="thinking-panel" class="thinking-panel" hidden>
-              <summary id="thinking-summary">Steve’s thinking</summary>
+              <summary id="thinking-summary">Reasoning summary</summary>
               <div id="thinking-text"></div>
             </details>
             <div class="chat-input-row">
               <input id="chat-input" type="text" aria-label="Message Steve" placeholder="Message Steve…" autocomplete="off" />
-              <button id="ptt-btn" class="btn quiet sm" type="button" aria-pressed="false" title="Push to Talk (or press top-left Stream Deck key)">Mic</button>
+              <button id="ptt-btn" class="btn quiet sm" type="button" aria-pressed="false" title="Push to Talk">Mic</button>
               <button id="send-chat-btn" class="btn sticker-action" type="button"><span class="sticker sticker-send"><span>Send</span></span></button>
             </div>
             <div id="chat-status" class="chat-status" role="status" aria-live="polite"></div>
             <div id="chat-error" class="error-msg" role="alert"></div>
           </div>
         </section>
+        <aside id="turn-drawer" class="turn-drawer" aria-labelledby="turn-drawer-title" hidden>
+          <header class="turn-drawer-head">
+            <div>
+              <h2 id="turn-drawer-title">Turn details</h2>
+              <span id="turn-drawer-number" class="subtext"></span>
+            </div>
+            <button id="turn-drawer-close" class="btn quiet sm" type="button" aria-label="Close turn details">Close</button>
+          </header>
+          <div class="turn-drawer-body" id="turn-drawer-scroll">
+            <div id="turn-drawer-detail" class="turn-drawer-content">
+              <p id="turn-drawer-status" class="subtext" role="status"></p>
+              <details id="turn-drawer-thinking" class="turn-drawer-thinking" hidden>
+                <summary id="turn-drawer-thinking-title">Reasoning summary</summary>
+                <p id="turn-drawer-thinking-text"></p>
+              </details>
+              <section id="turn-drawer-stage" class="turn-drawer-section" aria-label="Stage cues" hidden></section>
+              <section id="recall-body" class="turn-drawer-section" aria-label="Recalled memories" hidden></section>
+              <button id="turn-drawer-behavior" class="turn-link" type="button" hidden>Open full turn details <span aria-hidden="true">›</span></button>
+            </div>
+            <div id="turn-drawer-history" class="turn-drawer-content" hidden></div>
+          </div>
+          <footer id="turn-drawer-footer" class="turn-drawer-footer">
+            <button id="turn-drawer-recent" class="turn-link" type="button">Recent turns <span aria-hidden="true">›</span></button>
+          </footer>
+        </aside>
       </div>
 
 
@@ -222,12 +242,59 @@
       </section>
 
       <section id="dreams-panel" class="settings dream-page" aria-labelledby="dreams-title" hidden>
-        <h1 id="dreams-title">Dreams</h1>
-        <p id="dream-status" class="subtext" role="status"></p>
-        <section class="card dream-archive" aria-labelledby="dream-archive-title">
-          <h2 id="dream-archive-title">Dreams from saved conversations</h2>
-          <div id="dream-archive"></div>
-        </section>
+        <header class="dream-page-head">
+          <h1 id="dreams-title">Dreams</h1>
+          <div class="dream-page-status">
+            <p id="dream-status" class="subtext" role="status"></p>
+            <button id="dream-stop" class="btn pink sm" type="button" hidden>Stop show</button>
+          </div>
+        </header>
+        <div class="dream-workspace">
+          <nav class="dream-library" aria-labelledby="dream-library-title">
+            <h2 id="dream-library-title">Dream library</h2>
+            <div id="dream-archive" class="dream-archive"></div>
+          </nav>
+          <div class="dream-workspace-body">
+            <p id="dream-empty" class="dream-empty cute-empty" hidden>No dreams yet. Sweet ones are coming.</p>
+            <section id="dream-selected" class="dream-selected" aria-labelledby="dream-selected-title" hidden>
+              <header class="dream-selected-head">
+                <div>
+                  <h2 id="dream-selected-title"></h2>
+                  <p id="dream-date" class="subtext"></p>
+                </div>
+                <button id="dream-make" class="btn sm sticker-action" type="button" hidden>Make a show</button>
+              </header>
+              <details id="dream-story-disclosure" class="dream-story-disclosure">
+                <summary>Read dream</summary>
+                <p id="dream-provenance" class="subtext"></p>
+                <div id="dream-story" class="dream-story"></div>
+                <p id="dream-motifs" class="subtext"></p>
+              </details>
+            </section>
+            <section id="dream-theater" class="dream-show" aria-labelledby="dream-theater-title" hidden>
+              <header class="dream-show-head">
+                <div class="dream-show-heading">
+                  <h2 id="dream-theater-title">Dream Theater</h2>
+                  <p id="dream-show-status" class="subtext" role="status"></p>
+                </div>
+                <div class="dream-show-tools">
+                  <div id="dream-version-picker" class="dream-version" hidden>
+                    <label for="dream-version">Version</label>
+                    <select id="dream-version"></select>
+                  </div>
+                  <div id="dream-show-actions" class="dream-show-actions"></div>
+                </div>
+              </header>
+              <p id="dream-show-error" class="subtext dream-show-error" hidden></p>
+              <ol id="dream-scenes" class="dream-scenes"></ol>
+              <details id="dream-show-options" class="dream-show-options" hidden>
+                <summary>Show options</summary>
+                <p id="dream-palette" class="subtext"></p>
+                <div id="dream-show-secondary" class="dream-show-actions"></div>
+              </details>
+            </section>
+          </div>
+        </div>
       </section>
 
       <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
@@ -290,7 +357,7 @@
                   <li data-relation="context_for">context for</li>
                   <li data-relation="related">related</li>
                   <li data-relation="feeling">shared feeling</li>
-                  <li data-relation="suggested">suggested</li>
+                  <li data-relation="suggested">dashes mark suggestions</li>
                   <li data-relation="replaced">replaced</li>
                 </ul>
                 <p id="memory-sky-hint" class="memory-sky-hint"></p>
@@ -438,42 +505,72 @@
         </section>
       </section>
 
-      <section id="reactions-panel" class="settings" aria-labelledby="reactions-title" hidden>
+      <section id="reactions-panel" class="settings reactions-page" aria-labelledby="reactions-title" hidden>
         <div class="reactions-header">
           <h1 id="reactions-title">Reactions</h1>
-          <a class="btn quiet" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
-        </div>
-        <div class="card stack" id="reaction-browser">
-          <h2>Reaction browser</h2>
-          <div class="row reaction-fields">
-            <label><span class="field-label">Reaction family</span><select id="reaction-family"></select></label>
-            <label><span class="field-label">Body part</span><select id="cue-body-part"></select></label>
-            <div><div class="field-label"><label for="cue-intensity">Cue intensity</label> <output id="cue-intensity-value" for="cue-intensity">70%</output></div><input id="cue-intensity" type="range" min="10" max="100" value="70" /></div>
-            <div id="cue-hold-field" hidden><label class="field-label" for="cue-hold">Hold (ms)</label><input id="cue-hold" type="number" min="0" step="50" placeholder="Native timing" /></div>
-          </div>
-          <div id="reaction-cues" class="reaction-cues"></div>
-          <p id="cue-detail" class="subtext" hidden></p>
           <div class="row">
-            <button id="test-cue" type="button" class="btn" disabled>Test cue on stage</button>
-            <button id="add-cue" type="button" class="btn quiet" disabled>Add to sequence</button>
-            <select id="cue-timing" aria-label="Sequence timing">
-              <option value="together">With previous cue</option>
-              <option value="after">After previous cue</option>
-            </select>
+            <p id="cue-stage-status" class="pill" role="status">Connecting to stage…</p>
+            <button id="stop-rehearsal" type="button" class="btn pink sm" hidden>Stop playback</button>
+            <a class="btn quiet sm" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
           </div>
-          <ol id="cue-sequence" class="cue-sequence" aria-label="Cue sequence" hidden></ol>
-          <div class="row" id="sequence-actions" hidden>
-            <button id="play-cues" type="button" class="btn primary" disabled>Play sequence on stage</button>
-            <button id="clear-cues" type="button" class="btn quiet">Clear sequence</button>
-          </div>
-          <p id="cue-stage-status" class="subtext" role="status" aria-live="polite"></p>
-          <div><button id="stop-rehearsal" type="button" class="btn quiet" disabled>Stop playback</button></div>
-          <p id="cue-error" class="error-msg" role="alert" hidden></p>
-          <details>
-            <summary>Playback log</summary>
-            <div id="cue-receipts" class="list-box"></div>
-          </details>
         </div>
+        <div class="reaction-workspace">
+          <section class="reaction-sheet" aria-labelledby="reaction-library-title">
+            <h2 id="reaction-library-title">Move library</h2>
+            <div class="reaction-filters">
+              <label><span class="field-label">Body part</span><select id="cue-body-part"></select></label>
+              <label><span class="field-label">Reaction family</span><select id="reaction-family"></select></label>
+            </div>
+            <div id="reaction-cues" class="reaction-cues"></div>
+          </section>
+          <section class="reaction-sheet reaction-preview" aria-labelledby="cue-name">
+            <h2 id="cue-name">Choose a move</h2>
+            <p id="cue-detail" class="subtext" hidden></p>
+            <div class="row">
+              <button id="test-cue" type="button" class="btn primary sm" disabled>Try on stage</button>
+              <button id="add-cue" type="button" class="btn quiet sm" disabled>Add to sequence</button>
+            </div>
+            <label id="cue-timing-field" class="cue-timing-field" hidden>
+              <span class="field-label">Add the next move</span>
+              <select id="cue-timing">
+                <option value="after">After the last move</option>
+                <option value="together">With the last move</option>
+              </select>
+            </label>
+            <details id="cue-adjust" class="cue-adjust" hidden>
+              <summary>Adjust move</summary>
+              <div class="cue-adjust-body">
+                <div><div class="field-label"><label for="cue-intensity">Intensity</label> <output id="cue-intensity-value" for="cue-intensity">70%</output></div><input id="cue-intensity" type="range" min="10" max="100" value="70" /></div>
+                <div id="cue-hold-field" hidden><label class="field-label" for="cue-hold">Hold (ms)</label><input id="cue-hold" type="number" min="0" step="50" placeholder="Use the move's timing" /></div>
+              </div>
+            </details>
+          </section>
+        </div>
+        <section class="reaction-sheet reaction-sequence" aria-labelledby="reaction-sequence-title">
+          <div class="reaction-sequence-head">
+            <div class="row">
+              <h2 id="reaction-sequence-title">Sequence</h2>
+              <span id="cue-count" class="subtext" hidden></span>
+            </div>
+            <div class="row" id="sequence-actions" hidden>
+              <button id="play-cues" type="button" class="btn primary sm" disabled>Play sequence</button>
+              <button id="clear-cues" type="button" class="btn quiet sm">Clear</button>
+            </div>
+          </div>
+          <p id="cue-error" class="error-msg" role="alert" hidden></p>
+          <div class="cue-timeline-scroll">
+            <div id="cue-timeline" class="cue-timeline">
+              <div class="cue-ruler-row" aria-hidden="true"><div id="cue-timeline-axis" class="cue-timeline-axis"></div></div>
+              <p id="cue-timeline-empty" class="cue-timeline-empty subtext">Drag a move here, or use Add to sequence.</p>
+              <ol id="cue-sequence" class="cue-sequence" aria-label="Queued moves" hidden></ol>
+            </div>
+          </div>
+          <p id="cue-timeline-help" class="subtext" hidden>Drag a bar to change its start, or enter a time in seconds. Moves that use the same body part take turns.</p>
+        </section>
+        <details class="settings-group reaction-log">
+          <summary>Playback log</summary>
+          <div id="cue-receipts" class="settings-content list-box"></div>
+        </details>
       </section>
 
       <section id="behavior-panel" class="settings behavior-panel" aria-labelledby="behavior-title" hidden>
@@ -537,196 +634,146 @@
         <footer class="premise-editor-footer"><button id="behavior-note-on-turn" class="btn primary sm" type="button" disabled>Note on this turn</button></footer>
       </dialog>
 
-      <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
-        <h1 id="settings-title">Settings</h1>
-        <details id="sparkle-settings" class="settings-group" open>
-          <summary><span aria-hidden="true">✨</span> Sparkle</summary>
-          <div class="settings-content stack">
-            <div class="card">
-              <span class="field-label" id="sparkle-level-label">How much glitter</span>
-              <div class="row sparkle-levels" role="group" aria-labelledby="sparkle-level-label">
+      <section id="settings-panel" class="settings cockpit-settings" aria-labelledby="settings-title" hidden>
+        <header class="settings-page-head">
+          <h1 id="settings-title">Settings</h1>
+        </header>
+        <div class="settings-workspace">
+          <section class="settings-sheet" aria-labelledby="stage-settings-title">
+            <header class="settings-sheet-head">
+              <h2 id="stage-settings-title">Stage &amp; appearance</h2>
+              <a class="btn sm quiet" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
+            </header>
+            <div class="stage-presets">
+              <fieldset class="settings-field">
+                <legend>Camera</legend>
+                <div id="cam-buttons" class="row">
+                  <button class="seg-btn" type="button" data-cam="face" aria-pressed="false">Face</button>
+                  <button class="seg-btn" type="button" data-cam="bust" aria-pressed="false">Bust</button>
+                  <button class="seg-btn" type="button" data-cam="waist" aria-pressed="false">Waist</button>
+                  <button class="seg-btn" type="button" data-cam="full" aria-pressed="false">Full body</button>
+                </div>
+              </fieldset>
+              <fieldset class="settings-field">
+                <legend>Background</legend>
+                <div id="bg-buttons" class="row">
+                  <button class="seg-btn" type="button" data-bg="room" aria-pressed="false">Blender set</button>
+                  <button class="seg-btn" type="button" data-bg="studio" aria-pressed="false">Studio</button>
+                  <button class="seg-btn" type="button" data-bg="green" aria-pressed="false">Green</button>
+                  <button class="seg-btn" type="button" data-bg="blue" aria-pressed="false">Blue</button>
+                  <button class="seg-btn" type="button" data-bg="slate" aria-pressed="false">Slate</button>
+                  <button class="seg-btn" type="button" data-bg="transparent" aria-pressed="false">Transparent</button>
+                </div>
+              </fieldset>
+            </div>
+            <div class="stage-preferences">
+              <fieldset class="settings-field settings-switches">
+                <legend>Overlay</legend>
+                <label class="toggle"><span>Chat bubble and movement labels</span><input id="toggle-chat-overlay" type="checkbox" checked /></label>
+                <label class="toggle"><span>Latest reply caption</span><input id="toggle-caption" type="checkbox" /></label>
+              </fieldset>
+              <fieldset class="settings-field settings-switches">
+                <legend>Motion &amp; effects</legend>
+                <label class="toggle"><span>Natural blinking</span><input id="toggle-blink" type="checkbox" checked /></label>
+                <label class="toggle"><span>Idle breathing and movement</span><input id="toggle-idle" type="checkbox" checked /></label>
+                <label class="toggle"><span>Pose effects</span><input id="toggle-vfx" type="checkbox" checked /></label>
+              </fieldset>
+            </div>
+            <fieldset class="settings-field settings-sparkle">
+              <legend>Sparkle</legend>
+              <div class="row sparkle-levels">
                 <button class="seg-btn" type="button" data-sparkle-level="off" aria-pressed="false">Off</button>
                 <button class="seg-btn" type="button" data-sparkle-level="cozy" aria-pressed="false">Cozy</button>
                 <button class="seg-btn" type="button" data-sparkle-level="max" aria-pressed="false">Max ✨</button>
               </div>
               <p id="sparkle-level-help" class="subtext"></p>
-            </div>
-          </div>
-        </details>
-        <details class="settings-group">
-          <summary><span aria-hidden="true">✧</span> Chat &amp; model</summary>
-          <div class="settings-content stack">
-            <div class="card">
+            </fieldset>
+          </section>
+
+          <section class="settings-sheet" aria-labelledby="memory-settings-title">
+            <header class="settings-sheet-head"><h2 id="memory-settings-title">Chat &amp; memory</h2></header>
+            <dl class="settings-model-summary" aria-label="Chat model">
+              <div><dt>Configured provider</dt><dd id="live-model-status">Connecting…</dd></div>
+              <div><dt>Last reply model</dt><dd id="last-reply-model">—</dd></div>
+            </dl>
+            <div class="settings-field settings-speaker">
               <label class="field-label" for="speaker-input">Display name</label>
               <input id="speaker-input" type="text" value="Brad" placeholder="Speaker" />
             </div>
-            <p id="live-model-status" class="subtext" hidden></p>
-          <div class="card">
-            <h2>
-              <span>Unsloth Model Endpoint</span>
-              <span id="llm-status" class="subtext">Not tested</span>
-            </h2>
-            <div class="stack" style="gap: 10px;">
+            <form id="memory-preferences" class="settings-memory-form">
               <div>
-                <label class="field-label" for="llm-base-url">OpenAI-Compatible Base URL</label>
-                <input id="llm-base-url" type="text" value="http://127.0.0.1:8888/v1" />
+                <label class="field-label" for="llm-threshold">Conversation token budget</label>
+                <input id="llm-threshold" type="number" min="400" max="32000" value="10000" required />
               </div>
-              <div>
-                <label class="field-label" for="llm-api-key">Bearer API Key (leave blank to keep saved)</label>
-                <input id="llm-api-key" type="password" placeholder="Paste Unsloth API key if enabled" />
-              </div>
-              <div class="row">
-                <div style="flex: 1;">
-                  <label class="field-label" for="llm-model">Model ID</label>
-                  <input id="llm-model" type="text" placeholder="Auto-detect on Test" />
-                </div>
-                <div style="width: 155px;">
-                  <label class="field-label" for="llm-threshold">Conversation tokens</label>
-                  <input id="llm-threshold" type="number" min="400" max="32000" value="10000" />
-                </div>
-              </div>
-              <div id="detected-models-row" class="row" style="display: none;"></div>
               <label class="toggle">
-                <span>Auto-run Sleep Cycle at 92% pressure</span>
+                <span>Auto Sleep <small class="subtext">At 92% of the token budget</small></span>
                 <input id="toggle-autosleep" type="checkbox" />
               </label>
-              <div class="row" style="justify-content: space-between;">
-                <button id="test-llm-btn" class="btn">Test &amp; Detect Models</button>
-                <button id="save-llm-btn" class="btn primary">Save LLM Settings</button>
+              <div class="settings-save-row">
+                <button id="save-memory-settings" class="btn primary sm" type="submit" disabled>Save memory settings</button>
+                <span id="memory-settings-status" class="subtext" role="status"></span>
               </div>
-            </div>
-          </div>
-          </div>
-        </details>
-        <details id="stage-settings" class="settings-group">
-          <summary><span aria-hidden="true">✦</span> Stage &amp; poses</summary>
-          <div class="settings-content stack">
-            <div class="row">
-              <button id="burst-btn" class="btn pink" type="button">Fireworks</button>
-              <button id="reset-btn" class="btn" type="button">Reset pose</button>
-              <a class="btn" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
-            </div>
-          <div class="card">
-            <h2><span>Stage &amp; StreamYard Controls</span></h2>
-            <div style="margin-bottom: 10px;">
-              <span class="field-label">Background</span>
-              <div id="bg-buttons" class="row">
-                <button class="seg-btn" data-bg="room">Blender Set</button>
-                <button class="seg-btn" data-bg="studio">Studio</button>
-                <button class="seg-btn" data-bg="green">Green</button>
-                <button class="seg-btn" data-bg="blue">Blue</button>
-                <button class="seg-btn" data-bg="slate">Slate</button>
-                <button class="seg-btn" data-bg="transparent">Transparent</button>
-              </div>
-            </div>
+            </form>
+          </section>
+        </div>
 
-            <div>
-              <span class="field-label">Camera Preset</span>
-              <div id="cam-buttons" class="row">
-                <button class="seg-btn" data-cam="face">Face</button>
-                <button class="seg-btn" data-cam="bust">Bust</button>
-                <button class="seg-btn" data-cam="waist">Waist</button>
-                <button class="seg-btn" data-cam="full">Full Body</button>
-              </div>
-            </div>
-
-            <div class="toggles">
-              <label class="toggle">
-                <span>On-stage chat and movement overlay</span>
-                <input id="toggle-chat-overlay" type="checkbox" checked />
-              </label>
-              <label class="toggle">
-                <span>Show Latest Response Caption</span>
-                <input id="toggle-caption" type="checkbox" />
-              </label>
-              <label class="toggle">
-                <span>Pose VFX (Glitter, Hearts &amp; Fireworks)</span>
-                <input id="toggle-vfx" type="checkbox" checked />
-              </label>
-              <label class="toggle">
-                <span>Natural Blinking</span>
-                <input id="toggle-blink" type="checkbox" checked />
-              </label>
-              <label class="toggle">
-                <span>Idle Breathing &amp; Micro-Motion</span>
-                <input id="toggle-idle" type="checkbox" checked />
-              </label>
-            </div>
-          </div>
-          <div class="card">
-            <h2>
-              <span>Bundled Poses (Manual Override)</span>
-              <span class="subtext">Keys 1–9 · Sticky vs. Impulse interruption</span>
-            </h2>
-            <div id="pose-grid" class="pose-grid"></div>
-          </div>
-          </div>
-        </details>
-        <details class="settings-group">
+        <details id="settings-diagnostics" class="settings-group settings-diagnostics">
           <summary><span aria-hidden="true">◈</span> Diagnostics</summary>
           <div class="settings-content stack">
             <div class="pills">
-          <span class="pill">Stage tabs: <strong id="stage-count">0</strong></span>
-          <span class="pill">Base pose: <strong id="active-pose-label">neutral</strong></span>
-          <span class="pill">Mood: <strong id="mood-pill">steady</strong></span>
-          <span class="pill">STM: <strong id="pressure-pill">0%</strong></span>
+              <span class="pill">Stage tabs <strong id="stage-count">0</strong></span>
+              <span class="pill">Base pose <strong id="active-pose-label">neutral</strong></span>
+              <span class="pill">Mood <strong id="mood-pill">steady</strong></span>
+              <span class="pill">Memory pressure <strong id="pressure-pill">0%</strong></span>
             </div>
-            <div class="settings-columns">
-        <section class="stack">
-          <div class="card">
-            <h2>
-              <span>Ambient mood</span>
-              <span id="affect-mood-label" class="subtext">steady</span>
-            </h2>
-            <div class="affect-grid">
-              <div class="affect-box">
-                <div class="affect-help"><button id="diag-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></div>
-                <strong id="aff-valence">0.25</strong>
-              </div>
-              <div class="affect-box">
-                <div class="affect-help"><button id="diag-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></div>
-                <strong id="aff-arousal">0.35</strong>
-              </div>
-              <div class="affect-box">
-                <div class="affect-help"><button id="diag-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></div>
-                <strong id="aff-irritation">0.05</strong>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2>
-              <span>Raw JSON Pose Simulator</span>
-              <span class="subtext">POST /api/pose</span>
-            </h2>
-            <textarea id="ai-json" class="mono">{
+            <details id="pose-settings" class="settings-group">
+              <summary>Manual stage tools</summary>
+              <div class="settings-content stack">
+                <div class="row">
+                  <button id="burst-btn" class="btn pink sm" type="button">Fireworks</button>
+                  <button id="reset-btn" class="btn sm" type="button">Reset pose</button>
+                  <span class="subtext">Keys 1–9 select a pose. Esc resets it.</span>
+                </div>
+                <div id="pose-grid" class="pose-grid"></div>
+                <div class="stack">
+                  <label class="field-label" for="ai-json">Raw JSON pose simulator</label>
+                  <textarea id="ai-json" class="mono">{
   "response": "Oh, absolutely not.",
   "pose": "annoyed"
 }</textarea>
-            <div class="row" style="margin-top: 8px; justify-content: space-between;">
-              <span id="ai-error" class="error-msg"></span>
-              <button id="send-ai-btn" class="btn">Send Raw Pose</button>
+                  <div class="row">
+                    <button id="send-ai-btn" class="btn sm" type="button">Send raw pose</button>
+                    <span id="ai-error" class="error-msg" role="status"></span>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <div class="card">
+              <h2><span>Ambient mood</span><span id="affect-mood-label" class="subtext">steady</span></h2>
+              <div class="affect-grid">
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></div>
+                  <strong id="aff-valence">0.25</strong>
+                </div>
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></div>
+                  <strong id="aff-arousal">0.35</strong>
+                </div>
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></div>
+                  <strong id="aff-irritation">0.05</strong>
+                </div>
+              </div>
             </div>
-          </div>
-        </section>
-
-        <section class="stack">
-          <div class="card">
-            <h2>
-              <span>Governance Receipts</span>
-              <span class="subtext">Latest 15</span>
-            </h2>
-            <div id="receipts-list" class="list-box"></div>
-          </div>
-
-          <div class="card">
-            <h2>
-              <span>Stage Transition Log</span>
-              <span class="subtext">Latest 25</span>
-            </h2>
-            <div id="history-list" class="list-box"></div>
-          </div>
-        </section>
+            <div class="settings-columns">
+              <section class="card">
+                <h2><span>Governance receipts</span><span class="subtext">Latest 15</span></h2>
+                <div id="receipts-list" class="list-box"></div>
+              </section>
+              <section class="card">
+                <h2><span>Stage transition log</span><span class="subtext">Latest 25</span></h2>
+                <div id="history-list" class="list-box"></div>
+              </section>
             </div>
           </div>
         </details>

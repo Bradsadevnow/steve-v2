@@ -39,7 +39,7 @@ export class SteveSidebar {
     this.cues = document.getElementById('steve-reaction-cues');
     this.reactionStatus = document.getElementById('steve-reaction-status');
     this.reactionTurn.addEventListener('click', () => {
-      if (this.latestReply) inspectTurn(this.latestReply.trace_id);
+      if (this.latestReply) inspectTurn(this.latestReply.trace_id, this.latestReply.trace_number, this.reactionTurn);
     });
     this.stats = Object.keys(AFFECT_STATS).map(field => ({
       field,
