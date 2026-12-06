@@ -1140,3 +1140,61 @@ test('StageSpeechBubble pages long replies into compact chunks and fades after s
   bubble.show(longReply, { key: 'turn-1' });
   assert.equal(el.hidden, true);
 });
+
+test('ToolsPanel renders Whimsy bed music state and posts /api/tools/whimsy', async () => {
+  const elements = new Map();
+  const document = {
+    getElementById: id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
+    querySelectorAll: () => [],
+    createElement: () => new Element(),
+  };
+  let state = {
+    ok: true,
+    enabled: true,
+    frozen: false,
+    budget: { turn: 0, perTurn: 4, day: 0, perDay: 200 },
+    deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 },
+    whimsy: { playing: false, phrase: '', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true },
+    receipts: [],
+  };
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const body = options?.body ? JSON.parse(options.body) : null;
+    calls.push({ url, body });
+    if (url === '/api/tools/whimsy') {
+      state = {
+        ...state,
+        whimsy: {
+          ...state.whimsy,
+          playing: body.action !== 'stop',
+          phrase: body.phrase ?? state.whimsy.phrase,
+          genre: body.genre ?? state.whimsy.genre,
+        },
+      };
+    }
+    return Response.json(state);
+  };
+  try {
+    const panel = new ToolsPanel(document);
+    await panel.load();
+    assert.equal(elements.get('tools-whimsy-now').textContent, 'Quiet');
+    assert.equal(elements.get('tools-whimsy-genre').children.length, 23);
+
+    elements.get('tools-whimsy-phrase').value = 'velvet midnight rain';
+    elements.get('tools-whimsy-genre').value = 'bossa_nova_salon';
+    await elements.get('tools-whimsy-form').listeners.submit({ preventDefault() {} });
+    assert.deepEqual(calls.at(-1), {
+      url: '/api/tools/whimsy',
+      body: { action: 'play', phrase: 'velvet midnight rain', genre: 'bossa_nova_salon' },
+    });
+    assert.match(elements.get('tools-whimsy-now').textContent, /Bossa Nova Salon/);
+    assert.equal(elements.get('tools-whimsy-stop').disabled, false);
+
+    await elements.get('tools-whimsy-stop').listeners.click();
+    assert.deepEqual(calls.at(-1), { url: '/api/tools/whimsy', body: { action: 'stop' } });
+    assert.equal(elements.get('tools-whimsy-now').textContent, 'Quiet');
+  } finally {
+    globalThis.fetch = original;
+  }
+});

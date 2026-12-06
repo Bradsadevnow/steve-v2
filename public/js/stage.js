@@ -4,6 +4,7 @@ import { StageMoodDemo } from '/js/stage-mood-demo.js';
 import { sparkleLevel } from '/js/sparkle.js';
 import { DreamFrame } from '/js/dream-frame.js';
 import { StageSpeechBubble } from '/js/stage-speech.js';
+import { StageWhimsyPlayer } from '/js/stage-whimsy.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -78,8 +79,11 @@ let lastSwirlAt = -Infinity;
 // Dream shows play their pictures in the bottom third while Steve tells the dream.
 const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
 const speechBubble = new StageSpeechBubble(steveSpeech);
+const whimsy = new StageWhimsyPlayer({ badgeEl: document.getElementById('whimsy-badge') });
+voiceButton.addEventListener('click', () => { void whimsy.unlock(); });
 voice.onSound = sounding => {
   speechBubble.setSpeaking(sounding);
+  whimsy.setVoiceDucking(sounding);
   if (sounding && voice.stream?.turnId === listeningTurn) clearListening();
   else runtime.listening = listeningTurn !== null && !sounding;
   // A swirl of glitter as he starts talking, not again after every pause between phrases.
@@ -298,6 +302,7 @@ function connectWebSocket() {
 
     if (msg.type === 'dream_show_start') {
       dreamFrame.start(msg);
+      whimsy.startDream({ title: msg.title, reaction: msg.scenes?.[0]?.reaction });
       return;
     }
     if (msg.type === 'dream_scene') {
@@ -312,6 +317,11 @@ function connectWebSocket() {
     }
     if (msg.type === 'dream_show_end') {
       dreamFrame.end();
+      whimsy.endDream();
+      return;
+    }
+    if (msg.type === 'whimsy_state') {
+      whimsy.applyState(msg.whimsy);
       return;
     }
     if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);

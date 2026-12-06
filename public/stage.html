@@ -116,6 +116,28 @@
       #stage-voice-button.voice-enabled { opacity: 0; }
       #stage-voice-button.voice-enabled:hover, #stage-voice-button:focus-visible { opacity: 1; }
 
+      #whimsy-badge {
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        max-width: min(320px, 38vw);
+        padding: 6px 12px;
+        border: 1px solid #c992d8;
+        border-radius: 999px;
+        background: #20142ee0;
+        color: #f8e5ff;
+        font-family: "Shantell Sans", ui-rounded, system-ui, sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+        box-shadow: 0 0 16px #d68fff2e;
+        transition: opacity 280ms ease;
+      }
+      #whimsy-badge.ducked { opacity: 0.58; }
+
       #stage-mood-toggle {
         position: fixed; top: 84px; right: 14px; padding: 6px 12px;
         border: 1px solid #8f759f; border-radius: 999px; background: #181022;
@@ -326,6 +348,7 @@
     <div id="caption-bar"></div>
     <div id="steve-speech" hidden></div>
     <div id="stage-movement" role="status" hidden></div>
+    <button id="whimsy-badge" type="button" hidden></button>
     <button id="stage-voice-button" type="button" aria-pressed="false" disabled hidden>Enable Steve audio</button>
     <button id="stage-mood-toggle" type="button" aria-expanded="false" aria-controls="stage-mood-demo" aria-keyshortcuts="M" title="Mood demo (M)" disabled>Mood demo</button>
     <dialog id="stage-mood-demo" aria-labelledby="stage-mood-title">
