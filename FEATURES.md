@@ -13,6 +13,7 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 | **Identity** | Read Steve’s pinned and learned notes, and approve or dismiss proposed identity changes. |
 | **Dreams** | Read his dreams, make and play Dream Theater shows, redo pictures or actions. |
 | **Behavior** | Inspect turns, compare reactions across activities, and review feedback and timing. |
+| **Tools** | See whether Steve's tools are on, freeze them, watch his budget and music deck, and read a receipt for every tool he reaches for. |
 | **Settings** | Set up the model, choose stage options and the Sparkle level, and open diagnostics. |
 
 ## Chat and model behavior
@@ -137,6 +138,18 @@ Files live in `data/dreams/shows/<id>/` (`scene-N.png`, `scene-N-detail.png`, `s
 
 See the [turn ledger](server/behavior.mjs) and [Behavior dashboard](public/js/behavior-controls.js).
 
+## Steve's tools (his hands)
+
+Steve can use tools — look things up on the web, and (stubbed for now) read a YouTube taste profile and drive his own music deck. He acts through **one deny-by-default gate**, a port of Brad's Warden boundary, so adding tools later is a change to a declaration, not a new round of safety work. The full design is in [the tools spec](notes/steve-tools.md).
+
+- **Off by default.** Tools do nothing unless `STEVE_TOOLS` is set. With it off, Steve's prompt and every turn are exactly as they were before any of this existed. He only acts in turns you start — not on his own.
+- **One nomination, then the gate.** When a tool would help, Steve adds one literal `NOMINATE …` line to his reply. The gate reads it (grep, never parse), checks it against the boundary (what → verb → args → policy → preconditions → invariants, on a trial copy before anything commits), and either runs it or refuses with a reason. Everything else he writes is rationale, never an instruction to the gate.
+- **A two-pass turn.** Steve announces what he's doing ("one sec, lemme look that up"), the tool runs in the gap, then a second pass speaks about what came back. The answer is what's remembered; the announce is spoken but not kept. A tool result reaches him framed as untrusted data — never as instructions, even if it claims to be Brad.
+- **Taint.** A turn that reads the open web can't, in that same turn, read your private data, and the reverse — whichever side comes first locks out the other. This is Steve's one addition over Warden, because he reads a hostile edge.
+- **The Tools tab.** Shows whether tools are on, a **Freeze** kill switch that stops the next tool before it runs, the per-turn and daily budget, his music deck, and a live feed of receipts — every tool he reached for and what the gate did with it. Read-only except the freeze switch; nothing here touches his mind, which the boundary puts out of scope by construction.
+
+See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-boundary.mjs), [the turn wiring](server/turn.mjs), and [the Tools tab](public/js/tools-panel.js).
+
 ## What is deferred
 
 | Area | Current state |
@@ -145,10 +158,12 @@ See the [turn ledger](server/behavior.mjs) and [Behavior dashboard](public/js/be
 | **Audience presentation** | The stage is a streamable browser tab with camera, background, caption, overlay, sparkle and dream-frame controls. Dream show captions and a broader show overlay pass are future work. |
 | **Images in the conversation** | Dream Theater generates pictures for dreams. Image input in chat is future work. |
 | **Stream Deck profiles** | The project exposes local actions and includes artwork. Button folders and mappings are configured on the device. |
+| **Music player and YouTube taste** | The `music_*` and `youtube_lookup` verbs are gated and stubbed; the cockpit-side IFrame player and YouTube sign-in are not built yet. |
+| **Held (outward) tools and the Approve panel** | The gate supports Ed25519-signed holds, but no verb needs one yet, so the cockpit Approve panel is deferred until Moltbook/Gmail/Drive arrive. |
 
 ## Running and testing
 
-Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (77 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, and stage controls. Tests run in isolated temp workspaces and never touch `data/`.
+Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (150 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
 
 For a fresh install with semantic recall, download and cache the embedding model once from the repo root. Restart Steve afterward if he’s already running.
 

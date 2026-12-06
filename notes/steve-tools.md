@@ -2,7 +2,7 @@
 
 Steve gets hands. He can look things up on the web, learn Brad's music taste from YouTube, and play music. He acts through **one gate, a Warden boundary instance**, so giving him more tools later (Moltbook, Gmail, Drive, autonomy) is a change to a declaration, not a new round of safety work.
 
-Status: **spec only, not approved.** Nothing here is built.
+Status: **built through web search and wired live, behind `STEVE_TOOLS` (off by default).** In and tested (150 tests, one live end-to-end run): the Warden kernel port, Steve's boundary, the destructive guard, the coordinator (freeze, budget, taint), web search, the two-pass turn (announce → tool in the gap → speak the result), and the Tools cockpit tab (status, Freeze kill switch, budget/deck, receipts). With the flag off, Steve's prompt and turn are byte-identical to before. Still to build: the music player (step 4) and YouTube taste (step 5); the HOLD / Approve panel (no held verbs exist yet); Leash; and everything in §9. Live-verified: Steve announces the lookup, `web_search` runs, and a second pass speaks what came back, framed as untrusted data.
 
 ## Where this comes from
 
@@ -110,7 +110,10 @@ Here is where Steve genuinely extends Warden. Warden says *pure reads bypass the
 
 The destructive guard from Chelys stays too, as the floor under the footprint check: a deterministic, literal-text match (`rm -rf`, `DROP`, shutdown, wiping `data/`) that hard-denies before anything runs, so no future edge tool or MCP server can smuggle a destructive effect through. Today nothing can do these anyway; the guard is what keeps that true as tools are added.
 
-## 3. Steve's boundary (`server/tools/steve.boundary.yaml`)
+## 3. Steve's boundary (`server/tools/steve-boundary.mjs`)
+
+> Built as a plain-object ES module, not YAML: no parser dependency and no second trust problem in a config file. The module is the source; the gate's compiler in `gate.mjs` is the trust root that turns it into the gate. `TOOLMETA` and the verb effect functions (`VERBS`) live in the same file.
+
 
 Steve is one declared instance. The six things Warden's `FRAMEWORK.md` asks for:
 
@@ -246,7 +249,7 @@ This is a later phase, gated behind the outward tools (Moltbook, autonomy) — i
   - `server/turn.mjs`: the nomination line in the reply, the follow-up beat, the compiled Tools prompt section. The hot path for every chat.
   - `server/llm.mjs`: the web-search call.
   - `server/index.mjs`: routes for nominate/approve/state/receipts, the YouTube sign-in.
-- **New:** `server/tools/` (the kernel, the boundary YAML, the verbs/`affect`, the compiler, the destructive guard, the taint rule); the receipt and door-log tables; the Tools tab; the Approve panel; the music player.
+- **New:** `server/tools/` — built: `gate.mjs` (kernel + compiler), `steve-boundary.mjs` (the boundary, `TOOLMETA`, verb effects), `destructive-guard.mjs`, `coordinator.mjs` (freeze/budget/taint), `web-search.mjs`, `runtime.mjs` (per-session assembly + the two-pass glue). The Tools tab (`public/js/tools-panel.js`) and its `/api/tools` routes. Receipts ride the existing `behavior_events` table (kind `tool`), so no new table yet. Not built: the Approve panel, the door log, the music player.
 - **Not touched:** memory, consolidation, dreams, voice, gestures. The boundary puts them out of scope by construction.
 - **Costs:** web search is a little per call on the OpenAI key; YouTube's API is free within quota.
 - **Tests** (fake OpenAI/YouTube in a temp workspace, as now). Warden's own suite is the template — porting the kernel ports its tests:
@@ -269,11 +272,11 @@ This is a later phase, gated behind the outward tools (Moltbook, autonomy) — i
 
 ## Build order
 
-1. **Port the Warden kernel to Node**, domain-agnostic: the compiler, the pipeline, receipts, the trial-then-commit, policy, holds with Ed25519 signatures. This is a direct port of tested code.
-2. **Steve's boundary**: `steve.boundary.yaml` with a harmless `clock` verb and the music verbs, plus the destructive guard and the taint rule (Steve's extensions). The Tools tab: attestation, receipts, door log, switches, Leash, Freeze.
-3. **Web search** (first edge explorer; exercises taint).
-4. **The music player** (interior writes; exercises undo).
-5. **YouTube sign-in and the taste profile.**
+1. ✅ **Port the Warden kernel to Node**, domain-agnostic: the compiler, the pipeline, receipts, the trial-then-commit, policy, holds with Ed25519 signatures. `server/tools/gate.mjs`, a direct port of tested code.
+2. ✅ **Steve's boundary**: `steve-boundary.mjs` with a harmless `clock` verb and the music verbs, plus the destructive guard (`destructive-guard.mjs`) and the coordinator (`coordinator.mjs`: freeze, budget, taint). The Tools tab shipped as an MVP — status, the Freeze kill switch, budget/deck, and a live receipts feed; the Approve panel, Leash and the door log are deferred until there are held verbs to approve.
+3. ✅ **Web search** (`web-search.mjs`, first edge explorer; exercises taint). Wired into the live turn as a two-pass beat (`runtime.mjs` + `turn.mjs`), behind `STEVE_TOOLS`. Live-verified against the real Responses API.
+4. ⬜ **The music player** (interior writes; exercises undo). The `music_*` verbs and deck state exist and are gated; the IFrame player UI on the cockpit side is not built.
+5. ⬜ **YouTube sign-in and the taste profile.** The `youtube_lookup` verb is a stub (returns attributed, empty data); no OAuth yet.
 
 ## Open questions for Brad
 

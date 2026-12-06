@@ -23,7 +23,7 @@ Steve is Brad's personal creative project: an AI co-host, a catgirl VTuber, stre
 - Restart a running Steve on Windows (PowerShell):
   `$p=(Get-NetTCPConnection -LocalPort 3737 -State Listen).OwningProcess; Stop-Process -Id $p -Confirm:$false; Start-Process "Start Steve.bat" -WindowStyle Hidden`
 - Static files (`public/`) only need a browser reload. Server files (`server/`) need a restart.
-- `npm test` runs every test (77 at the last count). Tests copy `server/` into a temp workspace and fake GPT, images and voice, so they never touch real data or spend API money. Keep new tests that way.
+- `npm test` runs every test (150 at the last count). Tests copy `server/` into a temp workspace and fake GPT, images and voice, so they never touch real data or spend API money. Keep new tests that way.
 
 ## Where things live
 
@@ -36,6 +36,7 @@ Steve is Brad's personal creative project: an AI co-host, a catgirl VTuber, stre
 | Memory and identity | `server/memory.mjs` (schema), `server/memory-recall.mjs`, `server/memory-links.mjs`, `server/consolidation.mjs`, `server/memory-snapshots.mjs` |
 | Dreams and Dream Theater | `server/consolidation.mjs` (writes dreams), `server/dream-show.mjs`, `public/js/dream-controls.js`, `public/js/dream-frame.js`, [spec](notes/dream-theater.md) |
 | Cockpit | `public/controls.html`, `public/js/controls.js`, `public/css/cockpit.css`, one module per panel in `public/js/` |
+| Tools (Steve's hands) | `server/tools/` (`gate.mjs` kernel, `steve-boundary.mjs` boundary+verbs, `destructive-guard.mjs`, `coordinator.mjs`, `web-search.mjs`, `runtime.mjs`), wired into `server/turn.mjs`; cockpit `public/js/tools-panel.js` + `/api/tools` in `server/index.mjs`. Spec: [notes/steve-tools.md](notes/steve-tools.md). All behind `STEVE_TOOLS` (off by default). |
 | Sparkle | `public/js/sparkle.js` (cockpit), `public/js/vfx-layer.js` (stage particles) |
 
 ## Art map
@@ -58,3 +59,5 @@ Steve is Brad's personal creative project: an AI co-host, a catgirl VTuber, stre
 - Gestures are anchored to sentences (`"sentence": N`), never to start times. The stage releases them as it hears each sentence. Keep that contract when touching cues or voice.
 - A reply carries at most 9 cues (`MAX_PERFORMANCE_CUES`). Dream scenes share the same limit, including their entrance beat.
 - Everything a show needs to perform (voice, gestures, face) goes through the same path as a chat reply. Prefer reusing that path over building a parallel one.
+- Tools are **off unless `STEVE_TOOLS` is set**, and only act in a Brad-started turn. With the flag off, `turn.mjs` leaves the prompt and turn byte-identical to before — keep it that way. When a reply carries a nomination, the turn runs a **second model pass** (announce → tool in the gap → speak the result), so edits near the reply/commit path must not assume one model call. With the flag **on**, a `web_search` makes a real network call and spends tokens.
+- The tool **gate (`gate.mjs`) is synchronous and must stay so** — it's a port of Warden's tested kernel, with a single write path (`_affect`). Async I/O (the web fetch) happens in the coordinator *after* the gate authorizes a read; reads write no canonical state, so the write monopoly holds. Steve's tool state (the music deck) is in-memory for now and is **not** his mind — memory, dreams and identity are out of the boundary's scope by construction, so no verb can reach them.

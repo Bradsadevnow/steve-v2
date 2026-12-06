@@ -15,7 +15,7 @@ On Windows, `Start Steve.bat` starts the server and opens both views.
 
 | Open | What it’s for |
 | --- | --- |
-| [Cockpit](http://127.0.0.1:3737/controls) | Chat, starters, reaction rehearsal, memory, identity, dreams, and turn review |
+| [Cockpit](http://127.0.0.1:3737/controls) | Chat, starters, reaction rehearsal, memory, identity, dreams, turn review, and Steve's tools |
 | [Stage](http://127.0.0.1:3737/stage) | The avatar view, a separate browser tab you stream or capture |
 
 ## Try it
@@ -34,6 +34,8 @@ Every 5 reviewed conversations, **consolidation** runs. It snapshots his memory 
 
 The cockpit and stage sparkle: mood-tinted glitter, a cursor trail, and bursts when things happen. Set the level, or turn it off, in Settings.
 
+Steve can also use **tools** — web search now, with a music player and YouTube taste to come — through one deny-by-default gate (a port of the Warden boundary). They're off unless `STEVE_TOOLS` is set, and the **Tools** tab shows what he reached for, a freeze kill switch, and a receipt for every attempt. See [the tools spec](notes/steve-tools.md).
+
 ## Project details
 
 - [Detailed features and current status](FEATURES.md)
@@ -42,4 +44,4 @@ The cockpit and stage sparkle: mood-tinted glitter, a cursor trail, and bursts w
 
 Runtime data, voice samples, dream pictures, feedback, and archives live locally under `data/`. When OpenAI handles a turn, its prompt includes recent context and selected memory text.
 
-Run `npm test` to check the turn pipeline, memory, consolidation, voice, Dream Theater, and stage controls. Keep environment credentials and the `data/` directory out of Git.
+Run `npm test` to check the turn pipeline, memory, consolidation, voice, Dream Theater, stage controls, and the tool gate. Keep environment credentials and the `data/` directory out of Git.
