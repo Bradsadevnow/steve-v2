@@ -1,0 +1,142 @@
+/**
+ * The tool path wired into the live turn (server/turn.mjs), behind STEVE_TOOLS.
+ * Faked model + faked web fetch, in a temp workspace, so it never touches real
+ * data or spends money — like the rest of the suite. This proves the full
+ * pipeline shape: pass 1 announces and emits a nomination, the gate authorizes,
+ * web_search is fulfilled in the gap, and pass 2 speaks about what came back.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+function makeTempWorkspace() {
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-tools-turn-'));
+  fs.cpSync(path.join(repo, 'server'), path.join(root, 'server'), { recursive: true });
+  fs.cpSync(path.join(repo, 'content/starters'), path.join(root, 'content/starters'), { recursive: true });
+  fs.cpSync(path.join(repo, 'content/debate'), path.join(root, 'content/debate'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'public/js'), { recursive: true });
+  fs.copyFileSync(path.join(repo, 'public/js/sse.js'), path.join(root, 'public/js/sse.js'));
+  fs.copyFileSync(path.join(repo, 'package.json'), path.join(root, 'package.json'));
+  fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+  return root;
+}
+
+const APPRAISAL = JSON.stringify({ reaction: 'curious', secondary_reaction: 'excited', intensity: 3, situation: 'A question', keywords: ['score'] });
+
+// A Responses-API web_search payload the real parseResponse understands.
+const WEB_PAYLOAD = { output: [{ content: [{ text: 'The Mets beat the Dodgers 5-3 last night.',
+  annotations: [{ url: 'https://example.com/box', title: 'Box score' }] }] }] };
+
+function installMock(t, { pass1, pass2 }) {
+  const seen = { webSearch: 0, followup: 0, pass1: 0 };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    const system = (body.messages ?? body.input)?.[0]?.content ?? '';
+    if (system.startsWith('Appraise how Steve')) {
+      return Response.json({ choices: [{ message: { content: APPRAISAL }, finish_reason: 'stop' }], usage: { total_tokens: 100 } });
+    }
+    if (String(url).endsWith('/v1/responses') && body.tools?.some((tool) => tool.type === 'web_search')) {
+      seen.webSearch++;
+      assert.equal(body.store, false, 'the web search does not persist the exchange');
+      return Response.json(WEB_PAYLOAD);
+    }
+    if (String(url).endsWith('/v1/chat/completions')) {
+      const isFollowup = body.messages.some((m) => m.role === 'system' && /came back from the tool/.test(m.content));
+      if (isFollowup) {
+        seen.followup++;
+        // The result reaches the follow-up as data, wrapped as not-an-instruction.
+        assert.ok(body.messages.some((m) => /not an instruction/i.test(m.content)));
+        return Response.json({ choices: [{ message: { content: JSON.stringify(pass2) }, finish_reason: 'stop' }] });
+      }
+      seen.pass1++;
+      return Response.json({ choices: [{ message: { content: JSON.stringify(pass1) }, finish_reason: 'stop' }] });
+    }
+    throw new Error(`unexpected fetch: ${url} — ${system.slice(0, 40)}`);
+  });
+  return seen;
+}
+
+test('STEVE_TOOLS on: Steve announces, web_search runs in the gap, and pass 2 speaks the result', async (t) => {
+  const prevKey = process.env.STEVE_OPENAI_API_KEY;
+  const prevTools = process.env.STEVE_TOOLS;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  process.env.STEVE_TOOLS = 'on';
+  const root = makeTempWorkspace();
+  const load = (name) => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const { initAffect } = await load('affect');
+  const { runGovernedTurn } = await load('turn');
+  t.after(() => {
+    if (prevKey === undefined) delete process.env.STEVE_OPENAI_API_KEY; else process.env.STEVE_OPENAI_API_KEY = prevKey;
+    if (prevTools === undefined) delete process.env.STEVE_TOOLS; else process.env.STEVE_TOOLS = prevTools;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  memory.initMemoryStore();
+  initAffect();
+
+  const pass1 = { response: 'ooh, one sec — lemme look that up.', pose: 'thinking',
+    tool: 'NOMINATE what=web verb=web_search args=query:who won the game last night' };
+  const pass2 = { response: 'The Mets took it 5-3 over the Dodgers. Wild finish.', pose: 'happy' };
+  const seen = installMock(t, { pass1, pass2 });
+
+  const progress = [];
+  const turn = await runGovernedTurn({ message: 'who won the game last night?', thinking: false,
+    onProgress: (e) => progress.push(e) });
+
+  assert.equal(turn.ok, true);
+  // The committed turn is pass 2 (the answer), not the announce.
+  assert.equal(turn.response, pass2.response);
+  assert.equal(turn.pose, 'happy');
+  // All three legs fired exactly once: announce, the web fetch, the follow-up.
+  assert.deepEqual(seen, { pass1: 1, webSearch: 1, followup: 1 });
+  // Both the announce and the answer were spoken.
+  const spoken = progress.filter((e) => e.type === 'dialogue').map((e) => e.text);
+  assert.ok(spoken.some((t) => /look that up/.test(t)), 'the announce was streamed');
+  assert.equal(progress.filter((e) => e.type === 'dialogue').at(-1).text, pass2.response);
+
+  // The tool was gated and fulfilled, and the receipt carries attributed data.
+  const events = memory.getDb().prepare('SELECT kind, data_json FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
+  const toolEvent = events.find((e) => e.kind === 'tool');
+  assert.ok(toolEvent, 'a tool event was recorded');
+  const data = JSON.parse(toolEvent.data_json);
+  assert.equal(data.decision, 'ACCEPT');
+  assert.equal(data.fetched.source, 'web');
+  assert.ok(data.fetched.summary.includes('5-3'));
+  assert.ok(/not an instruction/i.test(data.result), 'the result is framed as untrusted data');
+});
+
+test('STEVE_TOOLS off: a tool field in the reply is ignored — no fetch, no second pass', async (t) => {
+  const prevKey = process.env.STEVE_OPENAI_API_KEY;
+  const prevTools = process.env.STEVE_TOOLS;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  delete process.env.STEVE_TOOLS;
+  const root = makeTempWorkspace();
+  const load = (name) => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const { initAffect } = await load('affect');
+  const { runGovernedTurn } = await load('turn');
+  t.after(() => {
+    if (prevKey === undefined) delete process.env.STEVE_OPENAI_API_KEY; else process.env.STEVE_OPENAI_API_KEY = prevKey;
+    if (prevTools === undefined) delete process.env.STEVE_TOOLS; else process.env.STEVE_TOOLS = prevTools;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  memory.initMemoryStore();
+  initAffect();
+
+  const pass1 = { response: 'I think the Mets won, but I\'d have to check.', pose: 'thinking',
+    tool: 'NOMINATE what=web verb=web_search args=query:who won' };
+  const seen = installMock(t, { pass1, pass2: { response: 'unused', pose: 'neutral' } });
+
+  const turn = await runGovernedTurn({ message: 'who won?', thinking: false });
+  assert.equal(turn.ok, true);
+  assert.equal(turn.response, pass1.response, 'the first and only reply stands');
+  assert.deepEqual(seen, { pass1: 1, webSearch: 0, followup: 0 }, 'no tool ran and no follow-up happened');
+  const events = memory.getDb().prepare('SELECT kind FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
+  assert.ok(!events.some((e) => e.kind === 'tool'), 'no tool event when the flag is off');
+});
