@@ -52,12 +52,18 @@ addEventListener('storage', event => {
 // How Steve is delivering the current reply. While his voice is audible the speaking motion follows the
 // audio; with the voice muted it falls back to the server's estimate of how long the reply takes to say.
 let delivery = null;
+let listeningTurn = null;
+function clearListening() {
+  listeningTurn = null;
+  runtime.listening = false;
+}
 // The sentences of the current voiced reply Steve has reached, so gestures can land on them as he says them.
 let heardTurn = null;
 const heardSentences = new Map();
 let voiceFinishedTurn = null;   // every phrase of this turn has been generated
 let clipFallbackTurn = null;    // this turn's voice fell back to one whole clip
 voice.onSentence = (turnId, sentence) => {
+  if (turnId === listeningTurn) clearListening();
   if (heardTurn !== turnId) {
     heardTurn = turnId;
     heardSentences.clear();
@@ -71,6 +77,8 @@ let lastSwirlAt = -Infinity;
 // Dream shows play their pictures in the bottom third while Steve tells the dream.
 const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
 voice.onSound = sounding => {
+  if (sounding && voice.stream?.turnId === listeningTurn) clearListening();
+  else runtime.listening = listeningTurn !== null && !sounding;
   // A swirl of glitter as he starts talking, not again after every pause between phrases.
   if (sounding && avatarLoaded && performance.now() - lastSwirlAt > 8000) {
     lastSwirlAt = performance.now();
@@ -118,6 +126,7 @@ let liveStageState = null;
 const moodDemo = new StageMoodDemo(document, {
   applyMood: mood => runtime.setAffect(mood),
   enterPreview: () => {
+    clearListening();
     runtime.speaking.stop(performance.now());
     runtime.applyStageSettings({ idleMotion: true });
     runtime.setPose('neutral', true);
@@ -329,6 +338,16 @@ function connectWebSocket() {
       voice.setState(msg);
       return;
     }
+    if (msg.type === 'stage_listening') {
+      if (!msg.active) {
+        if (msg.turnId === listeningTurn) clearListening();
+      } else if (!moodDemo.active && heardTurn !== msg.turnId) {
+        listeningTurn = msg.turnId;
+        runtime.listening = !voice.sounding;
+        if (!voice.sounding) runtime.speaking.stop(performance.now());
+      }
+      return;
+    }
     if (msg.type === 'stage_delivery' && avatarLoaded && !moodDemo.active) {
       delivery = { reaction: msg.reaction, intensity: msg.intensity };
       if (voice.sounding) runtime.speaking.sustain(delivery, performance.now());
@@ -399,6 +418,7 @@ function connectWebSocket() {
   });
 
   ws.addEventListener('close', () => {
+    clearListening();
     dreamFrame.end();
     runtime.timeline.stop();
     movementPerformance = null;

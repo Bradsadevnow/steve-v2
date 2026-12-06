@@ -80,7 +80,10 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     } : { response: 'Hello "Brad" 😸\nA live reply.', pose: 'happy', affect_shift: { valence: 0.1 },
       memory_nominations: text.includes('Open the conversation by defending')
         ? [{ key: 'pretend', fact: 'A fictional premise is a real user fact.' }] : [] });
-    if (!body.stream) return res.end(JSON.stringify({ choices: [{ message: { content: response }, finish_reason: 'stop' }] }));
+    if (!body.stream) {
+      if (text.startsWith('listen-hold')) await new Promise(resolve => { releaseReply = resolve; });
+      return res.end(JSON.stringify({ choices: [{ message: { content: response }, finish_reason: 'stop' }] }));
+    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const emit = data => res.write(`data: ${JSON.stringify(data)}\n\n`);
     if (body.enable_thinking) emit({ choices: [{ delta: { reasoning_content: 'Explore a stream idea.' } }] });
@@ -407,6 +410,26 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     send(controls, { type: 'hello', role: 'controls' });
     send(stage, { type: 'hello', role: 'stage', performanceReady: true });
     await Promise.all([stageReady, initialStageVoice, initialCockpitVoice]);
+    for (const manualPose of [false, true]) {
+      const listening = nextStageEvent(stage, 'stage_listening', event => event.active);
+      const reply = post('/api/chat', { message: `listen-hold-${manualPose}` });
+      try {
+        const started = await listening;
+        const stopped = nextStageEvent(stage, 'stage_listening', event => !event.active && event.turnId === started.turnId);
+        if (manualPose) {
+          await post('/api/pose', { pose: 'neutral' });
+          await stopped;
+        }
+        releaseReply();
+        const result = await (await reply).json();
+        assert.equal(result.ok, true);
+        assert.equal(result.traceId, started.turnId);
+        await stopped;
+      } finally {
+        releaseReply?.();
+        await reply;
+      }
+    }
     for (const [action, type] of [['draw', 'deck_draw'], ['ptt', 'ptt_toggle']]) {
       const key = nextStageEvent(controls, type);
       assert.equal((await fetch(`${base}/api/stream-deck?action=${action}`)).status, 202);

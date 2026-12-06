@@ -12,6 +12,17 @@ import { gestureComparison, scoreGestureComparison } from '../scripts/gesture-co
 
 const request = (id, startMs = 0) => ({ id, startMs, intensity: 0.7 });
 
+test('the listening beat adds a quiet lean without changing shoulder motion', () => {
+  const idle = new AmbientMotion(0);
+  const mood = { energy: 0, edge: 0 };
+  const resting = structuredClone(idle.sample(820, mood, 1));
+  const listening = idle.sample(820, mood, 1, 1);
+  assert.ok(listening.spine[0] > resting.spine[0] + 1);
+  assert.ok(listening.chest[0] > resting.chest[0] + 3);
+  assert.deepEqual(listening.leftShoulder, resting.leftShoulder);
+  assert.deepEqual(idle.sample(820, mood, 1, 0), resting);
+});
+
 test('rehearsal movements own individual tracks and respect composite face ownership', () => {
   assert.equal(rehearsalGestureCatalog('A').cues.length, 64);
   const independent = rehearsalGestureCatalog('B').cues;
