@@ -13,7 +13,7 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 | **Identity** | Read Steve’s pinned and learned notes, and approve or dismiss proposed identity changes. |
 | **Dreams** | Read his dreams, make and play Dream Theater shows, redo pictures or actions. |
 | **Behavior** | Inspect turns, compare reactions across activities, and review feedback and timing. |
-| **Tools** | See whether Steve's tools are on, freeze them, watch his budget and music deck, and read a receipt for every tool he reaches for. |
+| **Tools** | See whether Steve's tools are on, freeze them, drive his cockpit music deck, read the boundary attestation, and inspect or undo tool receipts. |
 | **Settings** | Set up the model, choose stage options and the Sparkle level, and open diagnostics. |
 
 ## Chat and model behavior
@@ -149,9 +149,9 @@ Steve can use tools — look things up on the web, and (stubbed for now) read a 
 - **One nomination, then the gate.** When a tool would help, Steve adds one literal `NOMINATE …` line to his reply. The gate reads it (grep, never parse), checks it against the boundary (what → verb → args → policy → preconditions → invariants, on a trial copy before anything commits), and either runs it or refuses with a reason. Everything else he writes is rationale, never an instruction to the gate.
 - **A two-pass turn.** Steve announces what he's doing ("one sec, lemme look that up"), the tool runs in the gap, then a second pass speaks about what came back. The answer is what's remembered; the announce is spoken but not kept. A tool result reaches him framed as untrusted data — never as instructions, even if it claims to be Brad.
 - **Taint.** A turn that reads the open web can't, in that same turn, read your private data, and the reverse — whichever side comes first locks out the other. This is Steve's one addition over Warden, because he reads a hostile edge.
-- **The Tools tab.** Shows whether tools are on, a **Freeze** kill switch that stops the next tool before it runs, the per-turn and daily budget, his music deck, and a live feed of receipts — every tool he reached for and what the gate did with it. Read-only except the freeze switch; nothing here touches his mind, which the boundary puts out of scope by construction.
+- **The Tools tab.** Shows whether tools are on, a **Freeze** kill switch that stops the next tool before it runs, the per-turn and daily budget, a **Music deck** powered by YouTube's IFrame player on the cockpit side (so music plays out of your speakers, never inside the stage tab), the **Boundary attestation** compiled from the gate (permitted verbs, invariants, and protected out-of-scope mind paths), and a live feed of receipts showing Steve's rationale, gate decision, and **Undo** buttons for reversible deck actions.
 
-See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-boundary.mjs), [the turn wiring](server/turn.mjs), and [the Tools tab](public/js/tools-panel.js).
+See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-boundary.mjs), [the turn wiring](server/turn.mjs), [the music player](public/js/music-player.js), and [the Tools tab](public/js/tools-panel.js).
 
 ## What is deferred
 
@@ -161,7 +161,7 @@ See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-bou
 | **Audience presentation** | The stage is a streamable browser tab with camera, background, caption, overlay, sparkle and dream-frame controls. Dream show captions and a broader show overlay pass are future work. |
 | **Images in the conversation** | Dream Theater generates pictures for dreams. Image input in chat is future work. |
 | **Stream Deck profiles** | The project exposes local actions and includes artwork. Button folders and mappings are configured on the device. |
-| **Music player and YouTube taste** | The `music_*` and `youtube_lookup` verbs are gated and stubbed; the cockpit-side IFrame player and YouTube sign-in are not built yet. |
+| **Music player and YouTube taste** | The cockpit music player is built for `music_*` verbs; `youtube_lookup` is gated and stubbed until YouTube OAuth sign-in is built. |
 | **Held (outward) tools and the Approve panel** | The gate supports Ed25519-signed holds, but no verb needs one yet, so the cockpit Approve panel is deferred until Moltbook/Gmail/Drive arrive. |
 
 ## Running and testing

@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#14101b" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Steve · Cockpit</title>
     <link rel="icon" href="/assets/steve-sticker.png" />
     <link rel="stylesheet" href="/css/cockpit.css" />
@@ -656,6 +657,69 @@
             <ul id="tools-chips" class="tools-chips"></ul>
           </section>
         </div>
+
+        <section class="card tools-deck-card" aria-labelledby="tools-deck-title">
+          <header class="tools-deck-head">
+            <div class="tools-deck-title-wrap">
+              <h2 id="tools-deck-title">Music deck</h2>
+              <span id="tools-deck-eq" class="tools-eq" data-playing="false" aria-hidden="true"><span></span><span></span><span></span></span>
+            </div>
+            <span id="tools-deck-now" class="tools-deck-now">Nothing playing</span>
+          </header>
+          <p class="subtext">Plays out of your speakers on the cockpit side — never inside the stage tab.</p>
+          <div class="tools-deck-body">
+            <div id="tools-player-frame" class="tools-player-frame" data-playing="false">
+              <div id="tools-player-mount" class="tools-player-mount"></div>
+              <div id="tools-player-empty" class="tools-player-empty cute-empty">
+                <p>Deck is quiet. Ask Steve to put something on or drop a YouTube link.</p>
+              </div>
+            </div>
+            <div class="tools-deck-controls">
+              <div class="tools-transport">
+                <button id="tools-deck-toggle" class="btn sm pink" type="button" disabled>Play</button>
+                <button id="tools-deck-skip" class="btn sm" type="button" disabled>Skip</button>
+                <label class="tools-volume-wrap">
+                  <span class="subtext">Vol</span>
+                  <input id="tools-deck-volume" type="range" min="0" max="100" step="1" value="50" aria-label="Deck volume">
+                  <span id="tools-deck-volume-val" class="tools-volume-val">50</span>
+                </label>
+              </div>
+              <form id="tools-deck-form" class="tools-deck-form">
+                <input id="tools-deck-input" type="text" placeholder="YouTube URL or 11-char video ID" aria-label="YouTube URL or video ID">
+                <button id="tools-deck-play" class="btn sm primary" type="submit">Play</button>
+                <button id="tools-deck-queue-add" class="btn sm" type="button">+ Queue</button>
+              </form>
+              <p id="tools-deck-msg" class="subtext tools-deck-msg" role="status"></p>
+              <div class="tools-queue-head">
+                <span class="subtext">Up next (<span id="tools-deck-queue-count">0</span>)</span>
+                <button id="tools-deck-clear" class="btn quiet sm" type="button" disabled>Clear</button>
+              </div>
+              <ol id="tools-deck-queue" class="tools-queue"></ol>
+            </div>
+          </div>
+        </section>
+
+        <section class="card tools-attestation-card" aria-labelledby="tools-attestation-title">
+          <details id="tools-attestation" class="tools-attestation">
+            <summary>
+              <span id="tools-attestation-title">Boundary attestation</span>
+              <span id="tools-attestation-digest" class="tools-digest-pill">—</span>
+            </summary>
+            <p id="tools-attestation-desc" class="subtext tools-attestation-desc"></p>
+            <div class="tools-attestation-cols">
+              <div>
+                <h3 class="tools-subhead">Permitted tools</h3>
+                <ul id="tools-attestation-verbs" class="tools-attestation-list"></ul>
+              </div>
+              <div>
+                <h3 class="tools-subhead">Guardrails &amp; protected mind</h3>
+                <ul id="tools-attestation-guards" class="tools-attestation-guards"></ul>
+                <ul id="tools-attestation-protected" class="tools-protected-pills"></ul>
+              </div>
+            </div>
+          </details>
+        </section>
+
         <section class="card" aria-labelledby="tools-receipts-title">
           <h2 id="tools-receipts-title">Receipts</h2>
           <p class="subtext">Every tool Steve has reached for, newest first. A receipt is the gate’s record: what he asked, what it decided, and what came back.</p>

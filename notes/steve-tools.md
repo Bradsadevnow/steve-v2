@@ -2,7 +2,7 @@
 
 Steve gets hands. He can look things up on the web, learn Brad's music taste from YouTube, and play music. He acts through **one gate, a Warden boundary instance**, so giving him more tools later (Moltbook, Gmail, Drive, autonomy) is a change to a declaration, not a new round of safety work.
 
-Status: **built through web search and wired live, behind `STEVE_TOOLS` (off by default).** In and tested (150 tests, one live end-to-end run): the Warden kernel port, Steve's boundary, the destructive guard, the coordinator (freeze, budget, taint), web search, the two-pass turn (announce → tool in the gap → speak the result), and the Tools cockpit tab (status, Freeze kill switch, budget/deck, receipts). With the flag off, Steve's prompt and turn are byte-identical to before. Still to build: the music player (step 4) and YouTube taste (step 5); the HOLD / Approve panel (no held verbs exist yet); Leash; and everything in §9. Live-verified: Steve announces the lookup, `web_search` runs, and a second pass speaks what came back, framed as untrusted data.
+Status: **built through the cockpit music player and wired live, behind `STEVE_TOOLS` (off by default).** In and tested: the Warden kernel port, Steve's boundary, the destructive guard, the coordinator (freeze, budget, taint), web search, the two-pass turn (announce → tool in the gap → speak the result), and the Tools cockpit tab (status, Freeze kill switch, budget/deck, cockpit-side YouTube IFrame music player, boundary attestation, and receipts with one-click Undo). With the flag off, Steve's prompt and turn are byte-identical to before. Still to build: YouTube taste (step 5); the HOLD / Approve panel (no held verbs exist yet); Leash; and everything in §9. Live-verified: Steve announces the lookup, `web_search` runs, and a second pass speaks what came back, framed as untrusted data.
 
 ## Where this comes from
 
@@ -275,7 +275,7 @@ This is a later phase, gated behind the outward tools (Moltbook, autonomy) — i
 1. ✅ **Port the Warden kernel to Node**, domain-agnostic: the compiler, the pipeline, receipts, the trial-then-commit, policy, holds with Ed25519 signatures. `server/tools/gate.mjs`, a direct port of tested code.
 2. ✅ **Steve's boundary**: `steve-boundary.mjs` with a harmless `clock` verb and the music verbs, plus the destructive guard (`destructive-guard.mjs`) and the coordinator (`coordinator.mjs`: freeze, budget, taint). The Tools tab shipped as an MVP — status, the Freeze kill switch, budget/deck, and a live receipts feed; the Approve panel, Leash and the door log are deferred until there are held verbs to approve.
 3. ✅ **Web search** (`web-search.mjs`, first edge explorer; exercises taint). Wired into the live turn as a two-pass beat (`runtime.mjs` + `turn.mjs`), behind `STEVE_TOOLS`. Live-verified against the real Responses API.
-4. ⬜ **The music player** (interior writes; exercises undo). The `music_*` verbs and deck state exist and are gated; the IFrame player UI on the cockpit side is not built.
+4. ✅ **The music player** (interior writes; exercises undo). The `music_*` verbs and deck state are wired to a cockpit-side YouTube IFrame player (`public/js/music-player.js`) with transport/queue/volume controls, boundary attestation, and receipt Undo.
 5. ⬜ **YouTube sign-in and the taste profile.** The `youtube_lookup` verb is a stub (returns attributed, empty data); no OAuth yet.
 
 ## Open questions for Brad

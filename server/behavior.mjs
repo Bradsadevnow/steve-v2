@@ -136,6 +136,15 @@ export function listToolReceipts(limit = 20) {
   return rows.map(({ data_json, ...row }) => ({ ...row, ...JSON.parse(data_json) }));
 }
 
+export function getToolReceipt(id) {
+  const row = getDb().prepare(`SELECT e.id, e.data_json, e.created_at, b.number
+    FROM behavior_events e JOIN behavior_turns b ON b.id = e.turn_id
+    WHERE e.id = ? AND e.kind = 'tool'`).get(Number(id));
+  if (!row) return null;
+  const { data_json, ...rest } = row;
+  return { ...rest, ...JSON.parse(data_json) };
+}
+
 export function listBehaviorTurns({ from, to } = {}) {
   const db = getDb();
   const start = typeof from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '';
