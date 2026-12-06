@@ -174,7 +174,10 @@
               <button id="send-chat-btn" class="btn sticker-action" type="button"><span class="sticker sticker-send"><span>Send</span></span></button>
             </div>
             <div id="chat-status" class="chat-status" role="status" aria-live="polite"></div>
-            <div id="chat-error" class="error-msg" role="alert"></div>
+            <div class="row">
+              <div id="chat-error" class="error-msg" role="alert"></div>
+              <button id="retry-chat-btn" class="btn quiet sm" type="button" aria-describedby="chat-error" hidden>Retry reply</button>
+            </div>
           </div>
         </section>
         <aside id="turn-drawer" class="turn-drawer" aria-labelledby="turn-drawer-title" hidden>

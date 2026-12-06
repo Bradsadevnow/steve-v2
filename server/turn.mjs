@@ -472,72 +472,73 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     firstTextMs, durationMs: Math.round(performance.now() - compositionStarted), finishReason, failed: Boolean(llmError) };
   recordBehaviorEvent(trace, 'composition', composition);
 
+  if (llmError) {
+    const gateReason = `LLM call failed: ${llmError}`;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      recordBehaviorEvent(trace, 'gate', { decision: 'DENY', reason: gateReason, proposedPose: null,
+        acceptedPose: null, requestedShift: {}, cues: [], rejectedCues: [] });
+      interruptBehaviorTurn(trace, false, gateReason);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    onBrainUpdate?.();
+    return { ok: false, error: llmError, traceId: trace.id, retryable: true, activity, gateDecision: 'DENY', gateReason };
+  }
+
   // 4. Single deterministic governance gate
-  let gateDecision = 'ACCEPT';
-  let gateReason = 'Valid structured proposal.';
-  let proposedPose = null;
-  let committedPose = 'neutral';
-  let finalResponse = '';
-  let affectShift = { valence: 0, arousal: 0, irritation: 0 };
-  let performanceProposal = { cues: [], rejected: [] };
+  const g = gateProposal(rawModelOutput, { rehearsalCatalog });
+  let { gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g;
   let toolOutcome = null;
 
-  if (llmError) {
-    gateDecision = 'DENY';
-    gateReason = `LLM call failed: ${llmError}`;
-    finalResponse = `(Steve's ${provider} request failed: ${llmError})`;
-    committedPose = 'confused';
-  } else {
-    const g = gateProposal(rawModelOutput, { rehearsalCatalog });
-    ({ gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g);
-
-    // TOOLS — announce, run the nomination in the gap, then a second pass where
-    // Steve speaks about what came back. Only ever reached behind STEVE_TOOLS.
-    if (tools && g.parsed && gateDecision !== 'DENY') {
-      const nomination = nominationIn(g.parsed);
-      if (nomination) {
-        tools.startTurn();
-        try {
-          toolOutcome = await tools.run(nomination, finalResponse);
-        } catch (err) {
-          toolOutcome = { decision: 'ERROR', error: err.message || String(err) };
-        }
-        const resultText = resultForPrompt(toolOutcome);
-        recordBehaviorEvent(trace, 'tool', {
-          nomination,
-          decision: toolOutcome.decision,
-          stage: toolOutcome.stage ?? null,
-          receipt: toolOutcome.receipt ?? null,
-          feedback: toolOutcome.feedback ?? null,
-          fetched: toolOutcome.fetched ?? null,
-          result: resultText,
-        });
-
-        // The gap is closed: feed the result back and let Steve answer. His
-        // second reply is what gets committed and performed; the announce was
-        // spoken but is not the turn of record.
-        signal?.throwIfAborted();
-        const followup = await runFollowupPass({
-          systemPrompt, activeMessages, announce: finalResponse, resultText,
-          speaker, openAi, cfg, signal, onProgress,
-        });
-        if (followup && !followup.llmError) {
-          const g2 = gateProposal(followup.content, { rehearsalCatalog });
-          ({ gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g2);
-        }
+  // TOOLS — announce, run the nomination in the gap, then a second pass where
+  // Steve speaks about what came back. Only ever reached behind STEVE_TOOLS.
+  if (tools && g.parsed && gateDecision !== 'DENY') {
+    const nomination = nominationIn(g.parsed);
+    if (nomination) {
+      tools.startTurn();
+      try {
+        toolOutcome = await tools.run(nomination, finalResponse);
+      } catch (err) {
+        toolOutcome = { decision: 'ERROR', error: err.message || String(err) };
       }
-    }
+      const resultText = resultForPrompt(toolOutcome);
+      recordBehaviorEvent(trace, 'tool', {
+        nomination,
+        decision: toolOutcome.decision,
+        stage: toolOutcome.stage ?? null,
+        receipt: toolOutcome.receipt ?? null,
+        feedback: toolOutcome.feedback ?? null,
+        fetched: toolOutcome.fetched ?? null,
+        result: resultText,
+      });
 
-    if (!finalResponse) {
-      gateDecision = 'FALLBACK';
-      gateReason = 'Missing or non-string response field in model proposal.';
-      finalResponse = 'Wait—my brain blanked for a second. Say that again?';
-      committedPose = 'confused';
+      // The gap is closed: feed the result back and let Steve answer. His
+      // second reply is what gets committed and performed; the announce was
+      // spoken but is not the turn of record.
+      signal?.throwIfAborted();
+      const followup = await runFollowupPass({
+        systemPrompt, activeMessages, announce: finalResponse, resultText,
+        speaker, openAi, cfg, signal, onProgress,
+      });
+      if (followup && !followup.llmError) {
+        const g2 = gateProposal(followup.content, { rehearsalCatalog });
+        ({ gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g2);
+      }
     }
   }
 
+  if (!finalResponse) {
+    gateDecision = 'FALLBACK';
+    gateReason = 'Missing or non-string response field in model proposal.';
+    finalResponse = 'Wait—my brain blanked for a second. Say that again?';
+    committedPose = 'confused';
+  }
+
   // Speech tags are for the voice. The chat, memory, and records keep the plain words.
-  const spokenResponse = llmError ? '' : spokenWithTags(finalResponse);
+  const spokenResponse = spokenWithTags(finalResponse);
   finalResponse = stripSpeechTags(finalResponse) || finalResponse;
 
   recordBehaviorEvent(trace, 'gate', { decision: gateDecision, reason: gateReason,
@@ -580,7 +581,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     applyPoseFn(committedPose, {
       response: finalResponse,
       source: 'ai',
-      delivery: llmError ? null : { reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null },
+      delivery: { reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null },
     }, trace);
   }
   playPerformance?.(performanceProposal.cues, trace, { text: spokenResponse || finalResponse });
@@ -628,8 +629,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   }
 
   return {
-    ok: !llmError,
-    error: llmError || undefined,
+    ok: true,
     activity,
     userTurn,
     assistantTurn,

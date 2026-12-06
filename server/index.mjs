@@ -976,7 +976,10 @@ const server = http.createServer(async (req, res) => {
       if (result.ok && result.response) {
         if (voiceTurn) voiceTurn.finish(result.spokenResponse || result.response);
         else stageSpeech.say(result.response);
-      } else voiceTurn?.cancel('The turn did not finish.');
+      } else {
+        voiceTurn?.cancel('The turn did not finish.');
+        if (result.retryable) broadcastBehavior(result.traceId);
+      }
       if (streaming) {
         sendEvent('done', { ...result, brain: getBrainSnapshot() });
         return res.end();

@@ -56,6 +56,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   let abortedModel = false;
   let releaseReply;
   let abortRequests = 0;
+  let brokenRequests = 0;
   let sleepProposalSources = {};
   const model = http.createServer(async (req, res) => {
     let input = '';
@@ -94,7 +95,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     }
     if (text.includes('hold-for-draw')) await new Promise(resolve => { releaseReply = resolve; });
     else await delay(80);
-    if (text.includes('broken-case')) return res.end();
+    if (text === 'broken-case' && brokenRequests++ === 0) return res.end();
     emit({ choices: [{ delta: { content: response.slice(24) } }] });
     emit({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { completion_tokens: 50 } });
     res.end('data: [DONE]\n\n');
@@ -289,10 +290,26 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const legacy = await (await post('/api/chat', { message: 'legacy', mode: 'stream' })).json();
   assert.equal(legacy.ok, true);
   assert.equal(requests.at(-1).stream, false);
-  const broken = await chat({ mode: 'stream', message: 'broken-case' });
-  assert.equal(broken.at(-1).data.ok, false);
-  assert.equal(broken.at(-1).data.gateDecision, 'DENY');
-  assert.equal(broken.at(-1).data.pose, 'confused');
+  const behaviorDetail = async id => (await fetch(base + '/api/behavior/' + id)).json();
+  await post('/api/pose', { pose: 'happy' });
+  const broken = (await chat({ mode: 'stream', message: 'broken-case' })).at(-1).data;
+  assert.equal(broken.ok, false);
+  assert.equal(broken.gateDecision, 'DENY');
+  const failed = await behaviorDetail(broken.traceId);
+  assert.equal(failed.turn.status, 'failed');
+  assert.deepEqual(failed.dialogue, []);
+  assert.ok(failed.events.some(event => event.kind === 'failed' && /stream ended/i.test(event.data.reason)));
+  assert.equal(broken.retryable, true);
+  assert.ok(!broken.brain.stmTurns.some(turn => /broken-case|request failed/i.test(turn.content)));
+  assert.equal((await (await fetch(base + '/api/state')).json()).state.activePose, 'happy');
+  const recovered = (await chat({ retry_id: broken.traceId })).at(-1).data;
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.traceId, broken.traceId);
+  assert.equal(recovered.brain.stmTurns.filter(turn => turn.role === 'user' && turn.content === 'broken-case').length, 1);
+  assert.ok(!requests.at(-1).messages.some(message => /request failed/i.test(message.content)));
+  const recoveredDetail = await behaviorDetail(broken.traceId);
+  assert.equal(recoveredDetail.events.filter(event => event.kind === 'commit').length, 1);
+  assert.equal(new Set(recoveredDetail.events.map(event => event.attempt_id)).size, 2);
   await post('/api/pose', { pose: 'neutral' });
   const controller = new AbortController();
   const pending = await post('/api/chat', { message: 'abort-case', mode: 'stream', stream: true }, controller.signal);
@@ -307,7 +324,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(state.activePose, 'neutral');
   const brain = (await (await fetch(base + '/api/brain')).json()).brain;
   assert.ok(!brain.stmTurns.some(turn => turn.content === 'abort-case'), 'cancelled input must not carry into the next turn');
-  const behaviorDetail = async id => (await fetch(base + '/api/behavior/' + id)).json();
   const cancelled = await behaviorDetail(retryId);
   assert.equal(cancelled.turn.status, 'cancelled');
   assert.deepEqual(cancelled.dialogue, []);
