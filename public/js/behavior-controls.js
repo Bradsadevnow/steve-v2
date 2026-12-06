@@ -671,7 +671,8 @@ export class BehaviorControls {
         `${count(composition.firstTextMs, ' ms')} to first text · ${count(composition.durationMs, ' ms')} in composition · ${count(composition.usage?.total_tokens, ' tokens')}`,
       ]);
       const gate = find('gate');
-      if (gate) section('Validation', [`${title(gate.decision)} · ${gate.reason}`, `Reply pose · ${title(gate.acceptedPose)}`, ...gate.rejectedCues]);
+      if (gate) section('Validation', [`${title(gate.decision)} · ${gate.reason}`,
+        ...(gate.acceptedPose ? [`Reply pose · ${title(gate.acceptedPose)}`] : []), ...gate.rejectedCues]);
       const stagePose = find('stage_pose');
       const playback = find('performance');
       if (gate || playback) section('Stage cues', [
@@ -687,7 +688,7 @@ export class BehaviorControls {
           `${label} · ${commit.affectBefore[key].toFixed(2)} → ${commit.affectAfter[key].toFixed(2)}`),
       ]);
       const interrupted = find('cancelled') || find('failed');
-      if (interrupted) section('Attempt ended', [interrupted.reason]);
+      if (interrupted && interrupted.reason !== gate?.reason) section('Attempt ended', [interrupted.reason]);
     }
     section('Private feedback', feedback.length ? feedback.flatMap(item => [
       `${title(item.source)} · ${localDate(item.created_at)}`, item.note,

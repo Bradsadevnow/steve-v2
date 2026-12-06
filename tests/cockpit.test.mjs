@@ -710,6 +710,27 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   await questionOpening;
   assert.equal(el('chat-log').children.length, 1, 'only Steve’s opener appears as dialogue');
   assert.match(el('chat-log').children[0].children[1].textContent, /handing it the wet socks/);
+
+  el('chat-input').value = 'Try this once';
+  const failed = el('send-chat-btn').listeners.click();
+  await paint();
+  emit('done', { ok: false, error: 'Provider offline', traceId: 'failed-attempt', retryable: true, brain });
+  controller.close();
+  await failed;
+  assert.equal(el('chat-error').textContent, 'Provider offline');
+  assert.equal(el('retry-chat-btn').hidden, false);
+
+  el('chat-input').value = 'Keep this new draft';
+  const retried = el('retry-chat-btn').listeners.click();
+  await paint();
+  assert.equal(sent.retry_id, 'failed-attempt');
+  assert.equal(sent.message, undefined, 'the server reuses the saved message');
+  assert.equal(el('live-user').textContent, 'Try this once');
+  emit('done', { ok: true, traceId: 'failed-attempt', brain });
+  controller.close();
+  await retried;
+  assert.equal(el('retry-chat-btn').hidden, true);
+  assert.equal(el('chat-input').value, 'Keep this new draft');
 });
 
 test('Behavior keeps a draft on its turn and drills into the heatmap count', async (t) => {
