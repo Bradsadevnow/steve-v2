@@ -3,6 +3,7 @@ import { StageVoice } from '/js/stage-voice.js';
 import { StageMoodDemo } from '/js/stage-mood-demo.js';
 import { sparkleLevel } from '/js/sparkle.js';
 import { DreamFrame } from '/js/dream-frame.js';
+import { StageSpeechBubble } from '/js/stage-speech.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -76,7 +77,9 @@ voice.onSentence = (turnId, sentence) => {
 let lastSwirlAt = -Infinity;
 // Dream shows play their pictures in the bottom third while Steve tells the dream.
 const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
+const speechBubble = new StageSpeechBubble(steveSpeech);
 voice.onSound = sounding => {
+  speechBubble.setSpeaking(sounding);
   if (sounding && voice.stream?.turnId === listeningTurn) clearListening();
   else runtime.listening = listeningTurn !== null && !sounding;
   // A swirl of glitter as he starts talking, not again after every pause between phrases.
@@ -179,9 +182,13 @@ for (const event of ['pause', 'ended', 'error']) {
 function renderStageDialogue() {
   const { stage = {}, lastResponse = '' } = liveStageState || {};
   const dialogue = stage.showChatOverlay ? latestStmTurns.filter(turn => turn.role !== 'system') : [];
-  const reply = dialogue.findLast(turn => turn.role === 'assistant' && turn.content?.trim())?.content || '';
-  if (steveSpeech.textContent !== reply) steveSpeech.textContent = reply;
-  steveSpeech.hidden = !reply;
+  const lastAssistant = dialogue.findLast(turn => turn.role === 'assistant' && turn.content?.trim());
+  const reply = lastAssistant?.content || '';
+  if (lastAssistant) {
+    speechBubble.show(reply, { key: `${lastAssistant.id ?? ''}:${reply}` });
+  } else {
+    speechBubble.clear();
+  }
 
   const caption = stage.showCaption && lastResponse !== reply ? lastResponse : '';
   captionBar.textContent = caption;
