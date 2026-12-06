@@ -259,6 +259,31 @@ test('Dreams keeps the selected version, scene details, and audio preview during
   assert.equal(get('dream-version').value, '4');
 });
 
+test('Dreams disables recording until the local voice engine is ready and keeps saved narration playable', () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const dreams = new DreamControls({ getElementById: get, createElement: () => new Element() });
+  const show = { id: 1, status: 'needs_voice', scenes: [] };
+  dreams.state = { voiceReady: false };
+  dreams.renderShow(show);
+  const actions = () => get('dream-show-actions').children;
+  const record = () => actions().find(node => node.textContent === 'Record voice');
+  assert.equal(record().disabled, true);
+  assert.ok(actions().some(node => node.textContent.includes('voice engine is unavailable')));
+
+  dreams.state.voiceReady = true;
+  dreams.renderShow(show);
+  assert.equal(record().disabled, false, 'a readiness refresh enables recording for the same show');
+
+  dreams.state.voiceReady = false;
+  dreams.renderShow({ ...show, status: 'ready' });
+  assert.equal(actions().find(node => node.textContent.includes('Play on stage')).disabled, false);
+  assert.equal(get('dream-show-secondary').children.find(node => node.textContent === 'Re-record voice').disabled, true);
+});
+
 test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
   const links = [
     { id: 1, from: 1, to: 2, relation: 'explains', status: 'approved' },
