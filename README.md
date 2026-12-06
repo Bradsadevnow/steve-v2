@@ -43,6 +43,7 @@ Steve can also use **tools** — web search now, with a music player and YouTube
 ## Project details
 
 - [Detailed features and current status](FEATURES.md)
+- [Documentation map](docs/README.md)
 - [Project notes and handoffs](notes/README.md)
 - [Guide for coding agents](AGENTS.md)
 
