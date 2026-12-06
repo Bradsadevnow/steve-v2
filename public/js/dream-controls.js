@@ -6,7 +6,7 @@ const label = id => String(id).replace(/_/g, ' ');
 const SHOW_STEPS = { scripting: 'Writing the script…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…' };
 const SHOW_STATUS = {
   scripting: 'Writing the script…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…', ready: 'Ready to play',
-  needs_voice: 'Needs his voice: turn on Steve’s voice engine, then record it.', failed: 'Couldn’t make this show',
+  needs_voice: 'Needs narration', failed: 'Couldn’t make this show',
 };
 const isPainting = scene => scene.painting || scene.detailShot?.painting;
 const showBadge = { scripting: 'Writing', producing: 'Painting', voicing: 'Recording', ready: 'Ready', needs_voice: 'Needs voice', failed: 'Needs attention' };
@@ -247,6 +247,7 @@ export class DreamControls {
     const live = playing?.showId === show.id;
     const painting = show.scenes.some(isPainting);
     const unpainted = pendingPictures(show);
+    const voiceReady = this.state.voiceReady === true;
     this.theater.dataset.status = show.status;
     this.theater.dataset.live = String(live);
     const status = live ? `Playing scene ${playing.scene} of ${playing.of}`
@@ -256,25 +257,30 @@ export class DreamControls {
     this.showError.hidden = !show.error;
     this.palette.textContent = show.palette ? `Palette · ${show.palette}` : '';
     this.palette.hidden = !show.palette;
-    const key = [show.id, show.status, live, painting, unpainted, show.palette].join();
+    const key = [show.id, show.status, live, painting, unpainted, voiceReady, show.palette].join();
     if (key !== this.actionsKey) {
-      this.renderShowActions(show, { live, painting, unpainted });
+      this.renderShowActions(show, { live, painting, unpainted, voiceReady });
       this.actionsKey = key;
     }
     for (const scene of show.scenes) this.updateScene(show, scene, live, playing?.scene === scene.n);
     if (fresh) setTimeout(() => burstFrom(this.theater, { count: 26 }), 0);
   }
 
-  renderShowActions(show, { live, painting, unpainted }) {
+  renderShowActions(show, { live, painting, unpainted, voiceReady }) {
     const actions = [];
     const secondary = [];
     const url = `/api/dreams/shows/${show.id}`;
     if (!live && show.status === 'ready') {
       actions.push(this.button('▶ Play on stage', () => this.act(`play-${show.id}`, `${url}/play`), 'btn sm primary'));
-      secondary.push(this.button('Re-record voice', () => this.act(`voice-${show.id}`, `${url}/voice`), 'btn sm quiet'));
     }
-    if (!live && show.status === 'needs_voice') {
-      actions.push(this.button('Record voice', () => this.act(`voice-${show.id}`, `${url}/voice`), 'btn sm primary'));
+    if (!live && ['needs_voice', 'ready'].includes(show.status)) {
+      const hasNarration = show.status === 'ready';
+      const group = hasNarration ? secondary : actions;
+      const record = this.button(hasNarration ? 'Re-record voice' : 'Record voice',
+        () => this.act(`voice-${show.id}`, `${url}/voice`), hasNarration ? 'btn sm quiet' : 'btn sm primary');
+      record.disabled = !voiceReady;
+      group.push(record);
+      if (!voiceReady) group.push(this.el('span', 'subtext', 'Steve’s local voice engine is unavailable.'));
     }
     const editable = ['needs_voice', 'ready', 'failed'].includes(show.status);
     if (!live && unpainted && !painting && editable) {
