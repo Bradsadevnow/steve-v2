@@ -19,7 +19,7 @@ async function request(url, options) {
   return data;
 }
 
-const DECISION = {
+export const DECISION = {
   ACCEPT: { tag: 'ok', word: 'ran' },
   DENY: { tag: 'no', word: 'refused' },
   HOLD: { tag: 'hold', word: 'held for you' },
@@ -27,8 +27,9 @@ const DECISION = {
 };
 
 export class ToolsPanel {
-  constructor(document) {
+  constructor(document, { onUpdate } = {}) {
     this.document = document;
+    this.onUpdate = onUpdate;
     const get = id => document.getElementById(id);
     this.status = get('tools-status');
     this.freeze = get('tools-freeze');
@@ -38,8 +39,14 @@ export class ToolsPanel {
     this.refresh = get('tools-refresh');
     this.state = null;
     this.busy = false;
-    this.freeze.addEventListener('click', () => this.toggleFreeze());
-    this.refresh.addEventListener('click', () => this.load());
+    this.lastReceiptsKey = '';
+    this.freeze?.addEventListener('click', () => this.toggleFreeze());
+    this.refresh?.addEventListener('click', () => this.load());
+  }
+
+  receiptsForTurn(turnNumber) {
+    if (turnNumber == null || !this.state?.receipts?.length) return [];
+    return this.state.receipts.filter(r => r.number === turnNumber);
   }
 
   setVisible(visible) {
@@ -47,6 +54,7 @@ export class ToolsPanel {
     if (visible) {
       this.load();
       this.timer = setInterval(() => this.load({ quiet: true }), POLL_MS);
+      this.timer?.unref?.();
     }
   }
 
@@ -122,16 +130,23 @@ export class ToolsPanel {
     }
 
     // Receipts, newest first.
-    this.receipts.innerHTML = '';
-    const list = s.receipts || [];
-    if (!list.length) {
-      const empty = doc.createElement('li');
-      empty.className = 'tools-empty cute-empty';
-      empty.textContent = 'No tool use yet. When Steve reaches for one, it shows up here.';
-      this.receipts.append(empty);
-      return;
+    if (this.receipts) {
+      this.receipts.innerHTML = '';
+      const list = s.receipts || [];
+      if (!list.length) {
+        const empty = doc.createElement('li');
+        empty.className = 'tools-empty cute-empty';
+        empty.textContent = 'No tool use yet. When Steve reaches for one, it shows up here.';
+        this.receipts.append(empty);
+      } else {
+        for (const r of list) this.receipts.append(this.receiptRow(r));
+      }
     }
-    for (const r of list) this.receipts.append(this.receiptRow(r));
+    const key = JSON.stringify((s.receipts || []).map(r => [r.number, r.decision, r.nomination]));
+    if (key !== this.lastReceiptsKey) {
+      this.lastReceiptsKey = key;
+      this.onUpdate?.(s);
+    }
   }
 
   receiptRow(r) {
@@ -174,12 +189,12 @@ export class ToolsPanel {
 
 const short = id => (String(id).length > 14 ? String(id).slice(0, 13) + '…' : String(id));
 
-function verbOf(nomination) {
+export function verbOf(nomination) {
   const m = /verb=([a-z_]+)/.exec(String(nomination || ''));
   return m ? m[1] : '';
 }
 
-function bodyText(r) {
+export function bodyText(r) {
   if (r.decision === 'ACCEPT' && r.fetched) {
     if (r.fetched.error) return `fetch failed: ${r.fetched.error}`;
     return r.fetched.summary || '(no summary)';

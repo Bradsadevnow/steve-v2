@@ -225,7 +225,7 @@ export async function callUnslothChat({ messages, temperature, maxTokens, timeou
   return readChatCompletion(res, { model, onDelta, provider: 'Unsloth' });
 }
 
-export async function callOpenAiChat({ messages, maxTokens, timeoutMs = 45000, enableThinking, onDelta, signal }, config) {
+export async function callOpenAiChat({ messages, maxTokens, timeoutMs = 45000, enableThinking, onDelta, signal, json = true }, config) {
   const stream = typeof onDelta === 'function';
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -235,7 +235,7 @@ export async function callOpenAiChat({ messages, maxTokens, timeoutMs = 45000, e
       model: config.chatModel,
       messages,
       max_completion_tokens: maxTokens,
-      response_format: { type: 'json_object' },
+      ...(json ? { response_format: { type: 'json_object' } } : {}),
       reasoning_effort: enableThinking ? 'low' : 'none',
       store: false,
       stream,

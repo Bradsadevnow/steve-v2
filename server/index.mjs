@@ -32,6 +32,7 @@ import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
 import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { getImaginationSnapshot, seedImaginationFromDreams } from './imagination.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
@@ -743,6 +744,21 @@ const server = http.createServer(async (req, res) => {
       }
     }
     return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
+  }
+  if (pathname === '/api/imagination' || pathname === '/api/imagination/seed') {
+    try {
+      if (req.method === 'GET' && pathname === '/api/imagination') {
+        return sendJson(res, 200, { ok: true, ...getImaginationSnapshot() });
+      }
+      if (req.method === 'POST' && pathname === '/api/imagination/seed') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const result = await seedImaginationFromDreams({ reset: Boolean(body?.reset) });
+        return sendJson(res, 200, { ok: true, ...result, ...getImaginationSnapshot() });
+      }
+      return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
   }
   if (req.method === 'GET' && pathname === '/api/state') {
     return sendJson(res, 200, {

@@ -10,7 +10,7 @@ import { appendMemoryEvidence, MemoryConversations } from './memory-conversation
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
 import { IdentityPanel } from './identity-panel.js';
-import { ToolsPanel } from './tools-panel.js';
+import { ToolsPanel, DECISION as TOOL_DECISION, verbOf as toolVerbOf, bodyText as toolBodyText } from './tools-panel.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
 initSparkle();
@@ -189,12 +189,15 @@ const conversation = document.getElementById('conversation');
 const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
-const behaviorPanel = document.getElementById('behavior-panel');
+const nerdstatsPanel = document.getElementById('nerdstats-panel');
+const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
-const toolsPanel = document.getElementById('tools-panel');
-const tools = new ToolsPanel(document);
+const tools = new ToolsPanel(document, {
+  onUpdate: () => { if (currentBrain) renderChat(currentBrain.stmTurns || []); },
+});
+tools.setVisible(true);
 const turnCueCounts = new Map();
 const turnDrawer = new TurnDrawer(document, {
   onInspect: id => behavior.openDetail(id),
@@ -271,27 +274,57 @@ const settingsPanel = document.getElementById('settings-panel');
 const diagnosticsSettings = document.getElementById('settings-diagnostics');
 const poseSettings = document.getElementById('pose-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
+const memorySubviewButtons = document.querySelectorAll('[data-memory-subview]');
+let memorySubview = 'memory';
 
-function showView(view) {
+function applyMemorySubview() {
+  const inMemoryDreams = workspace.dataset.view === 'memory-dreams';
+  memoryPanel.hidden = !inMemoryDreams || memorySubview !== 'memory';
+  identityPanel.hidden = !inMemoryDreams || memorySubview !== 'identity';
+  dreamsPanel.hidden = !inMemoryDreams || memorySubview !== 'dreams';
+  for (const btn of memorySubviewButtons) {
+    const active = btn.dataset.memorySubview === memorySubview;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  identity.setVisible(inMemoryDreams && memorySubview === 'identity');
+  memoryConversations.setVisible(inMemoryDreams && memorySubview === 'memory');
+  consolidation.setVisible(inMemoryDreams && (memorySubview === 'memory' || memorySubview === 'identity'));
+  snapshots.setVisible(inMemoryDreams && memorySubview === 'memory');
+  memoryGraph.setVisible(inMemoryDreams && memorySubview === 'memory');
+  if (inMemoryDreams && memorySubview === 'memory') reloadMemory();
+  if (inMemoryDreams && memorySubview === 'dreams') dreams.load();
+}
+
+for (const btn of memorySubviewButtons) {
+  btn.addEventListener('click', () => {
+    memorySubview = btn.dataset.memorySubview;
+    applyMemorySubview();
+  });
+}
+
+function showView(requestedView) {
+  let view = requestedView;
+  if (view === 'memory' || view === 'identity' || view === 'dreams') {
+    memorySubview = view;
+    view = 'memory-dreams';
+  } else if (view === 'behavior') {
+    view = 'nerdstats';
+  } else if (view === 'tools') {
+    view = 'chat';
+  }
   const atBottom = conversation.hidden || isChatAtBottom();
   if (view !== 'chat') turnDrawer.close({ focus: false });
   workspace.dataset.view = view;
   conversation.hidden = view !== 'chat';
-  memoryPanel.hidden = view !== 'memory';
-  identityPanel.hidden = view !== 'identity';
-  identity.setVisible(view === 'identity');
+  memoryDreamsPanel.hidden = view !== 'memory-dreams';
   reactionsPanel.hidden = view !== 'reactions';
-  behaviorPanel.hidden = view !== 'behavior';
-  behavior.setVisible(view === 'behavior');
-  toolsPanel.hidden = view !== 'tools';
-  tools.setVisible(view === 'tools');
-  memoryConversations.setVisible(view === 'memory');
-  consolidation.setVisible(view === 'memory' || view === 'identity');
-  snapshots.setVisible(view === 'memory');
-  memoryGraph.setVisible(view === 'memory');
-  dreamsPanel.hidden = view !== 'dreams';
+  nerdstatsPanel.hidden = view !== 'nerdstats';
+  behavior.setVisible(view === 'nerdstats');
+  tools.setVisible(view === 'chat' || view === 'nerdstats');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
+  applyMemorySubview();
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
     // A newly picked tab bounces and throws a few stars.
@@ -304,8 +337,6 @@ function showView(view) {
     button.setAttribute('aria-pressed', String(active));
   }
   if (atBottom && !conversation.hidden) scrollToLatest();
-  if (view === 'memory') reloadMemory();
-  if (view === 'dreams') dreams.load();
 }
 
 memoryFilters.addEventListener('input', () => renderMemoryLibrary());
@@ -501,6 +532,29 @@ function renderChat(turns = []) {
     body.textContent = String(t.content || '');
 
     bubble.append(head, body);
+    const turnReceipts = t.role === 'assistant' && t.trace_number != null ? tools.receiptsForTurn(t.trace_number) : [];
+    for (const r of turnReceipts) {
+      const d = TOOL_DECISION[r.decision] || { tag: 'no', word: String(r.decision || 'unknown').toLowerCase() };
+      const pill = document.createElement('details');
+      pill.className = 'chat-tool-indicator';
+      pill.dataset.tag = d.tag;
+      const summary = document.createElement('summary');
+      const verb = toolVerbOf(r.nomination) || 'tool';
+      summary.textContent = `🛠 ${verb} · ${d.word}`;
+      const detail = document.createElement('div');
+      detail.className = 'chat-tool-detail';
+      const nom = document.createElement('code');
+      nom.textContent = r.nomination || '';
+      detail.append(nom);
+      const info = toolBodyText(r);
+      if (info) {
+        const p = document.createElement('p');
+        p.textContent = info;
+        detail.append(p);
+      }
+      pill.append(summary, detail);
+      bubble.append(pill);
+    }
     let inspect;
     if (t.role === 'assistant' && t.trace_id) {
       inspect = document.createElement('button');
@@ -618,13 +672,61 @@ function memoryLineage(row, includeTurns = false) {
     includeTurns && ids.length ? `Message IDs ${ids.join(', ')}` : ''].filter(Boolean).join(' · ') || 'Source unavailable';
 }
 
+let currentImagination = { nodes: [], edges: [], constraints: [] };
+let graphDomain = 'all';
+const imaginationSeedBtn = document.getElementById('imagination-seed');
+const imaginationStatus = document.getElementById('imagination-status');
+const domainButtons = {
+  all: document.getElementById('memory-domain-all'),
+  memory: document.getElementById('memory-domain-memory'),
+  imagination: document.getElementById('memory-domain-imagination'),
+};
+for (const [domain, btn] of Object.entries(domainButtons)) {
+  btn?.addEventListener('click', () => {
+    graphDomain = domain;
+    for (const [k, b] of Object.entries(domainButtons)) b?.setAttribute('aria-pressed', String(k === domain));
+    renderMemoryLibrary();
+  });
+}
+imaginationSeedBtn?.addEventListener('click', async () => {
+  if (imaginationSeedBtn.disabled) return;
+  const reset = Boolean(currentImagination?.nodes?.length);
+  imaginationSeedBtn.disabled = true;
+  if (imaginationStatus) { imaginationStatus.hidden = false; imaginationStatus.textContent = reset ? 'Re-seeding imagination from dreams…' : 'Seeding imagination from dreams…'; }
+  try {
+    const res = await fetch('/api/imagination/seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reset }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not seed imagination.');
+    currentImagination = data;
+    if (imaginationStatus) imaginationStatus.textContent = `Seeded ${data.nodes?.length ?? 0} nodes from ${data.seeded ?? 0} dreams (${data.applied ?? 0} mutations applied).`;
+    renderMemoryLibrary();
+  } catch (error) {
+    if (imaginationStatus) imaginationStatus.textContent = error.message;
+  } finally {
+    imaginationSeedBtn.disabled = false;
+  }
+});
+
 async function reloadMemory() {
   const version = ++libraryRequest;
   try {
-    const response = await fetch('/api/memory/library');
+    const [response, imagRes] = await Promise.all([
+      fetch('/api/memory/library'),
+      fetch('/api/imagination').catch(() => null),
+    ]);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not open the memory library.');
     if (version !== libraryRequest) return;
+    if (imagRes?.ok) {
+      try {
+        const imagData = await imagRes.json();
+        if (imagData?.ok) currentImagination = imagData;
+      } catch { /* ignore */ }
+    }
     library = data.memories;
     recallWindow = data.recallWindow;
     memoryLinks = { links: data.links || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
@@ -658,7 +760,7 @@ function memoryActivityLabel(id) {
 function renderMemoryLibrary() {
   const filters = Object.fromEntries(Object.entries(libraryFilter).map(([key, field]) => [key, field.value]));
   const words = filters.search.toLowerCase().trim().split(/\s+/u);
-  const items = library.filter(item => {
+  const memItems = graphDomain === 'imagination' ? [] : library.filter(item => {
     const searchable = [item.fact, item.key.replaceAll('_', ' '), item.category, ...item.keywords].join(' ').toLowerCase();
     return words.every(word => searchable.includes(word))
       && (!filters.date || new Date(item.date).toLocaleDateString('sv-SE') === filters.date)
@@ -667,7 +769,79 @@ function renderMemoryLibrary() {
       && (!filters.about || item.about === filters.about)
       && (!filters.kind || item.kind === filters.kind);
   });
-  memoryGraph.setLibrary({ items, all: library, recallWindow, ...memoryLinks });
+  const memAll = graphDomain === 'imagination' ? [] : library;
+
+  if (imaginationSeedBtn) {
+    imaginationSeedBtn.textContent = currentImagination?.nodes?.length ? 'Re-seed from dreams' : 'Seed from dreams';
+  }
+  const imagNodesRaw = graphDomain === 'memory' ? [] : (currentImagination?.nodes || []);
+  const imagConstraints = currentImagination?.constraints || [];
+  const imagItems = imagNodesRaw.map(node => {
+    const rules = imagConstraints.filter(c => c.targetId === node.id).map(c => `${c.rule}: ${c.value}`);
+    const details = [
+      node.details || '',
+      `[${node.type}]`,
+      node.aliases?.length ? `aka: ${node.aliases.join(', ')}` : '',
+      ...rules,
+    ].filter(Boolean).join(' · ');
+    return {
+      id: -100000 - node.id,
+      kind: 'imagination',
+      key: node.name,
+      category: node.type,
+      fact: details || node.name,
+      about: 'imagination',
+      side: 'imagination',
+      reactions: [],
+      keywords: [node.type, node.name, node.details || '', ...(node.aliases || []), ...rules],
+      activity_refs: [],
+      sources: [],
+      evidence: [],
+      recallEligible: false,
+      provenance: node.sourceDreamId ? `dream #${node.sourceDreamId}` : 'imagination',
+      date: node.createdAt || new Date().toISOString(),
+    };
+  });
+  const imagFiltered = imagItems.filter(item => {
+    const searchable = [item.fact, item.key, item.category, ...item.keywords].join(' ').toLowerCase();
+    return words.every(word => searchable.includes(word));
+  });
+  const imagLinks = graphDomain === 'memory' ? [] : (currentImagination?.edges || []).map(edge => ({
+    id: -100000 - edge.id,
+    from: -100000 - edge.from,
+    to: -100000 - edge.to,
+    relation: 'related',
+    reason: edge.relation,
+    status: 'approved',
+  }));
+  const identityNode = (graphDomain === 'all' && imagItems.length)
+    ? [{
+      id: -1,
+      kind: 'identity',
+      key: 'Steve · Identity',
+      category: 'identity',
+      fact: 'Central identity anchor — factual memories and imagination branch from here.',
+      about: 'steve',
+      side: 'identity',
+      reactions: [],
+      keywords: ['identity', 'steve'],
+      activity_refs: [],
+      sources: [],
+      evidence: [],
+      recallEligible: false,
+      provenance: 'identity',
+      date: new Date().toISOString(),
+    }]
+    : [];
+
+  memoryGraph.setLibrary({
+    items: [...identityNode, ...memItems, ...imagFiltered],
+    all: [...identityNode, ...memAll, ...imagItems],
+    recallWindow,
+    links: [...(graphDomain === 'imagination' ? [] : memoryLinks.links), ...imagLinks],
+    replaced: graphDomain === 'imagination' ? [] : memoryLinks.replaced,
+    findingLinks: memoryLinks.findingLinks,
+  });
 }
 
 function memoryInspectorText(parent, tag, text, className) {
@@ -679,6 +853,10 @@ function memoryInspectorText(parent, tag, text, className) {
 
 // The detail half of a memory's popup on the map: where it came from and how it's been used.
 function renderMemoryDetails(inspector, memory, windowSize) {
+  if (memory.kind === 'imagination' || memory.kind === 'identity') {
+    memoryInspectorText(inspector, 'p', `${memoryLabel(memory.category || memory.kind)} · ${memory.provenance}`, 'subtext');
+    return;
+  }
   memoryInspectorText(inspector, 'p', `${memoryLabel(memory.kind)} · ${new Date(memory.date).toLocaleDateString()} · ${memoryLabel(memory.provenance)}`, 'subtext');
   memoryInspectorText(inspector, 'p', memoryLineage(memory), 'subtext');
   if (!memory.recallEligible) memoryInspectorText(inspector, 'p', 'Source exchange unavailable for recall.', 'subtext');
@@ -1055,6 +1233,7 @@ async function sendChat({ openingContextId } = {}) {
     if (data.reasoningSummary && data.traceId) recentReasoning = { turnId: data.traceId, text: data.reasoningSummary };
     chatInFlight = false;
     if (data.brain) renderBrain(data.brain);
+    void tools.load({ quiet: true });
     if (!res.ok || !data.ok) {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';

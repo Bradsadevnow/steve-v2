@@ -16,17 +16,14 @@
           <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
           <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
           <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Reactions</span></span></button>
-          <button type="button" class="view-btn" data-view="memory" aria-pressed="false" aria-controls="memory-panel" aria-label="Memory">
-            <span class="sticker sticker-memory"><span>Memory</span></span>
-            <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
+          <button type="button" class="view-btn" data-view="memory-dreams" aria-pressed="false" aria-controls="memory-dreams-panel" aria-label="Memory &amp; Dreams">
+            <span class="sticker sticker-memory"><span>Memory &amp; Dreams</span></span>
+            <span class="nav-badge-group">
+              <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
+              <span id="nav-identity-badge" class="nav-badge" aria-hidden="true" hidden>1</span>
+            </span>
           </button>
-          <button type="button" class="view-btn" data-view="identity" aria-pressed="false" aria-controls="identity-panel" aria-label="Identity">
-            <span class="sticker sticker-identity"><span>Identity</span></span>
-            <span id="nav-identity-badge" class="nav-badge" aria-hidden="true" hidden>1</span>
-          </button>
-          <button type="button" class="view-btn" data-view="dreams" aria-pressed="false" aria-controls="dreams-panel"><span class="sticker sticker-dreams"><span>Dreams</span></span></button>
-          <button type="button" class="view-btn" data-view="behavior" aria-pressed="false" aria-controls="behavior-panel"><span class="sticker sticker-behavior"><span>Behavior</span></span></button>
-          <button type="button" class="view-btn" data-view="tools" aria-pressed="false" aria-controls="tools-panel"><span class="sticker sticker-tools"><span>Tools</span></span></button>
+          <button type="button" class="view-btn" data-view="nerdstats" aria-pressed="false" aria-controls="nerdstats-panel"><span class="sticker sticker-behavior"><span>NerdStats</span></span></button>
           <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
         </nav>
         <span class="connection" role="status"><span id="conn-dot" class="dot"></span><span id="conn-text">Connecting…</span></span>
@@ -57,33 +54,25 @@
                 <span id="steve-irritation-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
             </div>
-            <section aria-labelledby="current-starter-title">
+            <section id="chat-activity-strip" class="chat-activity-strip" aria-labelledby="current-starter-title">
               <div class="row starter-card-meta">
-                <h3 id="current-starter-title" class="field-label">Starter</h3>
-                <button class="btn quiet sm" data-open-starters type="button">Configure</button>
+                <h3 id="current-starter-title" class="field-label">Activity</h3>
+                <button class="btn quiet sm" data-open-starters type="button">Starters</button>
               </div>
               <p id="starter-configuration" class="subtext"></p>
-              <button id="starter-draw" class="btn primary" type="button" disabled>Draw</button>
-              <details id="starter-controls" hidden>
-                <summary>Starter controls</summary>
-                <div class="starter-current" id="starter-current" hidden>
-                  <div class="row starter-card-meta">
-                    <span id="starter-topic" class="activity-pill"></span>
-                    <span id="starter-progress" class="subtext"></span>
-                  </div>
-                  <p id="starter-question"></p>
-                  <p id="activity-challenge" class="challenge" hidden></p>
-                </div>
-                <div class="row">
-                  <button id="starter-repeat" class="btn quiet sm" type="button">Repeat opener</button>
-                  <button id="starter-reset" class="btn quiet sm" type="button">Reset deck</button>
-                </div>
-                <form id="challenge-form" class="row" hidden>
-                  <input id="challenge-input" aria-label="Opener twist" type="text" placeholder="Twist for the next repeat…" maxlength="2000" required />
-                  <button class="btn quiet sm" type="submit">Set twist</button>
-                </form>
-              </details>
-              <p id="starter-error" class="error-msg" role="alert" hidden></p>
+              <button id="chat-starter-draw" class="btn primary sm" type="button" disabled hidden>Draw</button>
+            </section>
+            <section id="steve-hands" class="steve-hands" aria-labelledby="steve-hands-title">
+              <div class="row starter-card-meta">
+                <h3 id="steve-hands-title" class="field-label">Steve’s hands</h3>
+                <button id="tools-refresh" class="btn quiet sm" type="button">Refresh</button>
+              </div>
+              <p id="tools-status" role="status" class="subtext"></p>
+              <div class="row steve-hands-freeze-row">
+                <button id="tools-freeze" class="btn tools-freeze-btn sm" type="button" aria-pressed="false">Freeze</button>
+                <span id="tools-frozen-note" class="subtext" role="status"></span>
+              </div>
+              <ul id="tools-chips" class="tools-chips"></ul>
             </section>
             <section id="steve-reaction" aria-labelledby="steve-reaction-title" hidden>
               <div class="steve-reaction-heading">
@@ -212,6 +201,31 @@
         </div>
         <div class="card stack">
           <div class="row starter-card-meta">
+            <h2 class="field-label">Active deck &amp; opener</h2>
+            <button id="starter-draw" class="btn primary" type="button" disabled>Draw</button>
+          </div>
+          <div id="starter-controls" hidden>
+            <div class="starter-current" id="starter-current" hidden>
+              <div class="row starter-card-meta">
+                <span id="starter-topic" class="activity-pill"></span>
+                <span id="starter-progress" class="subtext"></span>
+              </div>
+              <p id="starter-question"></p>
+              <p id="activity-challenge" class="challenge" hidden></p>
+            </div>
+            <div class="row">
+              <button id="starter-repeat" class="btn quiet sm" type="button">Repeat opener</button>
+              <button id="starter-reset" class="btn quiet sm" type="button">Reset deck</button>
+            </div>
+            <form id="challenge-form" class="row" hidden>
+              <input id="challenge-input" aria-label="Opener twist" type="text" placeholder="Twist for the next repeat…" maxlength="2000" required />
+              <button class="btn quiet sm" type="submit">Set twist</button>
+            </form>
+          </div>
+          <p id="starter-error" class="error-msg" role="alert" hidden></p>
+        </div>
+        <div class="card stack">
+          <div class="row starter-card-meta">
             <label><span class="field-label">Opening format</span>
               <select id="starter-format">
                 <option value="conversation_starters">Ask a question</option>
@@ -242,6 +256,15 @@
         </details>
       </section>
 
+      <section id="memory-dreams-panel" class="settings memory-dreams-page" aria-labelledby="memory-dreams-title" hidden>
+        <header class="memory-dreams-head">
+          <h1 id="memory-dreams-title">Memory &amp; Dreams</h1>
+          <nav class="subview-nav" aria-label="Memory and Dreams sections">
+            <button type="button" class="subview-btn active" data-memory-subview="memory" aria-pressed="true">Memory</button>
+            <button type="button" class="subview-btn" data-memory-subview="identity" aria-pressed="false">Identity</button>
+            <button type="button" class="subview-btn" data-memory-subview="dreams" aria-pressed="false">Dreams</button>
+          </nav>
+        </header>
       <section id="dreams-panel" class="settings dream-page" aria-labelledby="dreams-title" hidden>
         <header class="dream-page-head">
           <h1 id="dreams-title">Dreams</h1>
@@ -328,12 +351,19 @@
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
             <div class="memory-map-actions">
+              <div class="memory-view-switch" role="group" aria-label="Graph domain">
+                <button id="memory-domain-all" class="btn sm quiet" type="button" aria-pressed="true">All</button>
+                <button id="memory-domain-memory" class="btn sm quiet" type="button" aria-pressed="false">Memory</button>
+                <button id="memory-domain-imagination" class="btn sm quiet" type="button" aria-pressed="false">Imagination</button>
+              </div>
+              <button id="imagination-seed" class="btn sm quiet" type="button" title="Seed Steve’s imagination from his existing dreams">Seed from dreams</button>
               <div class="memory-view-switch" role="group" aria-label="Memory view">
                 <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
                 <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
               </div>
             </div>
           </div>
+          <p id="imagination-status" class="subtext" role="status" hidden></p>
           <form id="memory-filters" class="memory-map-filters" aria-label="Memory filters">
             <label class="memory-search">Search <input id="memory-search" type="search" placeholder="Find a memory or keyword" /></label>
             <label>Day <input id="memory-date" type="date" /></label>
@@ -505,6 +535,7 @@
           <ol id="identity-versions" class="identity-versions"></ol>
         </section>
       </section>
+      </section>
 
       <section id="reactions-panel" class="settings reactions-page" aria-labelledby="reactions-title" hidden>
         <div class="reactions-header">
@@ -574,50 +605,80 @@
         </details>
       </section>
 
-      <section id="behavior-panel" class="settings behavior-panel" aria-labelledby="behavior-title" hidden>
+      <section id="nerdstats-panel" class="settings nerdstats-panel" aria-labelledby="nerdstats-title" hidden>
         <header class="behavior-heading">
-          <h1 id="behavior-title">Behavior</h1>
-          <button id="behavior-refresh" class="btn quiet sm" type="button">Refresh</button>
+          <h1 id="nerdstats-title">NerdStats™</h1>
+          <div class="row">
+            <button id="behavior-refresh" class="btn quiet sm" type="button">Refresh</button>
+          </div>
         </header>
-        <p id="behavior-status" role="status" class="subtext"></p>
-        <div id="behavior-metrics" class="behavior-metrics"></div>
-        <div id="behavior-grid" class="behavior-grid">
-          <section class="card">
-            <h2>Reaction intensity</h2>
-            <div class="behavior-scroll"><table id="behavior-heatmap" class="behavior-heatmap"></table></div>
-          </section>
-          <section class="card behavior-summary">
-            <div class="behavior-summary-heading">
-              <h2>Mood and playback</h2>
-              <p id="behavior-scope" class="behavior-scope" role="status"></p>
-            </div>
-            <div id="behavior-mood"></div>
-            <div>
-              <p id="behavior-playback-label" class="subtext">Stage playback</p>
-              <div id="behavior-playback" class="behavior-counts"></div>
-            </div>
-            <ul id="behavior-cue-mix" class="behavior-cue-mix" hidden></ul>
-          </section>
-        </div>
-        <section class="card" aria-labelledby="behavior-turns-title">
-          <div class="behavior-heading behavior-turns-heading">
-            <h2 id="behavior-turns-title" tabindex="-1">Turns</h2>
-            <div class="row">
-              <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button>
-              <button id="behavior-toggle-turns" class="btn quiet sm" type="button" aria-controls="behavior-turns-body" aria-expanded="true" aria-label="Minimize turns">Minimize</button>
-            </div>
+
+        <details class="card nerdstats-section" open>
+          <summary>Governance <span class="subtext">Gate receipts, nominations, ACCEPT / DENY / HOLD</span></summary>
+          <div class="nerdstats-section-body">
+            <p class="subtext">Every tool Steve has reached for, newest first. A receipt is the gate’s record: what he asked, what it decided, and what came back.</p>
+            <ul id="tools-receipts" class="tools-receipts"></ul>
           </div>
-          <div id="behavior-turns-body" class="behavior-turns">
-            <div>
-              <div id="behavior-turn-list" class="behavior-turn-list"></div>
-              <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+        </details>
+
+        <details class="card nerdstats-section" open>
+          <summary>Cognition, Inference &amp; Performance <span class="subtext">Appraisals, reactions, tokens, latency, stage cues</span></summary>
+          <div id="behavior-panel" class="behavior-panel nerdstats-section-body">
+            <p id="behavior-status" role="status" class="subtext"></p>
+            <div id="behavior-metrics" class="behavior-metrics"></div>
+            <div id="behavior-grid" class="behavior-grid">
+              <section class="card">
+                <h2>Reaction intensity</h2>
+                <div class="behavior-scroll"><table id="behavior-heatmap" class="behavior-heatmap"></table></div>
+              </section>
+              <section class="card behavior-summary">
+                <div class="behavior-summary-heading">
+                  <h2>Mood and playback</h2>
+                  <p id="behavior-scope" class="behavior-scope" role="status"></p>
+                </div>
+                <div id="behavior-mood"></div>
+                <div>
+                  <p id="behavior-playback-label" class="subtext">Stage playback</p>
+                  <div id="behavior-playback" class="behavior-counts"></div>
+                </div>
+                <ul id="behavior-cue-mix" class="behavior-cue-mix" hidden></ul>
+              </section>
             </div>
-            <div class="behavior-turn-preview">
-              <div id="behavior-turn-playback"></div>
-              <p id="behavior-replay-status" class="subtext" role="status"></p>
-            </div>
+            <section class="card" aria-labelledby="behavior-turns-title">
+              <div class="behavior-heading behavior-turns-heading">
+                <h2 id="behavior-turns-title" tabindex="-1">Turns</h2>
+                <div class="row">
+                  <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button>
+                  <button id="behavior-toggle-turns" class="btn quiet sm" type="button" aria-controls="behavior-turns-body" aria-expanded="true" aria-label="Minimize turns">Minimize</button>
+                </div>
+              </div>
+              <div id="behavior-turns-body" class="behavior-turns">
+                <div>
+                  <div id="behavior-turn-list" class="behavior-turn-list"></div>
+                  <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+                </div>
+                <div class="behavior-turn-preview">
+                  <div id="behavior-turn-playback"></div>
+                  <p id="behavior-replay-status" class="subtext" role="status"></p>
+                </div>
+              </div>
+            </section>
           </div>
-        </section>
+        </details>
+
+        <details class="card nerdstats-section">
+          <summary>Production <span class="subtext">Dream generation, image painting, voice synthesis</span></summary>
+          <div class="nerdstats-section-body">
+            <p class="subtext">Dream Theater shows and voice synthesis are operated in <strong>Memory &amp; Dreams</strong>. Dedicated production cost and latency rollups will surface here as instrumentation expands.</p>
+          </div>
+        </details>
+
+        <details class="card nerdstats-section">
+          <summary>System <span class="subtext">Connected services, runtime health, errors</span></summary>
+          <div class="nerdstats-section-body">
+            <p class="subtext">Live connection and tool availability appear in the header and Chat sidebar. Detailed service health and circuit-breaker telemetry will surface here as instrumentation expands.</p>
+          </div>
+        </details>
       </section>
 
       <dialog id="behavior-detail" class="premise-editor behavior-detail" aria-labelledby="behavior-detail-title">
@@ -634,31 +695,6 @@
         </details>
         <footer class="premise-editor-footer"><button id="behavior-note-on-turn" class="btn primary sm" type="button" disabled>Note on this turn</button></footer>
       </dialog>
-
-      <section id="tools-panel" class="settings tools-panel" aria-labelledby="tools-title" hidden>
-        <header class="behavior-heading">
-          <h1 id="tools-title">Steve’s hands</h1>
-          <button id="tools-refresh" class="btn quiet sm" type="button">Refresh</button>
-        </header>
-        <p id="tools-status" role="status" class="subtext"></p>
-        <div class="tools-grid">
-          <section class="card tools-kill">
-            <h2>Kill switch</h2>
-            <p class="subtext">Freeze stops the next tool before it runs. Nothing reaches out while frozen.</p>
-            <button id="tools-freeze" class="btn tools-freeze-btn" type="button" aria-pressed="false">Freeze</button>
-            <p id="tools-frozen-note" class="subtext" role="status"></p>
-          </section>
-          <section class="card tools-state">
-            <h2>Right now</h2>
-            <ul id="tools-chips" class="tools-chips"></ul>
-          </section>
-        </div>
-        <section class="card" aria-labelledby="tools-receipts-title">
-          <h2 id="tools-receipts-title">Receipts</h2>
-          <p class="subtext">Every tool Steve has reached for, newest first. A receipt is the gate’s record: what he asked, what it decided, and what came back.</p>
-          <ul id="tools-receipts" class="tools-receipts"></ul>
-        </section>
-      </section>
 
       <section id="settings-panel" class="settings cockpit-settings" aria-labelledby="settings-title" hidden>
         <header class="settings-page-head">

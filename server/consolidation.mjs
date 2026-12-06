@@ -9,6 +9,7 @@ import { takeSnapshot } from './memory-snapshots.mjs';
 import { DATA_DIR, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
 import { listMemoryLinks, suggestMemoryLinks } from './memory-links.mjs';
+import { extendImaginationFromDream, renderImaginationRecord, selectImaginationContext } from './imagination.mjs';
 
 const DREAM_TIMEOUT_MS = 120_000;
 const IDENTITY_TIMEOUT_MS = 180_000;
@@ -125,7 +126,7 @@ async function step(steps, name, work) {
   }
 }
 
-const RUN_STEPS = ['self', 'links', 'dream', 'identity'];
+const RUN_STEPS = ['self', 'links', 'dream', 'imagination', 'identity'];
 
 let dreamListener = null;
 /** Called with each dream a run records, e.g. to make its show. A failing listener never fails the run. */
@@ -153,11 +154,20 @@ async function execute(runId, config, snapshot, trigger) {
       if (!scope.firstRun && !scope.memories.length) return { skipped: 'No new memories to link.' };
       return { added: (await suggestMemoryLinks({ focusIds: scope.firstRun ? null : scope.memories })).added };
     });
+    let dreamResult = null;
     await step(steps, 'dream', async () => {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };
       const dream = await writeRunDream(runId, scope.exchanges, config);
+      dreamResult = dream;
       try { dreamListener?.(dream.id); } catch { /* the show is extra; the dream is saved */ }
       return { id: dream.id, title: dream.title };
+    });
+    await step(steps, 'imagination', async () => {
+      if (!dreamResult?.id) return { skipped: 'No new dream to extend imagination.' };
+      const row = d.prepare('SELECT id, title, summary FROM dreams WHERE id = ?').get(dreamResult.id);
+      if (!row) return { skipped: 'Dream record missing.' };
+      const res = await extendImaginationFromDream(row, config);
+      return { applied: res.applied.length, rejected: res.rejected.length };
     });
     await step(steps, 'identity', () => proposeIdentity(runId, config));
     const failed = RUN_STEPS.every(name => steps[name]?.error);
@@ -212,11 +222,14 @@ async function writeRunDream(runId, exchangeIds, config) {
     .all(JSON.stringify([...linked])).map(row => ({ id: row.id, fact: row.fact, olderMemory: !touched.has(row.id) })) : [];
   const earlierDreams = d.prepare(`SELECT title, motifs_json FROM dreams WHERE title IS NOT NULL ORDER BY id DESC LIMIT ?`).all(RECENT_DREAMS)
     .map(row => ({ title: row.title, motifs: parse(row.motifs_json, []) }));
+  const imaginationContext = selectImaginationContext({ tokenBudget: 900, db: d });
+  const imagination = imaginationContext.nodes.length ? renderImaginationRecord(imaginationContext) : undefined;
   const completion = await callOpenAiChat({
     messages: [
       { role: 'system', content: dreamPrompt },
       { role: 'user', content: JSON.stringify({
         conversations: conversations.map(({ turnIds: _, ...item }) => item), memories, earlierDreams,
+        ...(imagination ? { imagination } : {}),
       }) },
     ],
     maxTokens: 1400, timeoutMs: DREAM_TIMEOUT_MS, enableThinking: false,

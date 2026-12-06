@@ -12,6 +12,7 @@ export class StarterControls {
     this.format = get('starter-format');
     this.order = get('draw-order');
     this.draw = get('starter-draw');
+    this.chatDraw = get('chat-starter-draw');
     this.repeat = get('starter-repeat');
     this.reset = get('starter-reset');
     this.inputs = new Map();
@@ -22,6 +23,7 @@ export class StarterControls {
     this.format.addEventListener('change', () => this.changed());
     this.order.addEventListener('change', () => this.changed());
     this.draw.addEventListener('click', () => this.drawNext());
+    this.chatDraw?.addEventListener('click', () => this.drawNext());
     this.repeat.addEventListener('click', () => {
       if (!this.repeat.disabled) return this.ask(this.activity.activity_context_id);
     });
@@ -116,6 +118,11 @@ export class StarterControls {
       : 'Ask a question · ' + this.selected.size + ' topics';
     this.draw.textContent = matches && this.card ? 'Draw next' : 'Draw';
     this.draw.disabled = !this.loaded || this.busy || (!positions && (!total || (matches && this.data?.remaining_count === 0)));
+    if (this.chatDraw) {
+      this.chatDraw.textContent = this.draw.textContent;
+      this.chatDraw.disabled = this.draw.disabled;
+      this.chatDraw.hidden = !this.data;
+    }
     this.repeat.hidden = !this.card;
     this.repeat.disabled = this.busy || !this.card;
     this.reset.disabled = this.busy || (!positions && !total);

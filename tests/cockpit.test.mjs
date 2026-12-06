@@ -571,11 +571,16 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('live-dialogue').textContent, 'We could try ');
   assert.equal(el('chat-live').hidden, false);
   ctx.showView('memory');
+  assert.equal(el('memory-dreams-panel').hidden, false);
   assert.equal(el('memory-panel').hidden, false);
   assert.equal(el('settings-panel').hidden, true);
   assert.equal(el('conversation').hidden, true);
   assert.equal(el('identity-dossier').children[0].children[1].textContent, 'Fixture identity notes');
+  ctx.showView('nerdstats');
+  assert.equal(el('memory-dreams-panel').hidden, true);
+  assert.equal(el('nerdstats-panel').hidden, false);
   ctx.showView('settings');
+  assert.equal(el('nerdstats-panel').hidden, true);
   assert.equal(el('memory-panel').hidden, true);
   assert.equal(el('settings-panel').hidden, false);
   ctx.showView('reactions');
