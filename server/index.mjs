@@ -45,7 +45,8 @@ import { createVoiceStream, stripSpeechTags } from './voice-stream.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
-import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
+import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
+import { setToolFrozen, toolState } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
@@ -576,6 +577,24 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, id });
       }
       return sendJson(res, 404, { ok: false, error: 'Behavior route not found.' });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
+  if (pathname.startsWith('/api/tools')) {
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Steve\'s tools are controlled locally.' });
+    }
+    try {
+      if (req.method === 'GET' && pathname === '/api/tools') {
+        return sendJson(res, 200, { ok: true, ...toolState(), receipts: listToolReceipts(20) });
+      }
+      if (req.method === 'POST' && pathname === '/api/tools/freeze') {
+        const { frozen } = await readJsonBody(req);
+        const state = setToolFrozen('main', Boolean(frozen));
+        return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Tools route not found.' });
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }

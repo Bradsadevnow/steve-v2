@@ -126,6 +126,16 @@ export function getBehaviorDetail(id) {
   };
 }
 
+// The most recent tool attempts, newest first, for the Tools tab's receipts
+// feed. Each is one 'tool' behavior event, tagged with its turn number.
+export function listToolReceipts(limit = 20) {
+  const n = Math.max(1, Math.min(100, Number(limit) || 20));
+  const rows = getDb().prepare(`SELECT e.id, e.data_json, e.created_at, b.number
+    FROM behavior_events e JOIN behavior_turns b ON b.id = e.turn_id
+    WHERE e.kind = 'tool' ORDER BY e.id DESC LIMIT ?`).all(n);
+  return rows.map(({ data_json, ...row }) => ({ ...row, ...JSON.parse(data_json) }));
+}
+
 export function listBehaviorTurns({ from, to } = {}) {
   const db = getDb();
   const start = typeof from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '';

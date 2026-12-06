@@ -26,6 +26,7 @@
           </button>
           <button type="button" class="view-btn" data-view="dreams" aria-pressed="false" aria-controls="dreams-panel"><span class="sticker sticker-dreams"><span>Dreams</span></span></button>
           <button type="button" class="view-btn" data-view="behavior" aria-pressed="false" aria-controls="behavior-panel"><span class="sticker sticker-behavior"><span>Behavior</span></span></button>
+          <button type="button" class="view-btn" data-view="tools" aria-pressed="false" aria-controls="tools-panel"><span class="sticker sticker-tools"><span>Tools</span></span></button>
           <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
         </nav>
         <span class="connection" role="status"><span id="conn-dot" class="dot"></span><span id="conn-text">Connecting…</span></span>
@@ -633,6 +634,31 @@
         </details>
         <footer class="premise-editor-footer"><button id="behavior-note-on-turn" class="btn primary sm" type="button" disabled>Note on this turn</button></footer>
       </dialog>
+
+      <section id="tools-panel" class="settings tools-panel" aria-labelledby="tools-title" hidden>
+        <header class="behavior-heading">
+          <h1 id="tools-title">Steve’s hands</h1>
+          <button id="tools-refresh" class="btn quiet sm" type="button">Refresh</button>
+        </header>
+        <p id="tools-status" role="status" class="subtext"></p>
+        <div class="tools-grid">
+          <section class="card tools-kill">
+            <h2>Kill switch</h2>
+            <p class="subtext">Freeze stops the next tool before it runs. Nothing reaches out while frozen.</p>
+            <button id="tools-freeze" class="btn tools-freeze-btn" type="button" aria-pressed="false">Freeze</button>
+            <p id="tools-frozen-note" class="subtext" role="status"></p>
+          </section>
+          <section class="card tools-state">
+            <h2>Right now</h2>
+            <ul id="tools-chips" class="tools-chips"></ul>
+          </section>
+        </div>
+        <section class="card" aria-labelledby="tools-receipts-title">
+          <h2 id="tools-receipts-title">Receipts</h2>
+          <p class="subtext">Every tool Steve has reached for, newest first. A receipt is the gate’s record: what he asked, what it decided, and what came back.</p>
+          <ul id="tools-receipts" class="tools-receipts"></ul>
+        </section>
+      </section>
 
       <section id="settings-panel" class="settings cockpit-settings" aria-labelledby="settings-title" hidden>
         <header class="settings-page-head">

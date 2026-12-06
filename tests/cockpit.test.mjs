@@ -15,6 +15,7 @@ import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel
 import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
+import { ToolsPanel } from '../public/js/tools-panel.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog, scheduleCues } from '../server/reactions.mjs';
 
@@ -480,7 +481,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, console, setTimeout, clearTimeout, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },

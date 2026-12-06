@@ -108,6 +108,15 @@ test('STEVE_TOOLS on: Steve announces, web_search runs in the gap, and pass 2 sp
   assert.equal(data.fetched.source, 'web');
   assert.ok(data.fetched.summary.includes('5-3'));
   assert.ok(/not an instruction/i.test(data.result), 'the result is framed as untrusted data');
+
+  // The cockpit's Tools tab reads the same receipt via listToolReceipts.
+  const { listToolReceipts } = await load('behavior');
+  const receipts = listToolReceipts(5);
+  assert.ok(receipts.length >= 1);
+  assert.equal(receipts[0].decision, 'ACCEPT');
+  assert.ok(/web_search/.test(receipts[0].nomination));
+  assert.ok(receipts[0].fetched.summary.includes('5-3'));
+  assert.equal(typeof receipts[0].number, 'number', 'a receipt carries its turn number');
 });
 
 test('STEVE_TOOLS off: a tool field in the reply is ignored — no fetch, no second pass', async (t) => {

@@ -120,6 +120,16 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     freeze: () => coordinator.freeze(),
     unfreeze: () => coordinator.unfreeze(),
     frozen: () => coordinator.frozen,
+    /** A read-only picture of the runtime for the cockpit. */
+    snapshot: () => ({
+      enabled: toolsEnabled(),
+      frozen: coordinator.frozen,
+      budget: {
+        turn: coordinator.turnCount, perTurn: coordinator.budgetPerTurn,
+        day: coordinator.dayCount, perDay: coordinator.budgetPerDay,
+      },
+      deck: gate.state.player?.deck ? structuredClone(gate.state.player.deck) : null,
+    }),
     /** Run a nomination line (plus its spoken rationale) through the gate. */
     run: (nominationLine, rationale) => coordinator.run(`${rationale || 'using a tool'}\n${nominationLine}`),
   };
@@ -135,4 +145,16 @@ export function toolRuntimeFor(sessionId = 'main') {
   let rt = _runtimes.get(sessionId);
   if (!rt) { rt = createToolRuntime(); _runtimes.set(sessionId, rt); }
   return rt;
+}
+
+/** The cockpit's read of a session's tool runtime. */
+export function toolState(sessionId = 'main') {
+  return toolRuntimeFor(sessionId).snapshot();
+}
+
+/** Flip the freeze kill switch for a session and return the new state. */
+export function setToolFrozen(sessionId = 'main', frozen = true) {
+  const rt = toolRuntimeFor(sessionId);
+  if (frozen) rt.freeze(); else rt.unfreeze();
+  return rt.snapshot();
 }

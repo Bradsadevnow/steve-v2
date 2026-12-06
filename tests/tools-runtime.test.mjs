@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   toolsEnabled, nominationIn, promptSection, resultForPrompt, createToolRuntime,
+  toolState, setToolFrozen,
 } from '../server/tools/runtime.mjs';
 
 const ID = 'abcdefghijk';
@@ -126,6 +127,22 @@ test('createToolRuntime refuses while frozen, then resumes', async () => {
   assert.equal(rt.frozen(), true);
   rt.unfreeze();
   assert.equal((await rt.run('NOMINATE what=player/deck verb=clock args=')).decision, 'ACCEPT');
+});
+
+// ---- cockpit state accessors -----------------------------------------------
+test('toolState reports the runtime shape the cockpit reads', () => {
+  const s = toolState('cockpit-test-a');
+  assert.equal(typeof s.enabled, 'boolean');
+  assert.equal(s.frozen, false);
+  assert.equal(s.budget.perTurn, 4);
+  assert.equal(s.budget.perDay, 200);
+  assert.equal(s.deck.volume, 50);
+});
+
+test('setToolFrozen flips the kill switch and persists for the session', () => {
+  assert.equal(setToolFrozen('cockpit-test-b', true).frozen, true);
+  assert.equal(toolState('cockpit-test-b').frozen, true, 'the freeze sticks for the same session');
+  assert.equal(setToolFrozen('cockpit-test-b', false).frozen, false);
 });
 
 test('the runtime\'s promptSection matches enforcement: a verb not permitted is absent', () => {

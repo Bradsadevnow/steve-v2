@@ -108,6 +108,10 @@ h1, h2, h3, .btn, .view-btn, summary { font-family: var(--label); }
 .sticker-reactions { width: 86px; height: 30px; background: url("/assets/reactions.png") center / contain no-repeat; }
 .sticker-behavior { width: 86px; height: 30px; background: url("/assets/behavior.png") center / contain no-repeat; }
 .sticker-dreams { width: 89px; height: 30px; background: url("/assets/dreams.png") center / contain no-repeat; }
+/* Tools has no sprite yet, so it rides as a text sticker with a little wrench. */
+.sticker-tools { width: auto; height: auto; background: none; }
+.sticker-tools > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.sticker-tools > span::before { content: "🛠 "; }
 .sticker-manage-cards { width: 108px; height: 34px; background: url("/assets/manage-cards.png") center / contain no-repeat; }
 /* Memory and Identity are cut from the one "Memory & Identity" sticker; the cut edges fade out. */
 .sticker-memory, .sticker-identity {
@@ -1545,6 +1549,37 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 :root:not([data-sparkle="off"]) .view-btn.just-picked .sticker { animation: sticker-bounce .55s cubic-bezier(.3, 1.5, .5, 1); }
 
 /* Empty spots get a sleepy cat. */
+/* ---- Tools tab: Steve's hands ---- */
+.tools-panel .tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; margin-bottom: 12px; }
+.tools-panel #tools-status[data-on="true"] { color: var(--green); }
+.tools-panel #tools-status[data-on="false"] { color: var(--muted); }
+.tools-kill { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.tools-freeze-btn { font-family: var(--label); font-size: 1rem; padding: 10px 20px; border-radius: 12px;
+  border: 1px solid #6ad3a0; background: linear-gradient(130deg, #1f4a37, #22402f); color: var(--green); cursor: pointer; }
+.tools-freeze-btn[data-frozen="true"] { border-color: #ff8aa0; background: linear-gradient(130deg, #54232f, #45202b);
+  color: var(--red); box-shadow: 0 0 18px #ff6b8340; }
+:root:not([data-sparkle="off"]) .tools-freeze-btn[data-frozen="true"] { animation: tools-pulse 1.6s ease-in-out infinite; }
+@keyframes tools-pulse { 0%, 100% { box-shadow: 0 0 10px #ff6b8330; } 50% { box-shadow: 0 0 22px #ff6b8366; } }
+.tools-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.tools-chip { display: flex; flex-direction: column; gap: 2px; min-width: 74px; padding: 7px 10px; border-radius: 10px;
+  background: var(--panel-2); border: 1px solid var(--border); }
+.tools-chip-k { font-size: .66rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tools-chip strong { font-size: .95rem; color: var(--text); }
+.tools-receipts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.tools-receipt { padding: 10px 12px; border-radius: 11px; background: var(--well); border: 1px solid var(--border); border-left: 4px solid var(--border); }
+.tools-receipt[data-tag="ok"] { border-left-color: var(--green); }
+.tools-receipt[data-tag="no"] { border-left-color: var(--red); }
+.tools-receipt[data-tag="hold"] { border-left-color: var(--amber); }
+.tools-receipt-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tools-receipt-verb { font-family: var(--label); font-weight: 700; color: var(--accent); }
+.tools-receipt-badge { font-size: .72rem; padding: 1px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
+.tools-receipt[data-tag="ok"] .tools-receipt-badge { color: var(--green); }
+.tools-receipt[data-tag="no"] .tools-receipt-badge { color: var(--red); }
+.tools-receipt[data-tag="hold"] .tools-receipt-badge { color: var(--amber); }
+.tools-receipt-num { margin-left: auto; font-size: .7rem; color: var(--muted); }
+.tools-receipt-line { margin-top: 4px; font-family: ui-monospace, "Cascadia Code", monospace; font-size: .74rem; color: var(--muted); word-break: break-word; }
+.tools-receipt-body { margin: 6px 0 0; font-size: .82rem; color: var(--text); }
+
 .cute-empty { display: grid; justify-items: center; gap: 6px; text-align: center; color: var(--muted); }
 .cute-empty::before {
   content: "";

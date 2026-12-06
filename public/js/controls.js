@@ -10,6 +10,7 @@ import { appendMemoryEvidence, MemoryConversations } from './memory-conversation
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
 import { IdentityPanel } from './identity-panel.js';
+import { ToolsPanel } from './tools-panel.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
 initSparkle();
@@ -192,6 +193,8 @@ const behaviorPanel = document.getElementById('behavior-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
 const dreams = new DreamControls(document);
+const toolsPanel = document.getElementById('tools-panel');
+const tools = new ToolsPanel(document);
 const turnCueCounts = new Map();
 const turnDrawer = new TurnDrawer(document, {
   onInspect: id => behavior.openDetail(id),
@@ -280,6 +283,8 @@ function showView(view) {
   reactionsPanel.hidden = view !== 'reactions';
   behaviorPanel.hidden = view !== 'behavior';
   behavior.setVisible(view === 'behavior');
+  toolsPanel.hidden = view !== 'tools';
+  tools.setVisible(view === 'tools');
   memoryConversations.setVisible(view === 'memory');
   consolidation.setVisible(view === 'memory' || view === 'identity');
   snapshots.setVisible(view === 'memory');
