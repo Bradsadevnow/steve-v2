@@ -300,6 +300,7 @@ export async function runGovernedTurn({
   playPerformance,
   onBrainUpdate,
   onProgress,
+  onTurnStarted,
   thinking,
   thinkingEffort,
   signal,
@@ -328,6 +329,7 @@ export async function runGovernedTurn({
   const trace = beginBehaviorTurn({ activity, sessionId, retryId, trigger: isOpening ? 'activity_opening' : 'message' });
   const started = performance.now();
   try {
+    onTurnStarted?.(trace.id);
     onProgress?.({ type: 'turn_started', id: trace.id, attemptId: trace.attemptId, number: trace.number });
     return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
       applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog });
