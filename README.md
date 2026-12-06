@@ -13,6 +13,10 @@ npm start
 
 On Windows, `Start Steve.bat` starts the server and opens both views.
 
+With an OpenAI API key, Steve can speak completed chat replies using OpenAI clip voice. Set `STEVE_VOICE_ENGINE=clip` to select it directly. Steve also uses it for chat when the local engine is unavailable.
+
+For optional local streaming voice and Dream Theater narration on Vulkan, set `STEVE_VOICE_ENGINE=vox` and `STEVE_VOICE_BACKEND=vulkan` in `.env.local`, then restart Steve. VoxCPM2 needs a Vulkan-enabled audio.cpp server in `~/.unsloth/audio.cpp`, its model weights in the Hugging Face cache, and a reference recording you choose and have permission to use at `data/voices/steve_catgirl_ref.wav`. Omitting `STEVE_VOICE_BACKEND` selects CUDA.
+
 | Open | What it’s for |
 | --- | --- |
 | [Cockpit](http://127.0.0.1:3737/controls) | Chat, starters, reaction rehearsal, memory, identity, dreams, turn review, and Steve's tools |
