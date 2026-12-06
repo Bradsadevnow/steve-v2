@@ -2,10 +2,12 @@
 
 Keep project decisions and measurements here so another session can pick up the work. These files are human project notes, not Steve's model memory.
 
+For the current checkout, start with the [handoff](../docs/HANDOFF.md) and [documentation map](../docs/README.md). The dated notes below record what was known at the time.
+
 - [README outline](readme-outline.md) — draft structure for the repository README.
 - [Feature inventory](../FEATURES.md) — current cockpit, stage, activity, memory, and model behavior.
 - [Guide for coding agents](../AGENTS.md) — house rules, run and test, where code and art live.
-- [Latest session handoff (Dec 5, 2026) — Steve's tools](handoff-2026-12-05-tools.md) — the governance gate, web search, the two-pass tool turn, and the Tools cockpit tab. Built and wired behind `STEVE_TOOLS` (off by default); 150 tests, one live end-to-end run. Open thread: flag-on tuning.
+- [Session handoff (Dec 5, 2026) — Steve's tools](handoff-2026-12-05-tools.md) — the governance gate, web search, the two-pass tool turn, and the Tools cockpit tab. Built and wired behind `STEVE_TOOLS` (off by default); 150 tests, one live end-to-end run. Open thread: flag-on tuning.
 - [Steve's tools spec](steve-tools.md) — Steve's tools as a **Warden boundary instance**: the model emits one literal nomination, a deny-by-default gate adjudicates it (schema → what → verb → args → bind → policy → precondition → hold → trial-then-commit with footprint and aggregate invariants), every attempt is receipted, and held actions need Brad's Ed25519 signature on his device. Steve's one extension over Warden is taint, because he reads the open internet. **Built through web search and the Tools tab, behind `STEVE_TOOLS`;** the music player and YouTube taste are still to come. Spine from Brad's Warden; refinements from Halcyon, runtime_swarm_stack and Chelys.
 - [Earlier session handoff (Dec 5, 2026) — Dream Theater](handoff-2026-12-05-dream-theater.md) — expressiveness fixes, sentence-anchored gestures, sparkle, Dream Theater, and open threads for the art pass.
 - [Dream Theater spec](dream-theater.md) — how dreams become four-picture shows Steve performs, and Brad's decisions.
