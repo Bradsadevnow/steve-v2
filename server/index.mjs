@@ -46,8 +46,8 @@ import { createVoiceStream, stripSpeechTags } from './voice-stream.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
-import { getBehaviorDetail, getBehaviorPlayback, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
-import { setToolFrozen, toolState } from './tools/runtime.mjs';
+import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
+import { applyDeckAction, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
@@ -619,6 +619,21 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && pathname === '/api/tools/freeze') {
         const { frozen } = await readJsonBody(req);
         const state = setToolFrozen('main', Boolean(frozen));
+        return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
+      }
+      if (req.method === 'POST' && pathname === '/api/tools/deck') {
+        const payload = await readJsonBody(req);
+        const state = applyDeckAction('main', payload);
+        return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
+      }
+      if (req.method === 'POST' && pathname === '/api/tools/undo') {
+        const { receiptId } = await readJsonBody(req);
+        const row = getToolReceipt(receiptId);
+        if (!row) return sendJson(res, 404, { ok: false, error: 'Tool receipt not found.' });
+        if (row.decision !== 'ACCEPT' || !row.receipt?.result?.undo) {
+          return sendJson(res, 400, { ok: false, error: 'That receipt cannot be undone.' });
+        }
+        const state = undoToolReceipt('main', row.id, row.receipt.result.undo);
         return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
       }
       return sendJson(res, 404, { ok: false, error: 'Tools route not found.' });

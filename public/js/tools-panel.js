@@ -1,7 +1,10 @@
 // The Tools tab: Steve's hands, in the cockpit. Shows whether tools are on,
-// the freeze kill switch, the per-turn and daily budget, his music deck, and a
-// live feed of receipts — every tool he has reached for and what the gate did
-// with it. Read-only except the freeze switch; nothing here edits his mind.
+// the freeze kill switch, the per-turn and daily budget, his cockpit-side
+// YouTube music deck, the boundary attestation, and a live feed of receipts
+// with one-click undo for reversible actions.
+import { CockpitMusicPlayer, extractYouTubeId } from './music-player.js';
+import { burstFrom } from './sparkle.js';
+
 const endpoint = '/api/tools';
 const POLL_MS = 3500;
 
@@ -26,6 +29,12 @@ export const DECISION = {
   ERROR: { tag: 'no', word: 'errored' },
 };
 
+const SOURCE_LABEL = {
+  public: 'open web',
+  private: 'private',
+  interior: 'interior',
+};
+
 export class ToolsPanel {
   constructor(document, { onUpdate } = {}) {
     this.document = document;
@@ -37,11 +46,65 @@ export class ToolsPanel {
     this.chips = get('tools-chips');
     this.receipts = get('tools-receipts');
     this.refresh = get('tools-refresh');
+
+    // Music deck elements.
+    this.deckEq = get('tools-deck-eq');
+    this.deckNow = get('tools-deck-now');
+    this.playerFrame = get('tools-player-frame');
+    this.playerMount = get('tools-player-mount');
+    this.playerEmpty = get('tools-player-empty');
+    this.deckToggle = get('tools-deck-toggle');
+    this.deckSkip = get('tools-deck-skip');
+    this.deckVolume = get('tools-deck-volume');
+    this.deckVolumeVal = get('tools-deck-volume-val');
+    this.deckForm = get('tools-deck-form');
+    this.deckInput = get('tools-deck-input');
+    this.deckPlay = get('tools-deck-play');
+    this.deckQueueAdd = get('tools-deck-queue-add');
+    this.deckMsg = get('tools-deck-msg');
+    this.deckQueueCount = get('tools-deck-queue-count');
+    this.deckClear = get('tools-deck-clear');
+    this.deckQueue = get('tools-deck-queue');
+
+    // Boundary attestation elements.
+    this.attDigest = get('tools-attestation-digest');
+    this.attDesc = get('tools-attestation-desc');
+    this.attVerbs = get('tools-attestation-verbs');
+    this.attGuards = get('tools-attestation-guards');
+    this.attProtected = get('tools-attestation-protected');
+
     this.state = null;
     this.busy = false;
     this.lastReceiptsKey = '';
+    this.draggingVolume = false;
+    this.player = new CockpitMusicPlayer({
+      mountEl: this.playerMount,
+      onEnded: () => this.deckAction({ action: 'ended' }),
+      onStatus: msg => this.setDeckMessage(msg),
+    });
+
     this.freeze?.addEventListener('click', () => this.toggleFreeze());
     this.refresh?.addEventListener('click', () => this.load());
+    this.deckToggle?.addEventListener('click', () => {
+      const deck = this.state?.deck;
+      if (!deck?.playing) return;
+      return this.deckAction({ action: deck.paused ? 'resume' : 'pause' }, { burstEl: this.deckToggle });
+    });
+    this.deckSkip?.addEventListener('click', () => this.deckAction({ action: 'skip' }, { burstEl: this.deckSkip }));
+    this.deckClear?.addEventListener('click', () => this.deckAction({ action: 'clear_queue' }));
+    this.deckVolume?.addEventListener('input', () => {
+      this.draggingVolume = true;
+      if (this.deckVolumeVal) this.deckVolumeVal.textContent = String(this.deckVolume.value);
+    });
+    this.deckVolume?.addEventListener('change', () => {
+      this.draggingVolume = false;
+      return this.deckAction({ action: 'volume', level: Number(this.deckVolume.value) });
+    });
+    this.deckForm?.addEventListener('submit', event => {
+      event.preventDefault?.();
+      return this.submitTrack('play', this.deckPlay);
+    });
+    this.deckQueueAdd?.addEventListener('click', () => this.submitTrack('queue', this.deckQueueAdd));
   }
 
   receiptsForTurn(turnNumber) {
@@ -58,20 +121,36 @@ export class ToolsPanel {
     }
   }
 
+  setDeckMessage(msg) {
+    if (this.deckMsg) this.deckMsg.textContent = msg || '';
+  }
+
+  async submitTrack(action, burstEl) {
+    const raw = this.deckInput?.value || '';
+    const videoId = extractYouTubeId(raw);
+    if (!videoId) {
+      this.setDeckMessage('Paste a YouTube link or 11-character video ID.');
+      return;
+    }
+    this.setDeckMessage('');
+    const ok = await this.deckAction({ action, video_id: videoId }, { burstEl });
+    if (ok && this.deckInput) this.deckInput.value = '';
+  }
+
   async load({ quiet = false } = {}) {
     try {
       const data = await request(endpoint);
       this.state = data;
       this.render();
     } catch (error) {
-      if (!quiet) this.status.textContent = error.message;
+      if (!quiet && this.status) this.status.textContent = error.message;
     }
   }
 
   async toggleFreeze() {
     if (this.busy || !this.state) return;
     this.busy = true;
-    this.freeze.disabled = true;
+    if (this.freeze) this.freeze.disabled = true;
     try {
       const data = await request(`${endpoint}/freeze`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -79,11 +158,45 @@ export class ToolsPanel {
       });
       this.state = data;
       this.render();
+      if (this.freeze) burstFrom(this.freeze, { count: 10, speed: 120 });
     } catch (error) {
-      this.status.textContent = error.message;
+      if (this.status) this.status.textContent = error.message;
     } finally {
       this.busy = false;
-      this.freeze.disabled = false;
+      if (this.freeze) this.freeze.disabled = false;
+    }
+  }
+
+  async deckAction(payload, { burstEl } = {}) {
+    try {
+      const data = await request(`${endpoint}/deck`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      this.state = data;
+      this.setDeckMessage('');
+      this.render();
+      if (burstEl) burstFrom(burstEl, { count: 10, speed: 120 });
+      return true;
+    } catch (error) {
+      this.setDeckMessage(error.message);
+      return false;
+    }
+  }
+
+  async undoReceipt(receiptId, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const data = await request(`${endpoint}/undo`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receiptId }),
+      });
+      this.state = data;
+      this.render();
+      if (btn) burstFrom(btn, { count: 12, speed: 130 });
+    } catch (error) {
+      if (this.status) this.status.textContent = error.message;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -92,54 +205,66 @@ export class ToolsPanel {
     if (!s) return;
     const doc = this.document;
 
-    this.status.textContent = s.enabled
-      ? 'Tools are ON. Steve can use them in turns you start.'
-      : 'Tools are OFF (STEVE_TOOLS is not set). The switches here still arm for when you turn them on.';
-    this.status.dataset.on = String(Boolean(s.enabled));
+    if (this.status) {
+      this.status.textContent = s.enabled
+        ? 'Tools are ON. Steve can use them in turns you start.'
+        : 'Tools are OFF (STEVE_TOOLS is not set). The switches here still arm for when you turn them on.';
+      this.status.dataset.on = String(Boolean(s.enabled));
+    }
 
-    this.freeze.textContent = s.frozen ? 'Unfreeze' : 'Freeze';
-    this.freeze.setAttribute('aria-pressed', String(Boolean(s.frozen)));
-    this.freeze.dataset.frozen = String(Boolean(s.frozen));
-    this.frozenNote.textContent = s.frozen
-      ? 'Frozen. The next tool Steve reaches for is stopped before it runs.'
-      : 'Live. Tools run when the gate allows them.';
+    if (this.freeze) {
+      this.freeze.textContent = s.frozen ? 'Unfreeze' : 'Freeze';
+      this.freeze.setAttribute('aria-pressed', String(Boolean(s.frozen)));
+      this.freeze.dataset.frozen = String(Boolean(s.frozen));
+    }
+    if (this.frozenNote) {
+      this.frozenNote.textContent = s.frozen
+        ? 'Frozen. The next tool Steve reaches for is stopped before it runs.'
+        : 'Live. Tools run when the gate allows them.';
+    }
 
     // Chips: budget and the deck.
-    this.chips.innerHTML = '';
-    const chip = (label, value, tone) => {
-      const li = doc.createElement('li');
-      li.className = 'tools-chip';
-      if (tone) li.dataset.tone = tone;
-      const k = doc.createElement('span'); k.className = 'tools-chip-k'; k.textContent = label;
-      const v = doc.createElement('strong'); v.textContent = value;
-      li.append(k, v);
-      return li;
-    };
-    const b = s.budget || {};
-    this.chips.append(
-      chip('This turn', `${b.turn ?? 0} / ${b.perTurn ?? '—'}`),
-      chip('Today', `${b.day ?? 0} / ${b.perDay ?? '—'}`),
-    );
-    const deck = s.deck;
-    if (deck) {
+    if (this.chips) {
+      this.chips.innerHTML = '';
+      const chip = (label, value, tone) => {
+        const li = doc.createElement('li');
+        li.className = 'tools-chip';
+        if (tone) li.dataset.tone = tone;
+        const k = doc.createElement('span'); k.className = 'tools-chip-k'; k.textContent = label;
+        const v = doc.createElement('strong'); v.textContent = value;
+        li.append(k, v);
+        return li;
+      };
+      const b = s.budget || {};
       this.chips.append(
-        chip('Playing', deck.playing ? (deck.paused ? `${short(deck.playing)} (paused)` : short(deck.playing)) : 'nothing'),
-        chip('Queue', String(deck.queue_count ?? 0)),
-        chip('Volume', String(deck.volume ?? 0)),
+        chip('This turn', `${b.turn ?? 0} / ${b.perTurn ?? '—'}`),
+        chip('Today', `${b.day ?? 0} / ${b.perDay ?? '—'}`),
       );
+      const deck = s.deck;
+      if (deck) {
+        this.chips.append(
+          chip('Playing', deck.playing ? (deck.paused ? `${short(deck.playing)} (paused)` : short(deck.playing)) : 'nothing'),
+          chip('Queue', String(deck.queue_count ?? 0)),
+          chip('Volume', String(deck.volume ?? 0)),
+        );
+      }
     }
+
+    this.renderDeck(s.deck);
+    this.renderAttestation(s.attestation);
 
     // Receipts, newest first.
     if (this.receipts) {
       this.receipts.innerHTML = '';
       const list = s.receipts || [];
+      const undoneSet = new Set((s.undoneReceiptIds || []).map(String));
       if (!list.length) {
         const empty = doc.createElement('li');
         empty.className = 'tools-empty cute-empty';
         empty.textContent = 'No tool use yet. When Steve reaches for one, it shows up here.';
         this.receipts.append(empty);
       } else {
-        for (const r of list) this.receipts.append(this.receiptRow(r));
+        for (const r of list) this.receipts.append(this.receiptRow(r, undoneSet));
       }
     }
     const key = JSON.stringify((s.receipts || []).map(r => [r.number, r.decision, r.nomination]));
@@ -149,7 +274,101 @@ export class ToolsPanel {
     }
   }
 
-  receiptRow(r) {
+  renderDeck(deck) {
+    if (!deck) return;
+    const doc = this.document;
+    const playingId = deck.playing || null;
+    const isPlaying = Boolean(playingId && !deck.paused);
+
+    if (this.deckEq) this.deckEq.dataset.playing = String(isPlaying);
+    if (this.playerFrame) this.playerFrame.dataset.playing = String(isPlaying);
+    if (this.playerEmpty) this.playerEmpty.hidden = Boolean(playingId);
+    if (this.deckNow) {
+      this.deckNow.dataset.playing = String(isPlaying);
+      this.deckNow.textContent = playingId
+        ? (deck.paused ? `Paused · ${playingId}` : `Playing · ${playingId}`)
+        : 'Nothing playing';
+    }
+    if (this.deckToggle) {
+      this.deckToggle.disabled = !playingId;
+      this.deckToggle.textContent = playingId && !deck.paused ? 'Pause' : 'Play';
+    }
+    const queue = Array.isArray(deck.queue) ? deck.queue : [];
+    if (this.deckSkip) this.deckSkip.disabled = !playingId && !queue.length;
+    if (this.deckClear) this.deckClear.disabled = !queue.length;
+    if (this.deckQueueCount) this.deckQueueCount.textContent = String(queue.length);
+
+    if (!this.draggingVolume && this.deckVolume) {
+      const vol = Number.isFinite(Number(deck.volume)) ? Number(deck.volume) : 50;
+      this.deckVolume.value = String(vol);
+      if (this.deckVolumeVal) this.deckVolumeVal.textContent = String(vol);
+    }
+
+    if (this.deckQueue) {
+      this.deckQueue.innerHTML = '';
+      if (!queue.length) {
+        const empty = doc.createElement('li');
+        empty.className = 'tools-queue-empty';
+        empty.textContent = 'Queue is empty.';
+        this.deckQueue.append(empty);
+      } else {
+        for (const id of queue) {
+          const li = doc.createElement('li');
+          li.textContent = id;
+          this.deckQueue.append(li);
+        }
+      }
+    }
+
+    this.player.sync(deck);
+  }
+
+  renderAttestation(att) {
+    if (!att) return;
+    const doc = this.document;
+    if (this.attDigest) this.attDigest.textContent = att.digest ? String(att.digest).slice(0, 12) : '—';
+    if (this.attDesc) this.attDesc.textContent = att.description || '';
+
+    if (this.attVerbs) {
+      this.attVerbs.innerHTML = '';
+      for (const v of att.verbs || []) {
+        if (!v.permitted) continue;
+        const li = doc.createElement('li');
+        const name = doc.createElement('span');
+        name.className = 'tools-verb-name';
+        name.textContent = v.name;
+        const label = doc.createElement('span');
+        label.textContent = v.label || '';
+        const tag = doc.createElement('span');
+        tag.className = 'tools-verb-tag';
+        const src = v.source || 'interior';
+        tag.dataset.source = src;
+        tag.textContent = SOURCE_LABEL[src] || src;
+        li.append(name, label, tag);
+        this.attVerbs.append(li);
+      }
+    }
+
+    if (this.attGuards) {
+      this.attGuards.innerHTML = '';
+      for (const inv of att.invariants || []) {
+        const li = doc.createElement('li');
+        li.textContent = `invariant: ${inv}`;
+        this.attGuards.append(li);
+      }
+    }
+
+    if (this.attProtected) {
+      this.attProtected.innerHTML = '';
+      for (const item of att.outOfScope || []) {
+        const li = doc.createElement('li');
+        li.textContent = `Out of scope: ${item}`;
+        this.attProtected.append(li);
+      }
+    }
+  }
+
+  receiptRow(r, undoneSet = new Set()) {
     const doc = this.document;
     const li = doc.createElement('li');
     li.className = 'tools-receipt';
@@ -169,11 +388,32 @@ export class ToolsPanel {
     num.textContent = r.number != null ? `turn ${r.number}` : '';
     head.append(verb, badge, num);
 
+    const hasUndo = r.id != null && r.decision === 'ACCEPT' && r.receipt?.result?.undo;
+    if (hasUndo) {
+      const undoBtn = doc.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.className = 'btn sm quiet tools-receipt-undo';
+      const alreadyUndone = undoneSet.has(String(r.id));
+      undoBtn.textContent = alreadyUndone ? 'Undone' : 'Undo';
+      undoBtn.disabled = alreadyUndone;
+      undoBtn.addEventListener('click', () => this.undoReceipt(r.id, undoBtn));
+      head.append(undoBtn);
+    }
+
+    li.append(head);
+
+    const rationale = rationaleOf(r.receipt?.rationale);
+    if (rationale) {
+      const rat = doc.createElement('p');
+      rat.className = 'tools-receipt-rationale';
+      rat.textContent = `“${rationale}”`;
+      li.append(rat);
+    }
+
     const line = doc.createElement('div');
     line.className = 'tools-receipt-line';
     line.textContent = r.nomination || '';
-
-    li.append(head, line);
+    li.append(line);
 
     // What came back, or why it was refused.
     const body = bodyText(r);
@@ -192,6 +432,12 @@ const short = id => (String(id).length > 14 ? String(id).slice(0, 13) + '…' : 
 export function verbOf(nomination) {
   const m = /verb=([a-z_]+)/.exec(String(nomination || ''));
   return m ? m[1] : '';
+}
+
+function rationaleOf(raw) {
+  if (!raw) return '';
+  const lines = String(raw).split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('NOMINATE '));
+  return lines.join(' ');
 }
 
 export function bodyText(r) {

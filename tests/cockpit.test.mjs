@@ -17,6 +17,7 @@ import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
+import { extractYouTubeId } from '../public/js/music-player.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog, scheduleCues } from '../server/reactions.mjs';
 
@@ -522,6 +523,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
       if (url === '/api/memory/snapshots' && !options) return Response.json({ ok: true, snapshots: [] });
       if (url === '/api/behavior' && !options) return Response.json({ ok: true, turns: [] });
       if (url.startsWith('/api/behavior/') && !options) return Response.json({ ok: true, events: [] });
+      if (url === '/api/tools' && !options) return Response.json({ ok: true, enabled: false, frozen: false, budget: {}, deck: null, receipts: [] });
       const body = JSON.parse(options.body);
       if (url === '/api/llm/config') {
         settingsCalls.push(body);
@@ -1016,5 +1018,76 @@ test('sparkle reads feelings from reaction ids and starts at Cozy unless motion 
   } finally {
     delete globalThis.localStorage;
     delete globalThis.matchMedia;
+  }
+});
+
+test('ToolsPanel renders deck, attestation, and posts deck actions and receipt undo', async () => {
+  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  const elements = new Map();
+  const document = {
+    getElementById: id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
+    createElement: () => new Element(),
+  };
+  let state = {
+    ok: true,
+    enabled: true,
+    frozen: false,
+    budget: { turn: 1, perTurn: 4, day: 1, perDay: 200 },
+    deck: { playing: 'dQw4w9WgXcQ', paused: false, queue: ['9bZkp7q19f0'], queue_count: 1, volume: 65 },
+    attestation: {
+      task: 'steve_tools',
+      description: 'Steve plays music.',
+      digest: 'abcdef1234567890abcdef',
+      verbs: [{ name: 'music_play', label: 'Play a track', permitted: true, source: null }],
+      invariants: ['volume_floor'],
+      outOfScope: ['memory', 'dreams', 'identity'],
+    },
+    undoneReceiptIds: [],
+    receipts: [{
+      id: 77,
+      number: 5,
+      nomination: 'NOMINATE what=player/deck verb=music_play args=video_id:dQw4w9WgXcQ',
+      decision: 'ACCEPT',
+      receipt: {
+        rationale: 'putting on a classic\nNOMINATE what=player/deck verb=music_play args=video_id:dQw4w9WgXcQ',
+        result: { playing: 'dQw4w9WgXcQ', undo: { playing: null, paused: false } },
+      },
+    }],
+  };
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
+    if (url === '/api/tools/deck') {
+      state = { ...state, deck: { ...state.deck, paused: true } };
+    } else if (url === '/api/tools/undo') {
+      state = { ...state, deck: { ...state.deck, playing: null, paused: false }, undoneReceiptIds: ['77'] };
+    }
+    return Response.json(state);
+  };
+  try {
+    const panel = new ToolsPanel(document);
+    await panel.load();
+    assert.equal(elements.get('tools-deck-now').textContent, 'Playing · dQw4w9WgXcQ');
+    assert.equal(elements.get('tools-deck-eq').dataset.playing, 'true');
+    assert.equal(elements.get('tools-deck-queue-count').textContent, '1');
+    assert.equal(elements.get('tools-attestation-digest').textContent, 'abcdef123456');
+    assert.equal(elements.get('tools-attestation-protected').children.length, 3);
+
+    const row = elements.get('tools-receipts').children[0];
+    const head = row.children[0];
+    const undoBtn = head.children.find(c => c.textContent === 'Undo');
+    assert.ok(undoBtn, 'reversible receipt renders an Undo button');
+    assert.equal(row.children[1].textContent, '“putting on a classic”');
+
+    await elements.get('tools-deck-toggle').listeners.click();
+    assert.deepEqual(calls.at(-1), { url: '/api/tools/deck', body: { action: 'pause' } });
+    assert.equal(elements.get('tools-deck-now').textContent, 'Paused · dQw4w9WgXcQ');
+
+    await undoBtn.listeners.click();
+    assert.deepEqual(calls.at(-1), { url: '/api/tools/undo', body: { receiptId: 77 } });
+    assert.equal(elements.get('tools-deck-now').textContent, 'Nothing playing');
+  } finally {
+    globalThis.fetch = original;
   }
 });

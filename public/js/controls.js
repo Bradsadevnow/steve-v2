@@ -1119,7 +1119,7 @@ async function sendChat({ openingContextId, retry } = {}) {
     if (data.reasoningSummary && data.traceId) recentReasoning = { turnId: data.traceId, text: data.reasoningSummary };
     chatInFlight = false;
     if (data.brain) renderBrain(data.brain);
-    void tools.load({ quiet: true });
+    if (res.ok && data.ok) void tools.load({ quiet: true });
     if (!res.ok || !data.ok) {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';

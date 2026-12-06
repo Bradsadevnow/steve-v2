@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   toolsEnabled, nominationIn, promptSection, resultForPrompt, createToolRuntime,
-  toolState, setToolFrozen,
+  toolState, setToolFrozen, extractYouTubeId,
 } from '../server/tools/runtime.mjs';
 
 const ID = 'abcdefghijk';
@@ -152,4 +152,67 @@ test('the runtime\'s promptSection matches enforcement: a verb not permitted is 
   for (const [v, d] of Object.entries(rt.boundary.verbs)) {
     if (d.permitted) assert.ok(s.includes(v), `${v} should be advertised`);
   }
+});
+
+// ---- Step 4: attestation, deck actions, and receipt undo -------------------
+test('snapshot includes attestation summary with protected mind scope', () => {
+  const s = createToolRuntime().snapshot();
+  assert.ok(s.attestation);
+  assert.equal(s.attestation.task, 'steve_tools');
+  assert.match(s.attestation.digest, /^[a-f0-9]{64}$/);
+  assert.ok(s.attestation.verbs.some((v) => v.name === 'music_play' && v.permitted));
+  assert.deepEqual(s.attestation.outOfScope, ['memory', 'dreams', 'identity']);
+});
+
+test('extractYouTubeId handles bare IDs and YouTube URLs', () => {
+  assert.equal(extractYouTubeId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?si=abc'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeId('https://example.com/watch?v=dQw4w9WgXcQ'), null);
+  assert.equal(extractYouTubeId('not-an-id'), null);
+});
+
+test('applyDeckAction manages play, pause, resume, queue, skip/ended, volume, and bounds', () => {
+  const rt = createToolRuntime();
+  let s = rt.applyDeckAction({ action: 'play', url: 'https://youtu.be/dQw4w9WgXcQ' });
+  assert.equal(s.deck.playing, 'dQw4w9WgXcQ');
+  assert.equal(s.deck.paused, false);
+
+  s = rt.applyDeckAction({ action: 'pause' });
+  assert.equal(s.deck.paused, true);
+  s = rt.applyDeckAction({ action: 'resume' });
+  assert.equal(s.deck.paused, false);
+
+  s = rt.applyDeckAction({ action: 'queue', video_id: '9bZkp7q19f0' });
+  assert.deepEqual(s.deck.queue, ['9bZkp7q19f0']);
+  assert.equal(s.deck.queue_count, 1);
+
+  s = rt.applyDeckAction({ action: 'ended' });
+  assert.equal(s.deck.playing, '9bZkp7q19f0');
+  assert.deepEqual(s.deck.queue, []);
+
+  s = rt.applyDeckAction({ action: 'volume', level: 85 });
+  assert.equal(s.deck.volume, 85);
+
+  assert.throws(() => rt.applyDeckAction({ action: 'volume', level: 101 }), /0 to 100/);
+  assert.throws(() => rt.applyDeckAction({ action: 'play', video_id: 'bad' }), /valid YouTube/i);
+
+  for (let i = 0; i < 50; i++) rt.applyDeckAction({ action: 'queue', video_id: `vid_${String(i).padStart(7, '0')}` });
+  assert.throws(() => rt.applyDeckAction({ action: 'queue', video_id: ID }), /50 tracks max/);
+  s = rt.applyDeckAction({ action: 'clear_queue' });
+  assert.equal(s.deck.queue_count, 0);
+});
+
+test('undoDeck restores previous deck state and prevents double-undo', async () => {
+  const rt = createToolRuntime();
+  rt.startTurn();
+  const out = await rt.run(`NOMINATE what=player/deck verb=music_volume args=level:90`, 'louder!');
+  assert.equal(out.decision, 'ACCEPT');
+  assert.equal(rt.snapshot().deck.volume, 90);
+
+  const after = rt.undoDeck(42, out.receipt.result.undo);
+  assert.equal(after.deck.volume, 50);
+  assert.deepEqual(after.undoneReceiptIds, ['42']);
+  assert.throws(() => rt.undoDeck(42, out.receipt.result.undo), /already undone/i);
 });
