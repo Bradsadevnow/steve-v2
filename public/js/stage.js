@@ -379,6 +379,22 @@ function connectWebSocket() {
       }
       return;
     }
+    if (msg.type === 'guest_avatar' && avatarLoaded) {
+      if (msg.url) {
+        void runtime.loadGuest(msg.url, msg.style || null).catch(err => setStatus(err.message, 'error', false));
+      } else {
+        runtime.unloadGuest();
+      }
+      return;
+    }
+    if (msg.type === 'guest_style' && avatarLoaded) {
+      runtime.styleGuest(msg.style || {});
+      return;
+    }
+    if (msg.type === 'guest_performance' && avatarLoaded) {
+      runtime.guest?.timeline.play(msg, performance.now());
+      return;
+    }
     if (msg.type === 'stage_voice_audio') {
       voice.enqueue(msg.url);
       return;

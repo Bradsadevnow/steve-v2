@@ -7,8 +7,8 @@ import { callOpenAiChat, getOpenAiConfig } from './llm.mjs';
 import { generateDreamImage, HOUSE_STYLE } from './dream-show.mjs';
 import { DATA_DIR, getDb } from './memory.mjs';
 
-export const IMAGINATION_TYPES = ['place', 'character', 'artifact', 'event'];
-export const AISF_VERBS = ['CREATE', 'RELATE', 'CONSTRAIN', 'OCCUR', 'NAME', 'DESCRIBE'];
+export const IMAGINATION_TYPES = ['place', 'character', 'artifact'];
+export const AISF_VERBS = ['CREATE', 'RELATE', 'CONSTRAIN', 'NAME', 'DESCRIBE'];
 const VALID_TYPES = new Set(IMAGINATION_TYPES);
 const VALID_VERBS = new Set(AISF_VERBS);
 const CHARS_PER_TOKEN = 4;
@@ -131,7 +131,7 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
   const applied = [];
   const phase2 = [];
 
-  // Phase 1: create nodes (CREATE and OCCUR) so line order never breaks references.
+  // Phase 1: create nodes (CREATE) so line order never breaks references.
   for (const item of valid) {
     const { verb, args, line } = item;
     if (verb === 'CREATE') {
@@ -146,16 +146,6 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
           .run(type, name, '', '[]', sourceDreamId, now);
         applied.push(line);
       }
-      continue;
-    }
-    if (verb === 'OCCUR') {
-      const [eventName] = args;
-      if (!findNode(db, eventName)) {
-        db.prepare('INSERT INTO imagination_nodes (type, name, details, aliases_json, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run('event', eventName, '', '[]', sourceDreamId, now);
-        applied.push(line);
-      }
-      phase2.push(item);
       continue;
     }
     phase2.push(item);
@@ -207,17 +197,6 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
       continue;
     }
 
-    if (verb === 'OCCUR') {
-      const [eventName, participantName] = args;
-      const ev = findNode(db, eventName);
-      const participant = findNode(db, participantName);
-      if (ev && participant && ev.id !== participant.id) {
-        db.prepare('INSERT OR IGNORE INTO imagination_edges (from_id, relation, to_id, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?)')
-          .run(ev.id, 'involves', participant.id, sourceDreamId, now);
-      }
-      continue;
-    }
-
     if (verb === 'NAME') {
       const [targetName, alias] = args;
       const target = findNode(db, targetName);
@@ -249,11 +228,18 @@ export function selectImaginationContext({ tokenBudget = 900, focusIds = null, d
   const allEdges = db.prepare('SELECT * FROM imagination_edges ORDER BY id ASC').all();
   const allConstraints = db.prepare('SELECT * FROM imagination_constraints ORDER BY id ASC').all();
 
-  const charBudget = Math.max(200, tokenBudget * CHARS_PER_TOKEN);
+  const charBudget = Number.isFinite(tokenBudget) ? Math.max(200, tokenBudget * CHARS_PER_TOKEN) : Infinity;
   const focusSet = focusIds ? new Set(focusIds) : null;
+  // Always prioritize characters and places first so future dreams reuse existing cast and sets instead of duplicating them.
+  const castAndSets = allNodes.filter(n => n.type === 'character' || n.type === 'place');
+  const rest = allNodes.filter(n => n.type !== 'character' && n.type !== 'place');
   const ordered = focusSet
-    ? [...allNodes.filter(n => focusSet.has(n.id)), ...allNodes.filter(n => !focusSet.has(n.id))]
-    : allNodes;
+    ? [
+      ...allNodes.filter(n => focusSet.has(n.id)),
+      ...castAndSets.filter(n => !focusSet.has(n.id)),
+      ...rest.filter(n => !focusSet.has(n.id)),
+    ]
+    : [...castAndSets, ...rest];
 
   const selectedNodes = [];
   const selectedIds = new Set();
@@ -340,17 +326,16 @@ const AISF_INSTRUCTIONS = [
   'The record above is DISPLAYED using pipes, like: - Fifth Boss | leads | Tiny Brass Band',
   'You do NOT write changes that way.',
   'Write one mutation per line using ONLY these forms (no prose, no numbering, no parentheses inside names):',
-  '  CREATE(<place|character|artifact|event>, <name>)',
-  '  DESCRIBE(<target>, <vivid sensory details, appearance, vibe, role, or what happened there>)',
+  '  CREATE(<place|character|artifact>, <name>)',
+  '  DESCRIBE(<target>, <vivid sensory details, appearance, vibe, or role>)',
   '  RELATE(<subject>, <relation>, <object>)',
   '  CONSTRAIN(<target>, <rule>, <value>)',
-  '  OCCUR(<event>, <participant>)',
   '  NAME(<target>, <alias>)',
-  'Classification rules:',
-  '- place: rooms, buildings, landscapes, or environments ONLY (never furniture like tables, desks, or counters).',
-  '- character: free-roaming cast (people, bosses, voices, living/speaking objects) who visit or act in places rather than belonging to one.',
-  '- artifact: props, furniture, tools, banners, objects.',
-  '- event: specific happenings or scene beats.',
+  'Classification & deduplication rules:',
+  '- CHECK CURRENT IMAGINATION RECORD FIRST: if a character or place already exists (even in a new outfit, state, or variant like Fifth Boss in a wet paperclip coat), DO NOT CREATE a duplicate. Reuse the existing name with NAME(existing, variant), DESCRIBE(existing, ...), and RELATE.',
+  '- place: full, stageable sets/environments ONLY (rooms, buildings, streets, interiors). NEVER car roofs, furniture, walls, or sub-surfaces (make those artifacts or put them in DESCRIBE).',
+  '- character: distinct, castable individual characters/beings ONLY. NEVER crowds/groups (e.g. elders, knights, crowds), disembodied body parts (e.g. a hand), or walls/scenery — put those inside the place DESCRIBE.',
+  '- artifact: props, furniture, vehicles/surfaces, tools, banners, objects.',
   'Create as many nodes as the dream warrants, as long as EVERY node you create is rich and detailed enough (with DESCRIBE, CONSTRAIN, and RELATE) to build upon in future dreams.',
   'Do not invent connections between unrelated dreams unless the dream itself or a natural creative echo suggests it.',
 ].join('\n');
@@ -359,7 +344,7 @@ const AISF_INSTRUCTIONS = [
 export async function extendImaginationFromDream(dream, config = getOpenAiConfig(), { dataDir = DATA_DIR, db = getDb() } = {}) {
   if (!config) throw new Error('Configure Steve’s GPT connection before updating imagination.');
   ensureImaginationTables(db);
-  const context = selectImaginationContext({ tokenBudget: 900, db });
+  const context = selectImaginationContext({ tokenBudget: Infinity, db });
   const record = renderImaginationRecord(context);
   const completion = await callOpenAiChat({
     messages: [
@@ -455,12 +440,10 @@ function connectedNeighbors(db, nodeId, types) {
 function buildAnchorPrompt(node, constraints, neighbors = []) {
   const rules = constraints.map(c => `${c.rule}: ${c.value}`).join('; ');
   const framing = node.type === 'place'
-    ? 'Wide establishing environment reference shot, no extra characters unless described.'
+    ? 'Wide establishing environment concept art, no extra characters unless described.'
     : node.type === 'character'
-      ? 'Clear character reference sheet pose centered on a soft, uncluttered background.'
-      : node.type === 'artifact'
-        ? 'Isolated object/prop reference centered on a soft, uncluttered background.'
-        : 'Key scene beat illustration.';
+      ? 'Full-body character concept art pose centered and isolated on a transparent background.'
+      : 'Isolated object/prop concept art centered on a transparent background.';
   const itemsText = neighbors.length
     ? `${node.type === 'place' ? 'Key props and features inside' : 'Signature gear/items'}: ${neighbors.map(n => n.details ? `${n.name} (${n.details})` : n.name).join('; ')}.`
     : '';
@@ -486,7 +469,8 @@ export async function paintImaginationAnchor(nodeId, { dataDir = DATA_DIR, db = 
   const neighborTypes = node.type === 'place' ? ['artifact'] : node.type === 'character' ? ['artifact'] : null;
   const neighbors = neighborTypes ? connectedNeighbors(db, id, neighborTypes).slice(0, 6) : [];
   const prompt = buildAnchorPrompt(node, constraints, neighbors);
-  const bytes = await generateDreamImage(prompt, config);
+  const imageOpts = node.type === 'place' ? { size: '1536x1024' } : { size: '1024x1024', background: 'transparent' };
+  const bytes = await generateDreamImage(prompt, config, imageOpts);
   const outPath = anchorImagePath(id, dataDir);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, bytes);

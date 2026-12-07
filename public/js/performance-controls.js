@@ -11,7 +11,8 @@ function scheduleRehearsal(queue) {
   const entries = queue.map(cue => ({ ...cue, startMs: cue.requestedStartMs }));
   const ends = new Map();
   for (const cue of [...entries].sort((a, b) => a.startMs - b.startMs)) {
-    const regions = cue.occupiedRegions ?? cue.regions ?? [cue.lane];
+    const actor = cue.actor || 'steve';
+    const regions = (cue.occupiedRegions ?? cue.regions ?? [cue.lane]).map(region => `${actor}:${region}`);
     cue.startMs = Math.max(cue.startMs, ...regions.map(region => ends.get(region) ?? 0));
     if (cue.startMs > LATEST_START_MS) throw new Error('A move would start after 5 seconds. Try moving an earlier cue.');
     for (const region of regions) ends.set(region, cue.startMs + cue.durationMs);
@@ -26,6 +27,7 @@ export class PerformanceControls {
     const get = id => document.getElementById(id);
     this.family = get('reaction-family');
     this.bodyPart = get('cue-body-part');
+    this.selectedActor = 'steve';
     this.cueName = get('cue-name');
     this.cueDetail = get('cue-detail');
     this.cueList = get('reaction-cues');
@@ -158,10 +160,14 @@ export class PerformanceControls {
     }
   }
 
+  setActor(actor) {
+    this.selectedActor = actor === 'guest' ? 'guest' : 'steve';
+  }
+
   readCue(move = this.selected) {
     if (!move) return null;
     const adjusted = this.selected?.id === move.id;
-    const cue = { ...move, intensity: adjusted ? Number(this.intensity.value) / 100 : move.intensity?.default ?? 0.7 };
+    const cue = { ...move, actor: this.selectedActor, intensity: adjusted ? Number(this.intensity.value) / 100 : move.intensity?.default ?? 0.7 };
     if (!adjusted || !cue.holdTiming || this.hold.value === '') return cue;
     const holdMs = Number(this.hold.value);
     if (!Number.isInteger(holdMs) || holdMs < 0 || holdMs > this.catalog.maxHoldMs) {
@@ -317,8 +323,12 @@ export class PerformanceControls {
   renderQueuedCue(cue, index) {
     const item = this.el('li', 'cue-timeline-row');
     item.dataset.lane = cue.lane;
+    item.dataset.actor = cue.actor || 'steve';
+    const actorName = cue.actor === 'guest' ? 'Carol' : 'Steve';
     const label = this.el('div', 'cue-timeline-label');
-    label.append(this.el('strong', '', cue.label), this.el('span', 'subtext',
+    const titleRow = this.el('div', 'cue-label-head');
+    titleRow.append(this.el('strong', '', cue.label), this.el('span', 'cue-actor-badge', actorName));
+    label.append(titleRow, this.el('span', 'subtext',
       `${Math.round(cue.intensity * 100)}%${cue.holdMs === undefined ? '' : ` · ${seconds(cue.holdMs)} s hold`}`));
     const track = this.el('div', 'cue-track');
     const bar = this.button(`${seconds(cue.durationMs)} s`, 'cue-bar', () => item.querySelector('.cue-start-input')?.focus());
@@ -367,8 +377,8 @@ export class PerformanceControls {
   play(cues) {
     if (!this.state.stageReady || !cues.length) return;
     this.showError('');
-    this.send({ type: 'performance_play', cues: cues.map(({ id, intensity, startMs, requestedStartMs, holdMs }) => ({
-      id, intensity, startMs: requestedStartMs ?? startMs, holdMs,
+    this.send({ type: 'performance_play', cues: cues.map(({ id, actor, intensity, startMs, requestedStartMs, holdMs }) => ({
+      id, ...(actor && actor !== 'steve' ? { actor } : {}), intensity, startMs: requestedStartMs ?? startMs, holdMs,
     })) });
   }
 

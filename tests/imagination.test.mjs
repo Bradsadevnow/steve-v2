@@ -39,7 +39,6 @@ test('AISF parser and mutations handle multi-word names and log rejections verba
     'CREATE(character, Vacuum Cleaner (Insured))',
     'DESCRIBE(Vacuum Cleaner - Insured, wears a tiny insurance headset, hums in the corner)',
     'CONSTRAIN(Damp Stone Hallway, door rule, only opens when ignored)',
-    'OCCUR(The Fifth Boss March, Vacuum Cleaner - Insured)',
     'NAME(Vacuum Cleaner - Insured, Policy Agent 4)',
     '- Damp Stone Hallway | inside | Ship',
     'RELATE(Ghost Node, haunts, Damp Stone Hallway)',
@@ -47,16 +46,16 @@ test('AISF parser and mutations handle multi-word names and log rejections verba
   ].join('\n');
 
   const parsed = parseAisfLines(raw);
-  assert.equal(parsed.valid.length, 8);
+  assert.equal(parsed.valid.length, 7);
   assert.equal(parsed.rejected.length, 2); // pipe line + INVENT
 
   const result = applyAisfMutations(raw, { sourceDreamId: 5, db });
-  assert.equal(result.applied.length, 7);
+  assert.equal(result.applied.length, 6);
   assert.equal(result.rejected.length, 3); // + unknown_node on Ghost Node
 
   const snap = getImaginationSnapshot({ dataDir: null, db });
-  assert.equal(snap.nodes.length, 3); // Hallway, Vacuum Cleaner, Fifth Boss March
-  assert.equal(snap.edges.length, 2); // stands in (even though written before CREATE!), involves
+  assert.equal(snap.nodes.length, 2); // Hallway, Vacuum Cleaner
+  assert.equal(snap.edges.length, 1); // stands in (even though written before CREATE!)
   assert.equal(snap.constraints.length, 1);
   const vacuum = snap.nodes.find(n => n.name === 'Vacuum Cleaner - Insured');
   assert.deepEqual(vacuum.aliases, ['Policy Agent 4']);
@@ -125,10 +124,10 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
     );
     assert.equal(extra.applied.length, 1);
 
-    // Paint an anchor image using faked OpenAI Images API (and verify neighbor props are included for places)
-    let capturedPrompt = '';
+    // Paint concept art using faked OpenAI Images API (opaque for places, transparent for characters/artifacts)
+    let capturedBody = null;
     globalThis.fetch = async (_url, opts) => {
-      capturedPrompt = JSON.parse(opts.body).prompt;
+      capturedBody = JSON.parse(opts.body);
       return new Response(JSON.stringify({
         data: [{ b64_json: Buffer.from('fake-png-bytes').toString('base64') }],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -136,8 +135,14 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
     const breakRoom = getImaginationSnapshot({ dataDir: root, db }).nodes.find(n => n.name === 'Break Room');
     const painted = await paintImaginationAnchor(breakRoom.id, { dataDir: root, db, config });
     assert.match(painted.anchorUrl, new RegExp(`/api/imagination/anchors/${breakRoom.id}`));
-    assert.match(capturedPrompt, /Pissa Banner/, 'place anchor prompt includes connected artifacts');
+    assert.match(capturedBody.prompt, /Pissa Banner/, 'place prompt includes connected artifacts');
+    assert.equal(capturedBody.background, undefined, 'place stays opaque');
     assert.ok(fs.existsSync(anchorImagePath(breakRoom.id, root)));
+
+    const boss = getImaginationSnapshot({ dataDir: root, db }).nodes.find(n => n.name === 'Fifth Boss');
+    await paintImaginationAnchor(boss.id, { dataDir: root, db, config });
+    assert.equal(capturedBody.background, 'transparent', 'character uses transparent background');
+    assert.equal(capturedBody.size, '1024x1024');
   } finally {
     globalThis.fetch = origFetch;
     fs.rmSync(root, { recursive: true, force: true });

@@ -1518,4 +1518,33 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+const castSteveBtn = document.getElementById('cast-steve');
+const castCarolBtn = document.getElementById('cast-carol');
+const castCarolClearBtn = document.getElementById('cast-carol-clear');
+let carolOnStage = false;
+
+function syncCastBar(activeActor) {
+  performanceControls.setActor(activeActor);
+  castSteveBtn?.classList.toggle('active', activeActor === 'steve');
+  castSteveBtn?.setAttribute('aria-pressed', String(activeActor === 'steve'));
+  castCarolBtn?.classList.toggle('active', activeActor === 'guest');
+  castCarolBtn?.setAttribute('aria-pressed', String(activeActor === 'guest'));
+  if (castCarolBtn) castCarolBtn.textContent = carolOnStage ? 'Carol' : '+ Carol';
+  if (castCarolClearBtn) castCarolClearBtn.hidden = !carolOnStage;
+}
+
+castSteveBtn?.addEventListener('click', () => syncCastBar('steve'));
+castCarolBtn?.addEventListener('click', () => {
+  if (!carolOnStage) {
+    sendWs({ type: 'guest_stage', action: 'spawn', url: '/outfits/Carol_from_Payroll.vrm', style: null });
+    carolOnStage = true;
+  }
+  syncCastBar('guest');
+});
+castCarolClearBtn?.addEventListener('click', () => {
+  sendWs({ type: 'guest_stage', action: 'clear' });
+  carolOnStage = false;
+  syncCastBar('steve');
+});
+
 connectWebSocket();

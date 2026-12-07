@@ -53,9 +53,14 @@ export function createStagePerformance({ getStages, publish, onPlayback, voiceSt
   function play(requested, trace = null, { text, voice = false, sentenceStartsMs: estimated } = {}) {
     const starts = estimated ?? (text ? sentenceStartsMs(text) : []);
     const anchored = starts.length > 0 && requested.some(cue => cue.sentence !== undefined);
-    // A sentence past the end of the reply lands on its last one. Without a reply, cues just play in order.
-    const cues = scheduleCues(requested.map(({ sentence, ...cue }) =>
-      anchored && sentence !== undefined ? { ...cue, sentence: Math.min(sentence, starts.length) } : cue));
+    const mapAnchor = list => list.map(({ sentence, actor: _actor, ...cue }) =>
+      anchored && sentence !== undefined ? { ...cue, sentence: Math.min(sentence, starts.length) } : cue);
+    const steveReq = requested.filter(c => !c.actor || c.actor === 'steve');
+    const guestReq = requested.filter(c => c.actor === 'guest');
+    // Schedule each actor independently so Steve and Guest never block each other's body-part lanes.
+    const steveCues = steveReq.length ? scheduleCues(mapAnchor(steveReq)).map(c => ({ ...c, actor: 'steve' })) : [];
+    const guestCues = guestReq.length ? scheduleCues(mapAnchor(guestReq)).map(c => ({ ...c, actor: 'guest' })) : [];
+    const cues = [...steveCues, ...guestCues];
     const stages = getStages();
     if (!stages.length) throw new Error('Open Steve’s stage to test cues.');
     stop('Replaced by another performance', false);
@@ -64,9 +69,9 @@ export function createStagePerformance({ getStages, publish, onPlayback, voiceSt
     const receipt = {
       id, timestamp: new Date().toISOString(),
       ...(anchored && { anchor: voice ? 'voice' : 'estimate' }),
-      cues: cues.map(({ id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
+      cues: cues.map(({ id, actor, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
         requestedStartMs, timing, waitedFor, independent, holdTiming, sentence }) => ({
-        id, index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
+        id, ...(actor !== 'steve' && { actor }), index, label, band, lane, regions, startMs, durationMs, intensity, holdMs,
         ...(holdMs !== undefined && holdTiming && { enterMs: holdTiming.enterMs }),
         ...(sentence !== undefined && { sentence, sentenceAtMs: starts[sentence - 1] }),
         requestedStartMs, timing, waitedFor, independent: Boolean(independent), status: 'queued',
@@ -83,9 +88,14 @@ export function createStagePerformance({ getStages, publish, onPlayback, voiceSt
     recordPlayback(active);
     // Only the stage playing Steve's voice can hear his sentences. Every other stage times them by estimate.
     for (const stage of stages) {
-      send([stage], { type: 'performance_play', id, cues, ...(anchored && {
-        anchor: voice && stage === voiceStage() ? 'voice' : 'estimate', turnId: trace?.id ?? null, sentenceStartsMs: starts,
-      }) });
+      if (steveCues.length) {
+        send([stage], { type: 'performance_play', id, cues: steveCues, ...(anchored && {
+          anchor: voice && stage === voiceStage() ? 'voice' : 'estimate', turnId: trace?.id ?? null, sentenceStartsMs: starts,
+        }) });
+      }
+      if (guestCues.length) {
+        send([stage], { type: 'guest_performance', id: `${id}-guest`, cues: guestCues });
+      }
     }
     notify();
     return id;

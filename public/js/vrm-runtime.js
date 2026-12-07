@@ -70,6 +70,7 @@ function dampFactor(dt, durationMs) {
 export class SteveStageRuntime {
   constructor(canvas, reportCue = () => {}) {
     this.timeline = new CueTimeline(reportCue);
+    this.guest = null;
     this.speaking = new SpeakingMotion();
     this.cueFrame = this.timeline.frame;
     this.mood = { outlook: 0, energy: 0, edge: 0 };
@@ -309,6 +310,159 @@ export class SteveStageRuntime {
     this.setPose(this.activePoseId, true);
     this.preloadVrmAnimations();
     return vrm;
+  }
+
+  async loadGuest(url = '/outfits/Steve_Crimson_Boss.vrm', style = null) {
+    this.unloadGuest();
+    const gltf = await this.loader.loadAsync(url);
+    const vrm = gltf.userData.vrm;
+    if (!vrm) throw new Error('Failed to parse guest VRM.');
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+    const materials = [];
+    vrm.scene.traverse((obj) => {
+      obj.frustumCulled = false;
+      if (!obj.isMesh) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (mat?.color && !materials.some(m => m.mat === mat)) {
+          materials.push({ mat, name: String(mat.name || obj.name || '').toLowerCase(), orig: mat.color.clone() });
+        }
+      }
+    });
+    vrm.scene.position.set(0.55, 0, 0);
+    this.scene.add(vrm.scene);
+
+    const restQuats = {};
+    const restScales = {};
+    for (const name of [...MOTION_OVERLAY_BONES, 'hips']) {
+      const node = vrm.humanoid?.getNormalizedBoneNode(name);
+      if (node) {
+        restQuats[name] = node.quaternion.clone();
+        restScales[name] = node.scale.clone();
+      }
+    }
+    this.guest = {
+      vrm,
+      url,
+      restQuats,
+      restScales,
+      materials,
+      attachments: [],
+      timeline: new CueTimeline(() => {}),
+    };
+    if (style) this.styleGuest(style);
+    return vrm;
+  }
+
+  styleGuest(style = {}) {
+    if (!this.guest?.vrm) return;
+    const { vrm, restScales, materials, attachments } = this.guest;
+    // Clear previous bone attachments
+    for (const att of attachments) att.parent?.remove(att);
+    attachments.length = 0;
+
+    // 1. Body proportions via normalized bone scales
+    const scale = style.scale || {};
+    const setScale = (boneName, sx = 1, sy = 1, sz = 1) => {
+      const node = vrm.humanoid?.getNormalizedBoneNode(boneName);
+      const rest = restScales[boneName];
+      if (node && rest) node.scale.set(rest.x * sx, rest.y * sy, rest.z * sz);
+    };
+    const h = Number(scale.height) || 1;
+    const w = Number(scale.width) || 1;
+    const headS = Number(scale.head) || 1;
+    setScale('hips', w, h, w);
+    setScale('chest', Number(scale.torso) || 1, 1, Number(scale.torso) || 1);
+    setScale('head', headS, headS, headS);
+
+    // 2. Material tinting (hair vs outfit)
+    const tint = style.tint || {};
+    for (const { mat, name, orig } of materials) {
+      mat.color.copy(orig);
+      if (tint.hair && name.includes('hair')) {
+        mat.color.set(tint.hair);
+      } else if (tint.outfit && (name.includes('cloth') || name.includes('top') || name.includes('bottom') || name.includes('shoe') || name.includes('accessory'))) {
+        mat.color.multiply(new THREE.Color(tint.outfit));
+      }
+    }
+
+    // 3. Bone-attached props (crown on head, nametag on chest)
+    if (style.prop === 'crown') {
+      const head = vrm.humanoid?.getNormalizedBoneNode('head');
+      if (head) {
+        const crown = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.06, 0.07, 6),
+          new THREE.MeshStandardMaterial({ color: 0xffd24d, metalness: 0.7, roughness: 0.25 }),
+        );
+        crown.position.set(0, 0.23, 0.01);
+        head.add(crown);
+        attachments.push(crown);
+      }
+    } else if (style.prop === 'nametag') {
+      const chest = vrm.humanoid?.getNormalizedBoneNode('chest');
+      if (chest) {
+        const tag = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.05, 0.01),
+          new THREE.MeshStandardMaterial({ color: 0xfff5fb, roughness: 0.4 }),
+        );
+        tag.position.set(0.08, 0.08, 0.11);
+        chest.add(tag);
+        attachments.push(tag);
+      }
+    }
+  }
+
+  unloadGuest() {
+    if (!this.guest) return;
+    this.scene.remove(this.guest.vrm.scene);
+    this.guest = null;
+  }
+
+  updateGuest(now, dt) {
+    if (!this.guest?.vrm) return;
+    const { vrm, restQuats, timeline } = this.guest;
+    const frame = timeline.sample(now);
+    const humanoid = vrm.humanoid;
+    if (humanoid) {
+      for (const name of MOTION_OVERLAY_BONES) {
+        const node = humanoid.getNormalizedBoneNode(name);
+        const rest = restQuats[name];
+        if (!node || !rest) continue;
+        node.quaternion.copy(rest);
+        let x = 0, y = 0, z = 0;
+        for (const lane of BONE_CUE_LANES) {
+          const cue = frame[lane];
+          const offset = cue?.motion?.bones?.[name];
+          if (!offset) continue;
+          x += offset[0] * cue.weight;
+          y += offset[1] * cue.weight;
+          z += offset[2] * cue.weight;
+        }
+        if (x || y || z) {
+          this._euler.set(x * DEG2RAD, y * DEG2RAD, z * DEG2RAD, 'XYZ');
+          node.quaternion.multiply(this._motionQuat.setFromEuler(this._euler));
+        }
+      }
+    }
+    const em = vrm.expressionManager;
+    if (em) {
+      const resetNames = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'blink', 'lookUp', 'lookDown', 'lookLeft', 'lookRight'];
+      const vals = Object.fromEntries(resetNames.map(k => [k, 0]));
+      for (const lane of ['face', 'gaze', 'brows']) {
+        const cue = frame[lane];
+        if (!cue?.motion) continue;
+        for (const [k, v] of Object.entries(cue.motion.expressions || {})) {
+          if (k in vals) vals[k] += v * cue.weight;
+        }
+        for (const [k, v] of Object.entries(cue.motion.gaze || {})) {
+          if (k in vals) vals[k] += v * cue.weight;
+        }
+      }
+      for (const [k, v] of Object.entries(vals)) em.setValue(k, Math.min(1, Math.max(0, v)));
+    }
+    vrm.update(dt);
   }
 
   setCatalog(poses, applyCurrent = true) {
@@ -966,6 +1120,11 @@ export class SteveStageRuntime {
       const poseDef = this.poses[this.activePoseId] || this.poses.neutral || {};
 
       if (this.vrm) {
+        this.vrm.scene.position.x = THREE.MathUtils.lerp(
+          this.vrm.scene.position.x,
+          this.guest ? -0.45 : 0,
+          dampFactor(dt, 180),
+        );
         this.removeMotionOverlays();
         this.cueFrame = this.timeline.sample(now);
         if (this.mixer && this.usingVrmaClip) {
@@ -1000,6 +1159,7 @@ export class SteveStageRuntime {
         this.vrm.update(dt);
         this.updateMorphs(dt, poseDef);
       }
+      this.updateGuest(now, dt);
 
       // Sparkles come off his words in time with how open his mouth is.
       const mouthOpen = this.voiceBlend * Math.max(0, ...Object.values(this.voiceWeights));

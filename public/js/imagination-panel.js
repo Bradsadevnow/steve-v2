@@ -6,28 +6,24 @@ const TYPE_COLORS = {
   place: '#38c6ff',
   character: '#d17dff',
   artifact: '#ffc933',
-  event: '#38f2c2',
 };
 
 const TYPE_LABELS = {
   place: 'Place',
   character: 'Character',
   artifact: 'Artifact',
-  event: 'Event',
 };
 
 const ROLE_GROUPS = [
   { type: 'place', title: 'Places (Sets)', open: true },
   { type: 'character', title: 'Characters (Cast)', open: true },
   { type: 'artifact', title: 'Artifacts (Props)', open: false },
-  { type: 'event', title: 'Events (Beats)', open: false },
 ];
 
 const TYPE_CENTERS = {
-  place: { x: -190, y: -120 },
-  character: { x: 190, y: -120 },
-  artifact: { x: -190, y: 120 },
-  event: { x: 190, y: 120 },
+  place: { x: -190, y: -90 },
+  character: { x: 190, y: -90 },
+  artifact: { x: 0, y: 140 },
 };
 
 export class ImaginationPanel {
@@ -54,6 +50,7 @@ export class ImaginationPanel {
     this.hoveredId = null;
     this.visible = false;
     this.paintingId = null;
+    this.paintError = '';
     this.lastPrompt = null;
 
     // Physics + camera state
@@ -172,15 +169,17 @@ export class ImaginationPanel {
   async paintAnchor(nodeId) {
     if (this.paintingId != null) return;
     this.paintingId = nodeId;
+    this.paintError = '';
     this.renderInspector();
     try {
       const res = await fetch(`/api/imagination/nodes/${nodeId}/anchor`, { method: 'POST' });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not paint anchor image.');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not paint concept art.');
       this.lastPrompt = data.prompt ? { nodeId, text: data.prompt } : null;
       this.setData(data);
-      if (this.status) this.status.textContent = 'Anchor image saved.';
+      if (this.status) this.status.textContent = 'Concept art saved.';
     } catch (err) {
+      this.paintError = err.message;
       if (this.status) this.status.textContent = err.message;
     } finally {
       this.paintingId = null;
@@ -334,14 +333,6 @@ export class ImaginationPanel {
       card.querySelector('h3').textContent = `Cast · Characters (${freeCharacters.length})`;
       this.tree.append(card);
       for (const c of freeCharacters) placedIds.add(c.id);
-    }
-
-    const events = this.data.nodes.filter(n => n.type === 'event' && matching.has(n.id));
-    if (events.length) {
-      const card = makeCard(null, [['event', events]]);
-      card.querySelector('h3').textContent = `Beats · Events (${events.length})`;
-      this.tree.append(card);
-      for (const ev of events) placedIds.add(ev.id);
     }
 
     const unplacedProps = this.data.nodes.filter(n => n.type === 'artifact' && !placedIds.has(n.id) && matching.has(n.id));
@@ -675,7 +666,7 @@ export class ImaginationPanel {
         const sum = doc.createElement('summary');
         const groupAnchors = items.filter(n => n.anchorUrl).length;
         sum.textContent = groupAnchors
-          ? `${group.title} (${items.length} · ${groupAnchors} anchored)`
+          ? `${group.title} (${items.length} · ${groupAnchors} with art)`
           : `${group.title} (${items.length})`;
         const list = doc.createElement('div');
         list.className = 'imagination-node-list';
@@ -761,9 +752,15 @@ export class ImaginationPanel {
     paintBtn.className = 'btn primary sm';
     const isPainting = this.paintingId === node.id;
     paintBtn.disabled = this.paintingId != null;
-    paintBtn.textContent = isPainting ? 'Painting anchor…' : (node.anchorUrl ? 'Repaint anchor' : 'Paint anchor');
+    paintBtn.textContent = isPainting ? 'Painting concept art…' : (node.anchorUrl ? 'Repaint concept art' : 'Paint concept art');
     paintBtn.addEventListener('click', () => this.paintAnchor(node.id));
     anchorBox.append(paintBtn);
+    if (this.paintError) {
+      const errP = doc.createElement('p');
+      errP.className = 'error-msg';
+      errP.textContent = this.paintError;
+      anchorBox.append(errP);
+    }
     this.inspector.append(anchorBox);
 
     if (node.details) {
@@ -777,7 +774,7 @@ export class ImaginationPanel {
       const pd = doc.createElement('details');
       pd.className = 'imagination-group';
       const ps = doc.createElement('summary');
-      ps.textContent = 'Last anchor prompt';
+      ps.textContent = 'Last concept art prompt';
       const pp = doc.createElement('p');
       pp.className = 'subtext';
       pp.textContent = this.lastPrompt.text;

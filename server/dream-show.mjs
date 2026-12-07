@@ -288,12 +288,19 @@ export function picturePrompt(palette, image, shot = 'wide') {
 }
 
 /** One picture from the OpenAI Images API, as PNG bytes. A content refusal throws Refused. */
-export async function generateDreamImage(prompt, config) {
+export async function generateDreamImage(prompt, config, { size = IMAGE_SIZE, background = null } = {}) {
   const res = await fetch('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
     signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-    body: JSON.stringify({ model: DREAM_IMAGE_MODEL, prompt, size: IMAGE_SIZE, quality: 'medium', n: 1 }),
+    body: JSON.stringify({
+      model: DREAM_IMAGE_MODEL,
+      prompt,
+      size,
+      quality: 'medium',
+      n: 1,
+      ...(background ? { background } : {}),
+    }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {

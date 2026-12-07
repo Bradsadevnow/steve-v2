@@ -84,6 +84,7 @@ updateMemoryIndex();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const OUTFITS_DIR = path.join(ROOT_DIR, 'outfits');
 const VENDOR_DIR = path.join(ROOT_DIR, 'node_modules');
 
 function getRuntimePoses() {
@@ -496,6 +497,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && pathname === '/assets/Steve.vrm') {
     return serveFile(res, ROOT_DIR, 'Steve.vrm');
+  }
+  if (req.method === 'GET' && pathname.startsWith('/outfits/')) {
+    return serveFile(res, OUTFITS_DIR, pathname.slice('/outfits/'.length));
   }
   if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
     return serveFile(res, VENDOR_DIR, pathname.slice('/vendor/'.length));
@@ -1307,6 +1311,30 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'set_stage') {
       updateStageSettings(msg.patch);
+      return;
+    }
+    if (msg.type === 'guest_stage') {
+      const action = msg.action;
+      if (action === 'spawn') {
+        broadcast({ type: 'guest_avatar', url: msg.url || '/outfits/Steve_Crimson_Boss.vrm', style: msg.style || null });
+      } else if (action === 'style') {
+        broadcast({ type: 'guest_style', style: msg.style || {} });
+      } else if (action === 'clear') {
+        broadcast({ type: 'guest_avatar', url: null });
+      } else {
+        const makeHeadCue = (id, label, yaw) => ({
+          index: 0, id, label, lane: 'head', regions: ['head'],
+          startMs: 0, durationMs: 1400, intensity: 1,
+          motion: { bones: { head: [0, yaw, 0], neck: [0, yaw * 0.35, 0] } },
+        });
+        const nowId = Date.now();
+        if (action === 'move_steve' || action === 'move_both') {
+          broadcast({ type: 'performance_play', id: `steve-test-${nowId}`, cues: [makeHeadCue('head_left', 'Head left', 26)] });
+        }
+        if (action === 'move_guest' || action === 'move_both') {
+          broadcast({ type: 'guest_performance', id: `guest-test-${nowId}`, cues: [makeHeadCue('head_right', 'Head right', -26)] });
+        }
+      }
       return;
     }
 

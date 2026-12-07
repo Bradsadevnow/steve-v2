@@ -583,6 +583,14 @@
             <a class="btn quiet sm" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
           </div>
         </div>
+        <div class="reactions-cast-bar" role="group" aria-label="Cast on stage">
+          <span class="field-label">Cast</span>
+          <button id="cast-steve" class="cast-pill active" type="button" aria-pressed="true">Steve</button>
+          <div class="cast-pill-group">
+            <button id="cast-carol" class="cast-pill" type="button" aria-pressed="false">+ Carol</button>
+            <button id="cast-carol-clear" class="cast-clear" type="button" aria-label="Remove Carol from stage" title="Remove Carol from stage" hidden>×</button>
+          </div>
+        </div>
         <div class="reaction-workspace">
           <section class="reaction-sheet" aria-labelledby="reaction-library-title">
             <h2 id="reaction-library-title">Move library</h2>
@@ -663,7 +671,6 @@
             <button type="button" class="subview-btn" data-imagination-type="place" aria-pressed="false">Places</button>
             <button type="button" class="subview-btn" data-imagination-type="character" aria-pressed="false">Characters</button>
             <button type="button" class="subview-btn" data-imagination-type="artifact" aria-pressed="false">Artifacts</button>
-            <button type="button" class="subview-btn" data-imagination-type="event" aria-pressed="false">Events</button>
           </div>
         </div>
         <div class="imagination-layout">
@@ -674,8 +681,7 @@
               <li data-type="place">Places</li>
               <li data-type="character">Characters</li>
               <li data-type="artifact">Artifacts</li>
-              <li data-type="event">Events</li>
-              <li data-type="anchor">Anchor ready</li>
+              <li data-type="anchor">Concept art ready</li>
             </ul>
             <div class="memory-sky-zoom" role="group" aria-label="Zoom">
               <button id="imagination-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
