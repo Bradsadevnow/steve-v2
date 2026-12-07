@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   StageWhimsyPlayer,
   WHIMSY_GENRE_LABELS,
+  affectModulationFor,
   bedGainForVolume,
   compileWhimsySession,
   dreamGenreForReaction,
@@ -150,4 +151,43 @@ test('StageWhimsyPlayer starts bed music, ducks on voice, scores dreams, and sto
   player.applyState({ playing: false });
   assert.equal(player.transport, null);
   assert.equal(badge.hidden, true);
+});
+
+test('affectModulationFor is read-only, bounded, and slews smoothly without replacing the piece', async () => {
+  const baseline = Object.freeze({ valence: 0.25, arousal: 0.35, irritation: 0.05 });
+  const frozenMood = Object.freeze({ valence: 0.9, arousal: 0.95, irritation: 0.7, baseline });
+  const mod = affectModulationFor(frozenMood);
+  assert.ok(mod.tempoFactor > 1 && mod.tempoFactor <= 1.12);
+  assert.ok(mod.mutation > 0 && mod.mutation <= 3);
+  assert.ok(mod.consonanceStrictness >= 5 && mod.consonanceStrictness <= 9);
+  assert.ok(mod.gainFactor >= 0.85 && mod.gainFactor <= 1.12);
+
+  // Minor affect delta causes only gentle modulation.
+  const minorMod = affectModulationFor({ valence: 0.28, arousal: 0.38, irritation: 0.06, baseline });
+  assert.ok(Math.abs(minorMod.tempoFactor - 1) < 0.02);
+  assert.ok(Math.abs(minorMod.gainFactor - 1) < 0.02);
+
+  const ctx = makeFakeAudioContext();
+  const player = new StageWhimsyPlayer({
+    baseUrl: VENDOR_DIR,
+    createContext: () => ctx,
+    fetchImpl: async (url) => ({ ok: true, text: async () => fs.readFileSync(url, 'utf8') }),
+    setIntervalFn: () => 1,
+    clearIntervalFn: () => {},
+    setTimeoutFn: () => 0,
+    clearTimeoutFn: () => {},
+  });
+  player.applyState({ playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, dreamAutoScore: true });
+  await new Promise(r => setTimeout(r, 40));
+  const initialScoreName = player.transport.score.name;
+  const initialGenre = player.transport.genre;
+
+  player.setAffect(frozenMood);
+  assert.equal(player.affectCurrent.tempoFactor, 1); // Slews smoothly, doesn't snap instantly.
+  player.slewAffect(0.2);
+  assert.ok(player.affectCurrent.tempoFactor > 1 && player.affectCurrent.tempoFactor < mod.tempoFactor);
+  assert.equal(player.transport.score.name, initialScoreName);
+  assert.equal(player.transport.genre, initialGenre);
+
+  player.applyState({ playing: false });
 });

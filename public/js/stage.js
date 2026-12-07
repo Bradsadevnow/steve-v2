@@ -131,7 +131,10 @@ function applyBackground(bg) {
 let latestStmTurns = [];
 let liveStageState = null;
 const moodDemo = new StageMoodDemo(document, {
-  applyMood: mood => runtime.setAffect(mood),
+  applyMood: mood => {
+    runtime.setAffect(mood);
+    whimsy.setAffect(mood);
+  },
   enterPreview: () => {
     clearListening();
     runtime.speaking.stop(performance.now());
@@ -325,6 +328,9 @@ function connectWebSocket() {
       return;
     }
     if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);
+    if ((msg.type === 'init' || msg.type === 'brain_update') && !moodDemo.active && msg.brain?.affect) {
+      whimsy.setAffect(msg.brain.affect);
+    }
     if (msg.type === 'init') {
       runtime.setCatalog(msg.poses, false);
       if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);

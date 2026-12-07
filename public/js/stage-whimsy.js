@@ -113,6 +113,35 @@ export function grooveTempoFor(scorePulse, overrideTempo = null) {
   return Math.round(bpm);
 }
 
+const AFFECT_BASELINE_FALLBACK = Object.freeze({ valence: 0.25, arousal: 0.35, irritation: 0.05 });
+
+function normalizeAffectDelta(delta, negativeRange, positiveRange) {
+  const range = delta < 0 ? negativeRange : positiveRange;
+  return Math.max(-1, Math.min(1, delta / range));
+}
+
+// Read-only, bounded modulation derived from Steve's persistent affect state.
+export function affectModulationFor(affect) {
+  if (!affect || typeof affect !== 'object') {
+    return { tempoFactor: 1, mutation: 0, consonanceStrictness: 8, gainFactor: 1 };
+  }
+  const base = affect.baseline || AFFECT_BASELINE_FALLBACK;
+  const valence = Number.isFinite(Number(affect.valence)) ? Number(affect.valence) : base.valence;
+  const arousal = Number.isFinite(Number(affect.arousal)) ? Number(affect.arousal) : base.arousal;
+  const irritation = Number.isFinite(Number(affect.irritation)) ? Number(affect.irritation) : base.irritation;
+
+  const outlook = normalizeAffectDelta(valence - (Number(base.valence) || 0), 1.25, 0.75);
+  const energy = normalizeAffectDelta(arousal - (Number(base.arousal) || 0), 0.35, 0.65);
+  const edge = Math.max(-0.08, Math.min(1, (irritation - (Number(base.irritation) || 0)) / 0.95));
+
+  const positiveEdge = Math.max(0, edge);
+  const tempoFactor = Math.max(0.9, Math.min(1.12, 1 + 0.1 * energy - 0.03 * positiveEdge));
+  const mutation = Math.max(0, Math.min(3, positiveEdge * 3));
+  const consonanceStrictness = Math.max(5, Math.min(9, 8 - positiveEdge * 3 + Math.max(0, outlook)));
+  const gainFactor = Math.max(0.85, Math.min(1.12, 1 + 0.06 * outlook + 0.05 * energy - 0.04 * positiveEdge));
+  return { tempoFactor, mutation, consonanceStrictness, gainFactor };
+}
+
 export async function loadWhimsySpells(baseUrl = '/whimsy', fetchImpl = globalThis.fetch) {
   const entries = await Promise.all(SPELL_FILES.map(async ([key, file]) => {
     const res = await fetchImpl(`${baseUrl}/${file}`);
@@ -137,7 +166,7 @@ export function compileWhimsySession(spells, { phrase, genre = 'neo_soul' } = {}
   const arrangement = composeArrangement(spells.conductor, score, 12);
   const resolvedGenre = genre === CREATURE_GENRE ? CREATURE_GENRE : genre;
 
-  const conductForPass = (harmonicPass = 0) => conductEnsemble({
+  const conductForPass = (harmonicPass = 0, { mutation = 0, consonanceStrictness = 8 } = {}) => conductEnsemble({
     score,
     melody: melodyFor(score, 12),
     beat: rawBeat,
@@ -145,9 +174,9 @@ export function compileWhimsySession(spells, { phrase, genre = 'neo_soul' } = {}
     harmony: rawHarmony,
     chimes: rawChimes,
     chant: rawChant,
-    mutation: 0,
+    mutation,
     genre: resolvedGenre,
-    consonanceStrictness: 8,
+    consonanceStrictness,
     customSpine: null,
     varied: true,
     harmonicPass,
@@ -195,6 +224,8 @@ export class StageWhimsyPlayer {
     this.dreamOverride = null;
     this.activeSpec = null;
     this.compileToken = 0;
+    this.affectTarget = affectModulationFor(null);
+    this.affectCurrent = { ...this.affectTarget };
 
     this.badgeEl?.addEventListener?.('click', () => { void this.unlock(); });
     this.renderBadge();
@@ -264,11 +295,27 @@ export class StageWhimsyPlayer {
     this.renderBadge();
   }
 
+  setAffect(affect) {
+    this.affectTarget = affectModulationFor(affect);
+    this.updateGain();
+  }
+
+  slewAffect(alpha = 0.14) {
+    const cur = this.affectCurrent;
+    const target = this.affectTarget;
+    for (const key of ['tempoFactor', 'mutation', 'consonanceStrictness', 'gainFactor']) {
+      cur[key] += (target[key] - cur[key]) * alpha;
+    }
+  }
+
   updateGain() {
     if (!this.transport || !this.context) return;
     const spec = this.effectiveSpec();
     if (!spec) return;
-    const target = bedGainForVolume(spec.volume, { ducked: this.ducked });
+    const target = Math.max(
+      SILENT_GAIN,
+      bedGainForVolume(spec.volume, { ducked: this.ducked }) * (this.affectCurrent?.gainFactor ?? 1),
+    );
     const now = this.context.currentTime ?? 0;
     const tau = this.ducked ? 0.08 : 0.35;
     try {
@@ -393,22 +440,36 @@ export class StageWhimsyPlayer {
     this.renderBadge();
 
     const stepDurAt = (step) => {
-      const liveBpm = grooveTempoFor(score.pulse, transport.tempo);
-      const u = stepUnitSeconds(liveBpm, rhythm, false, 12);
+      const baseBpm = grooveTempoFor(score.pulse, transport.tempo);
+      const modulatedBpm = Math.max(36, Math.min(208, baseBpm * (this.affectCurrent?.tempoFactor ?? 1)));
+      const u = stepUnitSeconds(modulatedBpm, rhythm, false, 12);
       return u * rhythm[step % rhythm.length];
     };
 
     const scheduleAhead = () => {
       if (this.transport !== transport) return;
+      this.slewAffect();
+      this.updateGain();
       const horizon = (context.currentTime ?? 0) + 0.28;
       while (transport.nextNoteTime < horizon) {
         const currentStep = transport.step;
         const stepIndex = currentStep % 12;
         if (stepIndex === 0) {
           const nextPass = Math.floor(currentStep / 12) % 4;
-          if (nextPass !== harmonicPass) {
+          const nextMutation = Math.round(this.affectCurrent?.mutation ?? 0);
+          const nextStrictness = Math.round(this.affectCurrent?.consonanceStrictness ?? 8);
+          if (
+            nextPass !== harmonicPass
+            || nextMutation !== transport.lastMutation
+            || nextStrictness !== transport.lastStrictness
+          ) {
             harmonicPass = nextPass;
-            conducted = compiled.conductForPass(harmonicPass);
+            transport.lastMutation = nextMutation;
+            transport.lastStrictness = nextStrictness;
+            conducted = compiled.conductForPass(harmonicPass, {
+              mutation: nextMutation,
+              consonanceStrictness: nextStrictness,
+            });
             transport.melody = conducted.melody;
           }
         }

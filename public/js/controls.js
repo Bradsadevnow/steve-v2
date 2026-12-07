@@ -317,6 +317,8 @@ function showView(requestedView) {
     view = 'memory-dreams';
   } else if (view === 'behavior') {
     view = 'nerdstats';
+  } else if (view === 'stage') {
+    view = 'reactions';
   } else if (view === 'tools') {
     view = 'chat';
   }
@@ -330,7 +332,7 @@ function showView(requestedView) {
   reactionsPanel.hidden = view !== 'reactions';
   nerdstatsPanel.hidden = view !== 'nerdstats';
   behavior.setVisible(view === 'nerdstats');
-  tools.setVisible(view === 'chat' || view === 'nerdstats');
+  tools.setVisible(view === 'chat' || view === 'nerdstats' || view === 'reactions');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
   applyMemorySubview();
