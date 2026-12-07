@@ -10,13 +10,20 @@ import {
   applyAisfMutations,
   ensureImaginationTables,
   extendImaginationFromDream,
+  fleshOutNode,
+  fleshOutStatus,
+  isFleshingOut,
   getImaginationSnapshot,
   paintImaginationAnchor,
   parseAisfLines,
+  readSheet,
   renderImaginationRecord,
   sampleDreamScenePacket,
   seedImaginationFromDreams,
   selectImaginationContext,
+  SHEET_SECTIONS,
+  sheetGaps,
+  startFleshOut,
 } from '../server/imagination.mjs';
 
 function makeDb() {
@@ -205,5 +212,129 @@ test('sourceDreamId stays immutable while imagination_dream_nodes tracks many-to
     assert.equal(packet.nodes.some(n => n.name === 'Dreamwell Neural Pod'), true);
   } finally {
     db.close();
+  }
+});
+
+test('sheets: SHEET rewrites one section, rejects unknown ones, and replaces old details when shown', () => {
+  const db = makeDb();
+  applyAisfMutations('CREATE(place, Break Room)\nDESCRIBE(Break Room, Fluorescent lunchroom.)', { db });
+  const result = applyAisfMutations([
+    'SHEET(Break Room, light, Flat fluorescent tubes, one flickering over the microwave.)',
+    'SHEET(Break Room, Smell & temperature, Burnt popcorn, warm vending exhaust, a cold draft from the loading dock.)',
+    'SHEET(Break Room, light, Flat fluorescent tubes; the flicker is gone, replaced by a buzzing exit sign.)',
+    'SHEET(Break Room, vibes, Not a section.)',
+    'SHEET(Nowhere, look, Nothing.)',
+  ].join('\n'), { db, sourceDreamId: 4 });
+  assert.equal(result.applied.length, 3);
+  assert.deepEqual(result.rejected.map(r => r.reason), ['unknown_section:vibes', 'unknown_node']);
+  const node = db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Break Room'").get();
+  assert.deepEqual(readSheet(node), {
+    light: 'Flat fluorescent tubes; the flicker is gone, replaced by a buzzing exit sign.',
+    air: 'Burnt popcorn, warm vending exhaust, a cold draft from the loading dock.',
+  }, 'a section is rewritten, never appended; labels work as names');
+  assert.equal(sheetGaps(node).length, SHEET_SECTIONS.place.length - 2);
+  const revisions = db.prepare("SELECT rule, prior_details, new_details FROM imagination_revisions WHERE kind = 'sheet' ORDER BY id").all();
+  assert.equal(revisions.length, 3);
+  assert.equal(revisions[2].prior_details, 'Flat fluorescent tubes, one flickering over the microwave.', 'every rewrite keeps what it replaced');
+
+  applyAisfMutations(`SHEET(Break Room, look, ${'very '.repeat(150)}long.)`, { db });
+  assert.ok(readSheet(db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Break Room'").get()).look.length <= 400);
+
+  const selection = selectImaginationContext({ tokenBudget: Infinity, db });
+  const shown = renderImaginationRecord(selection);
+  assert.match(shown, /- Break Room \(place\)\n {4}What you see: /);
+  assert.match(shown, / {4}Light: Flat fluorescent tubes; the flicker is gone/);
+  assert.doesNotMatch(shown, /Fluorescent lunchroom\./, 'a node shown with its sheet drops the older notes');
+  const plain = renderImaginationRecord(selection, { sheets: false });
+  assert.match(plain, /Break Room \(place\) — Fluorescent lunchroom\./);
+  assert.doesNotMatch(plain, /Light:/);
+});
+
+test('flesh-out fills only empty sections from what is known, after a snapshot, and never wipes the world', async () => {
+  const db = makeDb();
+  applyAisfMutations([
+    'CREATE(place, Break Room)', 'CREATE(character, Carol from Payroll)',
+    'DESCRIBE(Carol from Payroll, Solemn payroll guardian.)', 'RELATE(Carol from Payroll, works in, Break Room)',
+    'CONSTRAIN(Break Room, compensation law, money may arrive as pizza)',
+    'SHEET(Carol from Payroll, look, A cardigan and a lanyard of tiny ledger keys.)',
+  ].join('\n'), { db });
+  const asked = [];
+  let failNext = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    const input = JSON.parse(body.messages[1].content);
+    asked.push(input);
+    if (failNext) { failNext = false; return new Response('nope', { status: 500 }); }
+    const sections = Object.fromEntries(input.sectionsToWrite.map(({ key }) => [key, `${input.node.name} ${key} text.`]));
+    sections.look = 'Should not replace the look Carol already has.';
+    sections.made_up = 'Ignored.';
+    return Response.json({ model: 'fake-gpt', choices: [{ message: { content: JSON.stringify({ sections }) }, finish_reason: 'stop' }] });
+  };
+  try {
+    const config = { apiKey: 'test', model: 'fake-gpt' };
+    const carol = db.prepare("SELECT id FROM imagination_nodes WHERE name = 'Carol from Payroll'").get().id;
+    const one = await fleshOutNode(carol, { db, config });
+    assert.deepEqual(one.filled, sheetGaps({ type: 'character', sheet_json: JSON.stringify({ look: 'x' }) }));
+    const input = asked[0];
+    assert.equal(input.node.notes, 'Solemn payroll guardian.');
+    assert.ok(!input.sectionsToWrite.some(section => section.key === 'look'), 'filled sections are not asked for');
+    assert.match(input.connections[0].relation, /Carol from Payroll works in Break Room/);
+    const sheet = readSheet(db.prepare('SELECT * FROM imagination_nodes WHERE id = ?').get(carol));
+    assert.equal(sheet.look, 'A cardigan and a lanyard of tiny ledger keys.', 'what was already written is kept');
+    assert.equal(sheet.voice, 'Carol from Payroll voice text.');
+    assert.ok(!('made_up' in sheet));
+    assert.deepEqual((await fleshOutNode(carol, { db, config })).filled, [], 'a full sheet is left alone');
+
+    assert.throws(() => startFleshOut({ db, config, snapshot: () => { throw new Error("disk full"); } }), /snapshot first/);
+    assert.equal(isFleshingOut(), false, 'no snapshot, no run');
+
+    const order = [];
+    failNext = false;
+    const run = startFleshOut({ db, config, snapshot: () => { order.push('snapshot'); return { name: 'snap-1' }; } });
+    assert.equal(run.started, true);
+    assert.equal(run.total, 1, 'only nodes with gaps are queued');
+    assert.equal(isFleshingOut(), true);
+    await run.finished;
+    assert.deepEqual(order, ['snapshot']);
+    const status = fleshOutStatus();
+    assert.deepEqual([status.running, status.done, status.failed, status.snapshot], [false, 1, 0, 'snap-1']);
+    assert.equal(sheetGaps(db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Break Room'").get()).length, 0);
+    assert.equal(startFleshOut({ db, config, snapshot: () => { throw new Error('not needed'); } }).started, false, 'nothing to do starts nothing');
+
+    // Re-seeding with no dreams must never wipe the world.
+    const seeded = await seedImaginationFromDreams({ db, config, reset: true, dataDir: null });
+    assert.equal(seeded.seeded, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM imagination_nodes').get().n, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('extending from a dream shows full sheets only for the nodes the dream mentions', async () => {
+  const db = makeDb();
+  applyAisfMutations([
+    'CREATE(place, Break Room)', 'CREATE(place, Velvet Vault)',
+    'SHEET(Break Room, look, Bolted plastic tables.)', 'SHEET(Velvet Vault, look, Red velvet walls.)',
+  ].join('\n'), { db });
+  let record = '';
+  let system = '';
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    system = body.messages[0].content;
+    record = body.messages[1].content;
+    return Response.json({ model: 'fake-gpt', choices: [{ message: { content: 'SHEET(Break Room, sound, A microwave beeps like a warning.)' }, finish_reason: 'stop' }] });
+  };
+  try {
+    const result = await extendImaginationFromDream({ id: 3, title: 'Lunch', summary: 'I ate lunch in the break room.' },
+      { apiKey: 'test', model: 'fake-gpt' }, { db, dataDir: null });
+    assert.deepEqual(result.applied, ['SHEET(Break Room, sound, A microwave beeps like a warning.)']);
+    assert.match(record, /What you see: Bolted plastic tables\./);
+    assert.doesNotMatch(record, /Red velvet walls/, 'unmentioned nodes appear by name only');
+    assert.match(system, /SHEET\(<existing target>, <section>/);
+    assert.match(system, /place: layout, look, light/);
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

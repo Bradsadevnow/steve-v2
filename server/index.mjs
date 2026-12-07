@@ -33,7 +33,7 @@ import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
 import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
-import { anchorImagePath, getImaginationSnapshot, paintImaginationAnchor, seedImaginationFromDreams } from './imagination.mjs';
+import { anchorImagePath, getImaginationSnapshot, isFleshingOut, paintImaginationAnchor, seedImaginationFromDreams, startFleshOut } from './imagination.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
@@ -72,6 +72,7 @@ function autoConsolidate() {
 function memoryBusyReason() {
   if (getConsolidation().running) return 'Steve is consolidating.';
   if (isSuggestingLinks()) return 'Steve is finding links.';
+  if (isFleshingOut()) return 'Steve is fleshing out his imagination.';
   if (isSleepRunning()) return 'Steve is sleeping on his notes.';
   return '';
 }
@@ -849,6 +850,12 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
         res.end(bytes);
         return;
+      }
+      if (req.method === 'POST' && pathname === '/api/imagination/flesh-out') {
+        const started = startFleshOut();
+        started.finished?.then(() => broadcastBrain()).catch(error => console.warn('Imagination flesh-out:', error.message));
+        const { finished: _, ...status } = started;
+        return sendJson(res, started.started ? 202 : 200, { ok: true, ...status, ...getImaginationSnapshot() });
       }
       const anchorPost = /^\/api\/imagination\/nodes\/(\d+)\/anchor$/.exec(pathname);
       if (req.method === 'POST' && anchorPost) {

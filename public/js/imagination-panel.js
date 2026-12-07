@@ -190,13 +190,92 @@ export class ImaginationPanel {
     }
   }
 
+  /** Ask Steve to write sheets for every node with empty sections (a snapshot is taken first). */
+  async fleshOut() {
+    if (this.data.fleshOut?.running) return;
+    this.fleshError = '';
+    try {
+      const res = await fetch('/api/imagination/flesh-out', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not start fleshing out.');
+      this.setData(data);
+    } catch (err) {
+      this.fleshError = err.message;
+    }
+    this.renderInspector();
+  }
+
+  /** While a flesh-out runs, reload every few seconds so the sheets fill in live. */
+  watchFleshOut() {
+    const running = Boolean(this.data.fleshOut?.running);
+    if (running && !this.fleshTimer) {
+      this.fleshTimer = setInterval(() => this.load(), 2500);
+    } else if (!running && this.fleshTimer) {
+      clearInterval(this.fleshTimer);
+      this.fleshTimer = null;
+    }
+  }
+
+  /** The sheet card on the overview: how many nodes still have gaps, and the button. */
+  renderFleshCard(doc) {
+    const card = doc.createElement('div');
+    card.className = 'imagination-flesh';
+    const status = this.data.fleshOut || {};
+    const gaps = this.data.nodes.filter(n => n.sheetGaps?.length).length;
+    const line = doc.createElement('p');
+    line.className = 'subtext';
+    if (status.running) {
+      card.dataset.running = 'true';
+      line.textContent = `Fleshing out ${status.done}/${status.total}${status.current ? ` · ${status.current}` : ''}…`;
+      const bar = doc.createElement('div');
+      bar.className = 'imagination-flesh-bar';
+      bar.style.setProperty('--progress', `${Math.round(100 * (status.done || 0) / Math.max(1, status.total || 1))}%`);
+      card.append(line, bar);
+      return card;
+    }
+    line.textContent = gaps
+      ? `${gaps} of ${this.data.nodes.length} nodes have empty sheet sections.`
+      : 'Every node has a full sheet.';
+    card.append(line);
+    if (status.finishedAt && status.total) {
+      const done = doc.createElement('p');
+      done.className = 'subtext';
+      done.textContent = `Last run: ${status.total - status.failed} of ${status.total} fleshed out${status.failed ? `, ${status.failed} failed` : ''}${status.snapshot ? ` · snapshot ${status.snapshot}` : ''}.`;
+      card.append(done);
+      for (const error of status.errors || []) {
+        const e = doc.createElement('p');
+        e.className = 'error-msg';
+        e.textContent = error;
+        card.append(e);
+      }
+    }
+    if (gaps) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn primary sm imagination-flesh-btn';
+      btn.textContent = '✦ Flesh out sheets';
+      btn.addEventListener('click', () => this.fleshOut());
+      card.append(btn);
+    }
+    if (this.fleshError) {
+      const e = doc.createElement('p');
+      e.className = 'error-msg';
+      e.textContent = this.fleshError;
+      card.append(e);
+    }
+    return card;
+  }
+
   setData(data) {
     this.data = {
       nodes: data.nodes || [],
       edges: data.edges || [],
       constraints: data.constraints || [],
       totalNodes: data.totalNodes ?? (data.nodes || []).length,
+      sections: data.sections || {},
+      fleshOut: data.fleshOut || null,
     };
+    this.watchFleshOut();
     const validIds = new Set(this.data.nodes.map(n => n.id));
     for (const id of [...this.positions.keys()]) {
       if (!validIds.has(id)) this.positions.delete(id);
@@ -678,6 +757,7 @@ export class ImaginationPanel {
         ? `${this.data.nodes.length} nodes · ${this.data.edges.length} links · ${anchored} anchor${anchored === 1 ? '' : 's'} ready`
         : 'No imagination world yet. Click Seed from dreams to build from Steve’s dreams.';
       this.inspector.append(summary);
+      if (this.data.nodes.length) this.inspector.append(this.renderFleshCard(doc));
 
       const visibleNodes = this.data.nodes.filter(n => matching.has(n.id));
       for (const group of ROLE_GROUPS) {
@@ -788,11 +868,41 @@ export class ImaginationPanel {
     }
     this.inspector.append(anchorBox);
 
+    const sheet = node.sheet || {};
+    const sections = (this.data.sections?.[node.type] || []).filter(([key]) => sheet[key]);
+    if (sections.length) {
+      const dl = doc.createElement('dl');
+      dl.className = 'imagination-sheet';
+      dl.dataset.type = node.type;
+      for (const [key, label] of sections) {
+        const dt = doc.createElement('dt');
+        dt.textContent = label;
+        const dd = doc.createElement('dd');
+        dd.textContent = sheet[key];
+        dl.append(dt, dd);
+      }
+      this.inspector.append(dl);
+    }
+    if (node.sheetGaps?.length) {
+      const gap = doc.createElement('p');
+      gap.className = 'subtext';
+      gap.textContent = `${node.sheetGaps.length} sheet section${node.sheetGaps.length === 1 ? '' : 's'} still empty.`;
+      this.inspector.append(gap);
+    }
     if (node.details) {
       const desc = doc.createElement('p');
       desc.className = 'imagination-details';
       desc.textContent = node.details;
-      this.inspector.append(desc);
+      if (sections.length) {
+        const older = doc.createElement('details');
+        older.className = 'imagination-group';
+        const sum = doc.createElement('summary');
+        sum.textContent = 'Older notes';
+        older.append(sum, desc);
+        this.inspector.append(older);
+      } else {
+        this.inspector.append(desc);
+      }
     }
 
     if (this.lastPrompt?.nodeId === node.id) {

@@ -124,6 +124,8 @@ See [memory storage](server/memory.mjs), [recall and episode admission](server/m
 
 ## Dreams and Dream Theater
 
+- **Imagination sheets.** Every Place, Character and Artifact has a sheet with fixed sections, shown as glowing labels in the Imagination inspector. Places: layout, look, light, sound, smell and temperature, mood, always here, staging, regulars, what happens here. Characters: look, voice, personality, wants, habits, catchphrase, role. Artifacts: look, material, what it does. Dreams refine a section with `SHEET(target, section, text)`, which rewrites the whole section (up to 400 characters) and keeps the old text as a revision; only the sheets of nodes a dream mentions are sent to GPT. Anchor pictures draw on the visual sections. **✦ Flesh out sheets** on the inspector overview takes a memory snapshot, then has GPT write each node's empty sections from its notes, rules, connections and dreams, one node at a time with a live progress bar. Sections already written are kept.
+
 - **Dreams.** Each consolidation run writes one fictional dream in Steve’s voice, fusing the new conversations with older memories and letting earlier motifs return. A dream gets up to 12 memories, in priority order: those saved from the dreamed conversations, older ones joined to them by approved links, then up to 4 callbacks from recall (close in meaning, matched to the mood of the dreamed turns, Steve’s own first). Each memory carries what Steve felt when it was saved, and the dream’s emotional core follows those feelings. The dream reads up to 12,000 characters of each conversation (turns clipped at 900), taken from both ends inward so the ending always survives. Dreams stay outside live recall. Select one from the Dreams tab’s library to read the original or work with one show version in Dream Theater.
 - **A show for every dream.** When consolidation records a dream, a show is made for it in the background. **Make a show** makes one for any dream. One show is made at a time; shows never play by themselves.
 - **The script.** GPT turns the dream into exactly four scenes (opening, build, turn, ending). Each has Steve’s lines (first person, like telling chat about a weird dream), a picture description seen through his eyes, a feeling with an intensity, and gestures from his real catalog. Gestures go through the same validation as a chat turn.
@@ -174,7 +176,7 @@ See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-bou
 
 ## Running and testing
 
-Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (171 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, imagination, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
+Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (193 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, imagination, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
 
 For a fresh install with semantic recall, download and cache the embedding model once from the repo root. Restart Steve afterward if he’s already running.
 

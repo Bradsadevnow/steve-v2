@@ -25,6 +25,13 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 
 ## Session log
 
+### Session 11: 2026-12-07: Imagination sheets and flesh-out
+
+- **Brad's request:** imagination nodes said too little about what a place looks like or who a character is.
+- **Built:** a `sheet_json` column and `SHEET_SECTIONS` per type in `imagination.mjs`; the AISF verb `SHEET` (rewrites a section, logs a `sheet` revision, rejects unknown sections). DESCRIBE is now a one-line tagline; CONSTRAIN is for world rules, not looks. Dream extension sends full sheets only for nodes the dream names (by name or alias). Anchor art uses the visual sections. `POST /api/imagination/flesh-out` runs `startFleshOut` in the background: snapshot first (no snapshot, no run), then `fleshOutNode` per node with gaps, never overwriting a written section; the memory-busy guard covers it. The inspector shows the sheet, older notes folded away, and a flesh-out card with progress.
+- **Guard:** `seedImaginationFromDreams` now returns before any reset when there are no dreams, so re-seeding after the memory reset can't wipe the 55 nodes.
+- **Verified:** 193 tests. On a throwaway database copy with the real model: flesh-out took its snapshot and filled 24+ of 55 nodes with no failures (about 6–10 s each); the UW Break Room and Carol from Payroll sheets matched their notes and rules. **Not run on Steve's real data** — that is Brad's button.
+
 ### Session 10: 2026-12-07: Memory reset and links after review
 
 - **Brad's request:** his memories were wiped and rebuilt, and link-finding moved out of consolidation to run after each reviewed conversation.
@@ -75,7 +82,3 @@ Initial reply-model failures now leave a failed attempt instead of an assistant 
 ### Session 2: 2026-12-05: Voice controls, playback receipts, and recall rehearsal
 
 Dream Theater uses local engine readiness to disable recording controls and keeps saved narration playable. The stage and server distinguish completed phrases from interruptions, and full Turn Details shows the recorded statuses. Added the synthetic recall rehearsal and ran three live rounds. The results gave no reason to change recall weights or prompts for these cases.
-
-### Session 1: 2026-12-05: Adopt the documentation scheme
-
-Added the documentation map, current handoff, architecture, decision ledger, test guide, boundary notes, and roadmap. Preserved the project notes and linked the new entry points from the agent instructions. Ran the full app suite and the Manifold documentation checker. The live provider and GPU results in Current state are carried over from the earlier setup session.
