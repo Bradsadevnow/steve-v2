@@ -154,18 +154,18 @@ test('StageWhimsyPlayer starts bed music, ducks on voice, scores dreams, and sto
 });
 
 test('affectModulationFor is read-only, bounded, and slews smoothly without replacing the piece', async () => {
-  const baseline = Object.freeze({ valence: 0.25, arousal: 0.35, irritation: 0.05 });
-  const frozenMood = Object.freeze({ valence: 0.9, arousal: 0.95, irritation: 0.7, baseline });
+  const baseline = Object.freeze({ joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 });
+  const frozenMood = Object.freeze({ joy: 0.9, sadness: 0.05, anger: 0.2, anxiety: 0.6, excitement: 0.95, curiosity: 0.8, baseline });
   const mod = affectModulationFor(frozenMood);
-  assert.ok(mod.tempoFactor > 1 && mod.tempoFactor <= 1.12);
-  assert.ok(mod.mutation > 0 && mod.mutation <= 3);
-  assert.ok(mod.consonanceStrictness >= 5 && mod.consonanceStrictness <= 9);
-  assert.ok(mod.gainFactor >= 0.85 && mod.gainFactor <= 1.12);
+  assert.ok(mod.tempoFactor > 1 && mod.tempoFactor <= 1.28);
+  assert.ok(mod.mutation > 0 && mod.mutation <= 5);
+  assert.ok(mod.consonanceStrictness >= 3 && mod.consonanceStrictness <= 9);
+  assert.ok(mod.gainFactor >= 0.55 && mod.gainFactor <= 1.25);
 
   // Minor affect delta causes only gentle modulation.
-  const minorMod = affectModulationFor({ valence: 0.28, arousal: 0.38, irritation: 0.06, baseline });
-  assert.ok(Math.abs(minorMod.tempoFactor - 1) < 0.02);
-  assert.ok(Math.abs(minorMod.gainFactor - 1) < 0.02);
+  const minorMod = affectModulationFor({ joy: 0.37, sadness: 0.05, anger: 0.02, anxiety: 0.09, excitement: 0.27, curiosity: 0.42, baseline });
+  assert.ok(Math.abs(minorMod.tempoFactor - 1) < 0.03);
+  assert.ok(Math.abs(minorMod.gainFactor - 1) < 0.03);
 
   const ctx = makeFakeAudioContext();
   const player = new StageWhimsyPlayer({

@@ -37,7 +37,7 @@ test('preserves valid JSON envelopes with inner code fences and rejects raw JSON
   const raw = JSON.stringify({
     response: 'Try this:\n```js\nconst ok = true;\n```\nLooks clean.',
     pose: 'thinking',
-    affect_shift: { valence: 0.1 },
+    affect_shift: { joy: 0.1 },
     memory_nominations: [],
   });
 
@@ -60,7 +60,7 @@ test('preserves valid JSON envelopes with inner code fences and rejects raw JSON
   assert.equal(salvaged.extractedBy, 'truncated_salvage');
   assert.equal(salvaged.parsed.response, 'Halfway through say');
 
-  const unusable = '{"pose":"happy","affect_shift":{"valence":';
+  const unusable = '{"pose":"happy","affect_shift":{"joy":';
   const rejected = extractJsonProposal(unusable);
   assert.equal(rejected.ok, false);
   assert.equal(rejected.malformedEnvelope, true);
@@ -116,14 +116,14 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   nextPayload = JSON.stringify({
     response: { nested: 'object' },
     pose: 'happy',
-    affect_shift: { irritation: 'oops', valence: 0.1 },
+    affect_shift: { anger: 'oops', joy: 0.1 },
   });
   const resA = await runGovernedTurn({ message: 'test object response' });
   assert.equal(resA.gateDecision, 'FALLBACK');
   assert.equal(resA.response.includes('[object Object]'), false);
   assert.equal(resA.pose, 'confused');
-  assert.equal(Number.isFinite(resA.affect.irritation), true);
-  assert.equal(Number.isFinite(resA.affect.valence), true);
+  assert.equal(Number.isFinite(resA.affect.anger), true);
+  assert.equal(Number.isFinite(resA.affect.joy), true);
 
   // Case B: unsalvageable malformed JSON envelope must not publish JSON syntax
   nextPayload = '{"pose":"excited","affect_shift":';
@@ -136,13 +136,13 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   nextPayload = JSON.stringify({
     response: 'Clean follow-up.',
     pose: 'speaking',
-    affect_shift: { valence: 0.05, irritation: -0.05 },
+    affect_shift: { joy: 0.05, anger: -0.05 },
   });
   const resC = await runGovernedTurn({ message: 'normal follow-up' });
   assert.equal(resC.gateDecision, 'FALLBACK');
   assert.equal(resC.pose, 'neutral');
   assert.equal(resC.response, 'Clean follow-up.');
-  assert.equal(Number.isFinite(resC.affect.irritation), true);
+  assert.equal(Number.isFinite(resC.affect.anger), true);
 });
 
 test('saved conversation extraction is single-run, preserves exact evidence, and records empty results', async (t) => {
@@ -850,4 +850,42 @@ test('memory snapshots restore Steve exactly, and a restore can itself be undone
   db = new DatabaseSync(dbPath);
   assert.equal(db.prepare('SELECT count(*) AS n FROM ltm_facts').get().n, 2);
   db.close();
+});
+
+test('admitFact captures 6-emotion snapshot and searchMemories ranks mood-congruent matches higher without hiding others', async (t) => {
+  const root = makeTempWorkspace();
+  const memory = await import(pathToFileURL(path.join(root, 'server/memory.mjs')).href);
+  const recall = await import(pathToFileURL(path.join(root, 'server/memory-recall.mjs')).href);
+  const affect = await import(pathToFileURL(path.join(root, 'server/affect.mjs')).href);
+  t.after(() => {
+    try { memory.getDb().close(); } catch { /* ignore */ }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  memory.initMemoryStore();
+  affect.initAffect();
+
+  const joyful = { joy: 0.9, sadness: 0.0, anger: 0.0, anxiety: 0.0, excitement: 0.7, curiosity: 0.4 };
+  const anxious = { joy: 0.05, sadness: 0.2, anger: 0.05, anxiety: 0.9, excitement: 0.1, curiosity: 0.2 };
+
+  const win = memory.admitFact({ key: 'stream_win', fact: 'Stream audio setup worked cleanly on Friday.', affect: joyful });
+  const scare = memory.admitFact({ key: 'stream_scare', fact: 'Stream audio setup nearly crashed during rehearsal.', affect: anxious });
+
+  const whileAnxious = recall.searchMemories('stream audio setup', {}, null, anxious);
+  assert.equal(whileAnxious.details.length, 2);
+  assert.equal(whileAnxious.details[0].id, scare.id);
+
+  const whileJoyful = recall.searchMemories('stream audio setup', {}, null, joyful);
+  assert.equal(whileJoyful.details.length, 2);
+  assert.equal(whileJoyful.details[0].id, win.id);
+
+  // Source-turn affect lookup captures the mood from the original conversation turn, not approval time.
+  const t1 = memory.appendStmTurn({ role: 'user', content: 'Audio check 1' });
+  const t2 = memory.appendStmTurn({ role: 'assistant', content: 'Checking!' });
+  const t3 = memory.appendStmTurn({ role: 'user', content: 'Audio check 2' });
+  memory.recordAffectEvent({ kind: 'signal.shift', cause: 'turn_10', delta: {}, resultingState: anxious, sourceTurnIds: [t1.id, t2.id] });
+  memory.recordAffectEvent({ kind: 'signal.shift', cause: 'turn_20', delta: {}, resultingState: joyful, sourceTurnIds: [t3.id] });
+  const lateApproved = memory.admitFact({ key: 'late_fact', fact: 'Approved later after mood shifted.', sourceTurnIds: [t1.id] });
+  const stored = memory.getDb().prepare('SELECT affect_json FROM ltm_facts WHERE id = ?').get(lateApproved.id);
+  assert.deepEqual(JSON.parse(stored.affect_json), anxious);
 });

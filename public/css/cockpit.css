@@ -225,7 +225,14 @@ main#workspace[data-view="chat"] { width: min(100% - 48px, 1230px); }
 .steve-sidebar-body { display: grid; gap: 14px; padding: 14px; }
 .steve-sidebar h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 1.05rem; }
 .steve-affect { display: grid; gap: 6px; padding: 9px 10px; background: var(--well); border: 1px solid var(--border); border-radius: 10px; }
-.steve-stat { display: grid; grid-template-columns: 4.25rem minmax(36px, 1fr) 2.65rem; gap: 8px; align-items: center; font-size: .76rem; }
+.steve-stat { display: grid; grid-template-columns: 4.9rem minmax(36px, 1fr) 2.65rem; gap: 8px; align-items: center; font-size: .76rem; }
+#steve-joy { --stat-color: #ffd166; --stat-end: #ffb347; }
+#steve-sadness { --stat-color: #72b5ff; --stat-end: #5a8dee; }
+#steve-anger { --stat-color: #ff5c7c; --stat-end: #e63956; }
+#steve-anxiety { --stat-color: #c77dff; --stat-end: #9d4edd; }
+#steve-excitement { --stat-color: #ff74c8; --stat-end: #ff4fa7; }
+#steve-curiosity { --stat-color: #4ee6c9; --stat-end: #2ec4b6; }
+.steve-stat .affect-help-button { color: color-mix(in srgb, var(--stat-color, var(--muted)) 72%, #fff); font-weight: 600; }
 .affect-help { position: relative; width: fit-content; }
 .affect-help-button { padding: 0; border: 0; background: transparent; color: var(--muted); text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .affect-tooltip {
@@ -237,11 +244,18 @@ main#workspace[data-view="chat"] { width: min(100% - 48px, 1230px); }
 .affect-help:is(:hover, :focus-within) .affect-tooltip { visibility: visible; pointer-events: auto; }
 .affect-help-button[data-dismissed] + .affect-tooltip { visibility: hidden; }
 .affect-box:last-child .affect-tooltip { right: 0; left: auto; }
-.steve-stat meter { width: 100%; height: 8px; appearance: none; }
-.steve-stat meter::-webkit-meter-bar { background: var(--panel-2); border: 0; border-radius: 999px; }
-.steve-stat meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 999px; }
-.steve-stat meter::-moz-meter-bar { background: var(--accent); }
-.steve-stat-value { text-align: right; font-variant-numeric: tabular-nums; }
+.steve-stat meter { width: 100%; height: 9px; appearance: none; }
+.steve-stat meter::-webkit-meter-bar { background: var(--panel-2); border: 1px solid color-mix(in srgb, var(--stat-color, var(--border)) 24%, transparent); border-radius: 999px; }
+.steve-stat meter::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, var(--stat-color, var(--accent)), var(--stat-end, var(--accent)));
+  border-radius: 999px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--stat-color, var(--accent)) 45%, transparent);
+}
+.steve-stat meter::-moz-meter-bar {
+  background: linear-gradient(90deg, var(--stat-color, var(--accent)), var(--stat-end, var(--accent)));
+  border-radius: 999px;
+}
+.steve-stat-value { text-align: right; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--stat-color, var(--text)) 45%, #fff); }
 .steve-affect[hidden], .steve-stat[hidden] { display: none; }
 .steve-sidebar section + section { padding-top: 12px; border-top: 1px solid var(--border); }
 .steve-sidebar .steve-sidebar-toggle { display: none; }

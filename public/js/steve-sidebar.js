@@ -1,9 +1,12 @@
 import { burstFrom, feelingOf } from './sparkle.js';
 
 export const AFFECT_STATS = {
-  valence: { label: 'Valence', help: 'How positive or negative Steve feels (−1 to 1). Higher values open his chest and ease his shoulders back. Lower values draw him inward.' },
-  arousal: { label: 'Arousal', help: 'How activated Steve feels (0 to 1). Higher values bring him upright and forward and make breathing more visible. Lower values let him settle.' },
-  irritation: { label: 'Irritation', help: 'How bothered Steve feels (0 to 1). Higher values brace his shoulders and quiet his head drift, sway, and small eye movements.' },
+  joy: { label: 'Joy', help: 'How happy and warm Steve feels (0 to 1). Opens his posture, adds playful sway, and brightens Whimsy music.' },
+  sadness: { label: 'Sadness', help: 'How down or reflective Steve feels (0 to 1). Lowers his gaze, softens idle motion, and quiets Whimsy dynamics.' },
+  anger: { label: 'Anger', help: 'How frustrated or pushed Steve feels (0 to 1). Braces his shoulders, sharpens his brow, and adds edge to Whimsy harmony.' },
+  anxiety: { label: 'Anxiety', help: 'How tense or uncertain Steve feels (0 to 1). Adds restless micro-fidgets and harmonic tension to Whimsy.' },
+  excitement: { label: 'Excitement', help: 'How hyped and eager Steve feels (0 to 1). Leans him forward, livens idle bounce, and nudges Whimsy tempo up.' },
+  curiosity: { label: 'Curiosity', help: 'How intrigued Steve feels (0 to 1). Tilts his head attentively and invites melodic exploration in Whimsy.' },
 };
 
 function attachAffectHelp(document) {

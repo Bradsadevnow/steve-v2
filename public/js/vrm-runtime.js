@@ -73,7 +73,10 @@ export class SteveStageRuntime {
     this.guest = null;
     this.speaking = new SpeakingMotion();
     this.cueFrame = this.timeline.frame;
-    this.mood = { outlook: 0, energy: 0, edge: 0 };
+    this.mood = {
+      outlook: 0, energy: 0, edge: 0,
+      joy: 0, sadness: 0, anger: 0, anxiety: 0, excitement: 0, curiosity: 0,
+    };
     this.targetMood = { ...this.mood };
     this.sceneStartedAt = performance.now();
     this.affectPosture = new AffectPosture();
@@ -820,7 +823,10 @@ export class SteveStageRuntime {
       if (face) goal += face.weight * (face.motion.expressions?.[key] ?? 0);
       const glow = this.afterglow?.[key];
       if (glow && !MOUTH_SHAPES.includes(key)) goal = Math.max(goal, glow * this.afterglowWeight);
-      if (key === 'happy' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.outlook) * 0.14;
+      if (key === 'happy' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.joy || this.mood.outlook) * 0.45;
+      if (key === 'sad' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.sadness) * 0.52;
+      if (key === 'angry' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.anger) * 0.08;
+      if (key === 'surprised' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.excitement) * 0.16;
 
       // Dynamic laugh mouth pulse while laughing is active
       if (key === 'aa' && motion.laughBounce) {
@@ -1013,11 +1019,27 @@ export class SteveStageRuntime {
     if (browMorphs) {
       for (const key of Object.keys(browMorphs)) this.morphWeights[key] ??= 0;
     }
-    const edge = this.stageSettings.idleMotion ? Math.max(0, this.mood.edge) : 0;
-    if (edge) this.morphWeights.Fcl_BRW_Angry ??= 0;
+    const edge = this.stageSettings.idleMotion ? Math.max(0, this.mood.anger || this.mood.edge) : 0;
+    const angry = this.stageSettings.idleMotion ? Math.max(0, this.mood.anger) : 0;
+    const anxious = this.stageSettings.idleMotion ? Math.max(0, this.mood.anxiety) : 0;
+    const curious = this.stageSettings.idleMotion ? Math.max(0, this.mood.curiosity) : 0;
+    if (edge) {
+      this.morphWeights.Fcl_BRW_Angry ??= 0;
+      this.morphWeights.Fcl_EYE_Angry ??= 0;
+      this.morphWeights.Fcl_EYE_Close ??= 0;
+    }
+    if (angry) this.morphWeights.Fcl_MTH_Angry ??= 0;
+    if (anxious) this.morphWeights.Fcl_BRW_Sad ??= 0;
+    if (curious) this.morphWeights.Fcl_EYE_Spread ??= 0;
     for (const key of Object.keys(this.morphWeights)) {
       const cueWeight = (cueMorphs?.[key] ?? 0) * (face?.weight ?? 0);
-      const ambientWeight = key === 'Fcl_BRW_Angry' ? edge * 0.34 : 0;
+      const ambientWeight = key === 'Fcl_BRW_Angry' ? edge * 0.62
+        : key === 'Fcl_EYE_Angry' ? edge * 0.48
+          : key === 'Fcl_EYE_Close' ? edge * 0.22
+            : key === 'Fcl_MTH_Angry' ? angry * 0.34
+              : key === 'Fcl_BRW_Sad' ? anxious * 0.32
+                : key === 'Fcl_EYE_Spread' ? curious * 0.55
+                  : 0;
       const browWeight = (browMorphs?.[key] ?? 0) * (brows?.weight ?? 0);
       const goal = Math.min(1, (targetMorphs[key] ?? 0) + cueWeight + browWeight + ambientWeight);
       this.morphWeights[key] = THREE.MathUtils.lerp(this.morphWeights[key], goal, alpha);
@@ -1043,9 +1065,22 @@ export class SteveStageRuntime {
 
   setAffect(affect) {
     if (!affect?.baseline) return;
-    this.targetMood.outlook = affect.valence - affect.baseline.valence;
-    this.targetMood.energy = affect.arousal - affect.baseline.arousal;
-    this.targetMood.edge = affect.irritation - affect.baseline.irritation;
+    const base = affect.baseline;
+    const dJoy = (affect.joy ?? base.joy ?? 0.35) - (base.joy ?? 0.35);
+    const dSad = (affect.sadness ?? base.sadness ?? 0.05) - (base.sadness ?? 0.05);
+    const dAnger = (affect.anger ?? base.anger ?? 0.02) - (base.anger ?? 0.02);
+    const dAnxiety = (affect.anxiety ?? base.anxiety ?? 0.08) - (base.anxiety ?? 0.08);
+    const dExcitement = (affect.excitement ?? base.excitement ?? 0.25) - (base.excitement ?? 0.25);
+    const dCuriosity = (affect.curiosity ?? base.curiosity ?? 0.4) - (base.curiosity ?? 0.4);
+    this.targetMood.joy = dJoy;
+    this.targetMood.sadness = dSad;
+    this.targetMood.anger = dAnger;
+    this.targetMood.anxiety = dAnxiety;
+    this.targetMood.excitement = dExcitement;
+    this.targetMood.curiosity = dCuriosity;
+    this.targetMood.outlook = dJoy - dSad;
+    this.targetMood.energy = dExcitement - 0.3 * dSad;
+    this.targetMood.edge = dAnger + 0.55 * dAnxiety;
   }
 
   removeMotionOverlays() {
@@ -1107,9 +1142,9 @@ export class SteveStageRuntime {
       lastTime = now;
       this.elapsed += dt;
       const moodBlend = dampFactor(dt, 1400);
-      this.mood.outlook = THREE.MathUtils.lerp(this.mood.outlook, this.targetMood.outlook, moodBlend);
-      this.mood.energy = THREE.MathUtils.lerp(this.mood.energy, this.targetMood.energy, moodBlend);
-      this.mood.edge = THREE.MathUtils.lerp(this.mood.edge, this.targetMood.edge, moodBlend);
+      for (const key of Object.keys(this.mood)) {
+        this.mood[key] = THREE.MathUtils.lerp(this.mood[key], this.targetMood[key], moodBlend);
+      }
       const idleTarget = this.stageSettings.idleMotion ? 1 : 0;
       this.idleWeight = THREE.MathUtils.lerp(this.idleWeight, idleTarget, dampFactor(dt, 300));
       if (Math.abs(this.idleWeight - idleTarget) < 0.001) this.idleWeight = idleTarget;

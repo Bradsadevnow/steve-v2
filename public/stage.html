@@ -155,8 +155,14 @@
       }
       #stage-mood-demo h2 { font-size: 16px; margin: 0; }
       #stage-mood-demo p { margin: 7px 0; color: #dbcce5; }
-      #stage-mood-demo label { display: grid; grid-template-columns: 61px minmax(0, 1fr) 40px; gap: 8px; align-items: center; margin: 9px 0; }
+      #stage-mood-demo label { display: grid; grid-template-columns: 78px minmax(0, 1fr) 40px; gap: 8px; align-items: center; margin: 9px 0; }
       #stage-mood-demo input { width: 100%; margin: 0; accent-color: #ff9dd8; }
+      #demo-joy { accent-color: #ffd166; }
+      #demo-sadness { accent-color: #72b5ff; }
+      #demo-anger { accent-color: #ff5c7c; }
+      #demo-anxiety { accent-color: #c77dff; }
+      #demo-excitement { accent-color: #ff74c8; }
+      #demo-curiosity { accent-color: #4ee6c9; }
       #stage-mood-demo .stage-audio-file { display: block; margin-top: 10px; }
       #stage-mood-demo input[type="file"] { display: block; margin-top: 5px; color: inherit; }
       #stage-mood-demo output { text-align: right; font-variant-numeric: tabular-nums; }
@@ -354,12 +360,15 @@
     <dialog id="stage-mood-demo" aria-labelledby="stage-mood-title">
       <h2 id="stage-mood-title">Mood demo</h2>
       <p>Try different postures and idle motions, or test lip sync with a local audio file.</p>
-      <label>Valence <input id="demo-valence" aria-label="Valence" type="range" min="-1" max="1" step="0.01" /><output id="demo-valence-value" aria-hidden="true"></output></label>
-      <label>Arousal <input id="demo-arousal" aria-label="Arousal" type="range" min="0" max="1" step="0.01" /><output id="demo-arousal-value" aria-hidden="true"></output></label>
-      <label>Irritation <input id="demo-irritation" aria-label="Irritation" type="range" min="0" max="1" step="0.01" /><output id="demo-irritation-value" aria-hidden="true"></output></label>
+      <label>Joy <input id="demo-joy" aria-label="Joy" type="range" min="0" max="1" step="0.01" /><output id="demo-joy-value" aria-hidden="true"></output></label>
+      <label>Sadness <input id="demo-sadness" aria-label="Sadness" type="range" min="0" max="1" step="0.01" /><output id="demo-sadness-value" aria-hidden="true"></output></label>
+      <label>Anger <input id="demo-anger" aria-label="Anger" type="range" min="0" max="1" step="0.01" /><output id="demo-anger-value" aria-hidden="true"></output></label>
+      <label>Anxiety <input id="demo-anxiety" aria-label="Anxiety" type="range" min="0" max="1" step="0.01" /><output id="demo-anxiety-value" aria-hidden="true"></output></label>
+      <label>Excitement <input id="demo-excitement" aria-label="Excitement" type="range" min="0" max="1" step="0.01" /><output id="demo-excitement-value" aria-hidden="true"></output></label>
+      <label>Curiosity <input id="demo-curiosity" aria-label="Curiosity" type="range" min="0" max="1" step="0.01" /><output id="demo-curiosity-value" aria-hidden="true"></output></label>
       <p id="stage-mood-help">Select a slider to see what it controls.</p>
       <div class="demo-actions">
-        <button id="stage-mood-baseline" type="button">Reset baseline</button>
+        <button id="stage-mood-baseline" type="button">Neutral preview</button>
         <button id="stage-mood-live" type="button">Return to live</button>
       </div>
       <label class="stage-audio-file">Local audio file <input id="stage-audio-file" type="file" accept="audio/*" /></label>

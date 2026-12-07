@@ -81,6 +81,8 @@ const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
 const speechBubble = new StageSpeechBubble(steveSpeech);
 const whimsy = new StageWhimsyPlayer({ badgeEl: document.getElementById('whimsy-badge') });
 voiceButton.addEventListener('click', () => { void whimsy.unlock(); });
+document.addEventListener('pointerdown', () => { void whimsy.unlock(); }, { once: true });
+document.addEventListener('keydown', () => { void whimsy.unlock(); }, { once: true });
 voice.onSound = sounding => {
   speechBubble.setSpeaking(sounding);
   whimsy.setVoiceDucking(sounding);
@@ -325,6 +327,10 @@ function connectWebSocket() {
     }
     if (msg.type === 'whimsy_state') {
       whimsy.applyState(msg.whimsy);
+      return;
+    }
+    if (msg.type === 'stage_mood_demo_toggle') {
+      if (avatarLoaded) moodDemo.togglePreview();
       return;
     }
     if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);

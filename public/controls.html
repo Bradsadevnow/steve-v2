@@ -40,20 +40,35 @@
           <div id="steve-sidebar-body" class="steve-sidebar-body">
             <h2 id="steve-sidebar-title">Steve <span id="steve-mood" class="pill">Connecting…</span></h2>
             <div id="steve-affect" class="steve-affect" role="group" aria-label="Ambient mood" hidden>
-              <div id="steve-valence" class="steve-stat" hidden>
-                <span class="affect-help"><button id="steve-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></span>
-                <meter id="steve-valence-meter" aria-labelledby="steve-valence-label" min="-1" max="1" value="0"></meter>
-                <span id="steve-valence-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-joy" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-joy-label" class="affect-help-button" type="button" data-affect-help="joy">Joy</button></span>
+                <meter id="steve-joy-meter" aria-labelledby="steve-joy-label" min="0" max="1" value="0"></meter>
+                <span id="steve-joy-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
-              <div id="steve-arousal" class="steve-stat" hidden>
-                <span class="affect-help"><button id="steve-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></span>
-                <meter id="steve-arousal-meter" aria-labelledby="steve-arousal-label" min="0" max="1" value="0"></meter>
-                <span id="steve-arousal-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-sadness" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-sadness-label" class="affect-help-button" type="button" data-affect-help="sadness">Sadness</button></span>
+                <meter id="steve-sadness-meter" aria-labelledby="steve-sadness-label" min="0" max="1" value="0"></meter>
+                <span id="steve-sadness-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
-              <div id="steve-irritation" class="steve-stat" hidden>
-                <span class="affect-help"><button id="steve-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></span>
-                <meter id="steve-irritation-meter" aria-labelledby="steve-irritation-label" min="0" max="1" value="0"></meter>
-                <span id="steve-irritation-value" class="steve-stat-value" aria-hidden="true"></span>
+              <div id="steve-anger" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-anger-label" class="affect-help-button" type="button" data-affect-help="anger">Anger</button></span>
+                <meter id="steve-anger-meter" aria-labelledby="steve-anger-label" min="0" max="1" value="0"></meter>
+                <span id="steve-anger-value" class="steve-stat-value" aria-hidden="true"></span>
+              </div>
+              <div id="steve-anxiety" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-anxiety-label" class="affect-help-button" type="button" data-affect-help="anxiety">Anxiety</button></span>
+                <meter id="steve-anxiety-meter" aria-labelledby="steve-anxiety-label" min="0" max="1" value="0"></meter>
+                <span id="steve-anxiety-value" class="steve-stat-value" aria-hidden="true"></span>
+              </div>
+              <div id="steve-excitement" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-excitement-label" class="affect-help-button" type="button" data-affect-help="excitement">Excitement</button></span>
+                <meter id="steve-excitement-meter" aria-labelledby="steve-excitement-label" min="0" max="1" value="0"></meter>
+                <span id="steve-excitement-value" class="steve-stat-value" aria-hidden="true"></span>
+              </div>
+              <div id="steve-curiosity" class="steve-stat" hidden>
+                <span class="affect-help"><button id="steve-curiosity-label" class="affect-help-button" type="button" data-affect-help="curiosity">Curiosity</button></span>
+                <meter id="steve-curiosity-meter" aria-labelledby="steve-curiosity-label" min="0" max="1" value="0"></meter>
+                <span id="steve-curiosity-value" class="steve-stat-value" aria-hidden="true"></span>
               </div>
             </div>
             <section id="chat-activity-strip" class="chat-activity-strip" aria-labelledby="current-starter-title">
@@ -649,6 +664,7 @@
           <h1 id="reactions-title">Stage</h1>
           <div class="row">
             <p id="cue-stage-status" class="pill" role="status">Connecting to stage…</p>
+            <button id="stage-mood-demo-open" type="button" class="btn quiet sm">Mood demo on stage</button>
             <button id="stop-rehearsal" type="button" class="btn pink sm" hidden>Stop playback</button>
             <a class="btn quiet sm" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
           </div>
@@ -1044,16 +1060,28 @@
               <h2><span>Ambient mood</span><span id="affect-mood-label" class="subtext">steady</span></h2>
               <div class="affect-grid">
                 <div class="affect-box">
-                  <div class="affect-help"><button id="diag-valence-label" class="affect-help-button" type="button" data-affect-help="valence">Valence</button></div>
-                  <strong id="aff-valence">0.25</strong>
+                  <div class="affect-help"><button id="diag-joy-label" class="affect-help-button" type="button" data-affect-help="joy">Joy</button></div>
+                  <strong id="aff-joy">0.35</strong>
                 </div>
                 <div class="affect-box">
-                  <div class="affect-help"><button id="diag-arousal-label" class="affect-help-button" type="button" data-affect-help="arousal">Arousal</button></div>
-                  <strong id="aff-arousal">0.35</strong>
+                  <div class="affect-help"><button id="diag-sadness-label" class="affect-help-button" type="button" data-affect-help="sadness">Sadness</button></div>
+                  <strong id="aff-sadness">0.05</strong>
                 </div>
                 <div class="affect-box">
-                  <div class="affect-help"><button id="diag-irritation-label" class="affect-help-button" type="button" data-affect-help="irritation">Irritation</button></div>
-                  <strong id="aff-irritation">0.05</strong>
+                  <div class="affect-help"><button id="diag-anger-label" class="affect-help-button" type="button" data-affect-help="anger">Anger</button></div>
+                  <strong id="aff-anger">0.02</strong>
+                </div>
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-anxiety-label" class="affect-help-button" type="button" data-affect-help="anxiety">Anxiety</button></div>
+                  <strong id="aff-anxiety">0.08</strong>
+                </div>
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-excitement-label" class="affect-help-button" type="button" data-affect-help="excitement">Excitement</button></div>
+                  <strong id="aff-excitement">0.25</strong>
+                </div>
+                <div class="affect-box">
+                  <div class="affect-help"><button id="diag-curiosity-label" class="affect-help-button" type="button" data-affect-help="curiosity">Curiosity</button></div>
+                  <strong id="aff-curiosity">0.40</strong>
                 </div>
               </div>
             </div>

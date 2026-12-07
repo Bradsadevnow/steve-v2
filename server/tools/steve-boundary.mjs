@@ -176,7 +176,7 @@ export const TOOLMETA = {
 export function seed() {
   return {
     player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } },
-    whimsy: { bed: { playing: false, phrase: '', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, updatedAt: 0 } },
+    whimsy: { bed: { playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, updatedAt: 0 } },
   };
 }
 

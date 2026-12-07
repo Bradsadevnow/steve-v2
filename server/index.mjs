@@ -1283,6 +1283,11 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'stage_mood_demo_toggle' && ws.role === 'controls') {
+      broadcast({ type: 'stage_mood_demo_toggle' });
+      return;
+    }
+
     if (msg.type === 'performance_status' && ws.role === 'stage') {
       stagePerformance.report(ws, msg);
       return;

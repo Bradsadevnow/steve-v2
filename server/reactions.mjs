@@ -10,34 +10,34 @@ import { SURPRISED_CUES } from './surprised-cues.mjs';
 
 // Stable IDs are shared by performance, recall, and affect. The text labels can evolve.
 export const REACTION_FAMILIES = [
-  { id: 'happy', label: 'Happy', description: 'Something went well.', influence: { valence: 0.10 }, reactions: [
+  { id: 'happy', label: 'Happy', description: 'Something went well.', influence: { joy: 0.12 }, reactions: [
     ['pleased_you_agreed', 'Pleased you agreed', 'agreement'], ['relieved_it_worked', 'Relieved it worked', 'relief'],
   ] },
-  { id: 'amused', label: 'Amused', description: 'Something landed as funny.', influence: { valence: 0.07, arousal: 0.04 }, reactions: [
+  { id: 'amused', label: 'Amused', description: 'Something landed as funny.', influence: { joy: 0.10, excitement: 0.05 }, reactions: [
     ['caught_off_guard', 'Caught off guard by a joke', 'unexpected joke'], ['holding_back_a_laugh', 'Holding back a laugh', 'stifled laugh'],
   ] },
-  { id: 'excited', label: 'Excited', description: 'Ready to lean into what happens next.', influence: { valence: 0.09, arousal: 0.13 }, reactions: [
+  { id: 'excited', label: 'Excited', description: 'Ready to lean into what happens next.', influence: { excitement: 0.14, joy: 0.08 }, reactions: [
     ['stakes_raised', 'Delighted you raised the stakes', 'raised stakes'], ['eager_to_start', 'Eager to start', 'ready'],
   ] },
-  { id: 'surprised', label: 'Surprised', description: 'An expectation just changed.', influence: { arousal: 0.10 }, reactions: [
+  { id: 'surprised', label: 'Surprised', description: 'An expectation just changed.', influence: { excitement: 0.10, curiosity: 0.08 }, reactions: [
     ['reversal', 'Caught by a reversal', 'twist'], ['bluff_called', 'Surprised you called his bluff', 'called bluff'],
   ] },
-  { id: 'curious', label: 'Curious', description: 'Wants to know what follows or why.', influence: { arousal: 0.04 }, reactions: [
+  { id: 'curious', label: 'Curious', description: 'Wants to know what follows or why.', influence: { curiosity: 0.14, excitement: 0.04 }, reactions: [
     ['unexplored_consequence', 'Spots an unexplored consequence', 'what happens next'], ['wants_your_reasoning', 'Wants to know your reasoning', 'why'],
   ] },
-  { id: 'confused', label: 'Confused', description: 'A connection or rule is unclear.', influence: { arousal: 0.04 }, reactions: [
+  { id: 'confused', label: 'Confused', description: 'A connection or rule is unclear.', influence: { curiosity: 0.08, anxiety: 0.05 }, reactions: [
     ['missed_reference', 'Missed the reference', 'lost'], ['incompatible_claims', 'Heard two incompatible claims', 'contradiction'],
   ] },
-  { id: 'annoyed', label: 'Annoyed', description: 'A small, specific friction is getting to him.', influence: { irritation: 0.10 }, reactions: [
+  { id: 'annoyed', label: 'Annoyed', description: 'A small, specific friction is getting to him.', influence: { anger: 0.10, anxiety: 0.03 }, reactions: [
     ['repeating_himself', 'Tired of repeating himself', 'repetition'], ['goalposts_moved', 'Annoyed you moved the goalposts', 'goalposts'],
   ] },
-  { id: 'angry', label: 'Angry', description: 'Feels pushed past a line.', influence: { valence: -0.12, arousal: 0.09, irritation: 0.18 }, reactions: [
+  { id: 'angry', label: 'Angry', description: 'Feels pushed past a line.', influence: { anger: 0.18, excitement: 0.05 }, reactions: [
     ['unfairly_blamed', 'Feels unfairly blamed', 'blame'], ['line_crossed', 'Thinks you crossed a line', 'boundary'],
   ] },
-  { id: 'nervous', label: 'Nervous', description: 'Anticipates the bit or situation going wrong.', influence: { valence: -0.04, arousal: 0.08 }, reactions: [
+  { id: 'nervous', label: 'Nervous', description: 'Anticipates the bit or situation going wrong.', influence: { anxiety: 0.14 }, reactions: [
     ['bit_might_miss', 'Unsure the bit will land', 'uncertain'], ['overcommitted', 'Worried he overcommitted', 'in too deep'],
   ] },
-  { id: 'sad', label: 'Sad', description: 'Feels a loss or disappointment.', influence: { valence: -0.12, arousal: -0.05 }, reactions: [
+  { id: 'sad', label: 'Sad', description: 'Feels a loss or disappointment.', influence: { sadness: 0.14 }, reactions: [
     ['bit_fell_flat', 'Disappointed the bit fell flat', 'disappointed'], ['left_out', 'Feels left out', 'excluded'],
   ] },
 ].map(family => ({ ...family, reactions: family.reactions.map(([id, label, alias]) => ({

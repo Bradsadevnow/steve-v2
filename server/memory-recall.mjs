@@ -1,3 +1,4 @@
+import { emotionSimilarity } from './affect.mjs';
 import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 
@@ -29,6 +30,16 @@ function recentlyRecalled() {
   return recent;
 }
 
+function parseAffectSnapshot(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function describeMemory(row, traceQuery, recent) {
   const evidence = traceQuery.all(row.source_turn_ids || '[]');
   const usable = evidence.filter(source => !['binned', 'interrupted'].includes(source.clear_disposition));
@@ -38,6 +49,7 @@ function describeMemory(row, traceQuery, recent) {
   const last = recent.get(row.id);
   return {
     ...row, about: row.provenance === 'steve_self' ? 'steve' : 'user', reactions: [...new Set(cleanTags)], keywords: [...new Set(keywords)], date: usable.at(-1)?.created_at || row.created_at,
+    affect: parseAffectSnapshot(row.affect_json),
     sources: sourceTraces.map(source => ({ id: source.trace_id, number: source.number })),
     recallEligible: !evidence.length || usable.length > 0,
     lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (5 - last.age) / 5 : 0,
@@ -134,7 +146,7 @@ const clip = (text, length = 90) => (text.length > length ? `${text.slice(0, len
 export const RECALL_TOKEN_BUDGET = 2500;
 const MEANING_THRESHOLD = 0.42;
 
-export function searchMemories(queryText, appraisal, vector = null) {
+export function searchMemories(queryText, appraisal, vector = null, currentAffect = null) {
   const query = terms(queryText);
   const keywords = terms((appraisal.keywords || []).join(' '));
   const distances = vector && hasVectorSearch() ? new Map(getDb().prepare(`SELECT v.memory_id,
@@ -158,11 +170,12 @@ export function searchMemories(queryText, appraisal, vector = null) {
     const keywordMatches = words.filter(word => keywords.has(word)).length;
     const distance = distances.get(memory.id);
     const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
+    const emotionalSimilarity = (currentAffect && memory.affect) ? emotionSimilarity(currentAffect, memory.affect) : 0;
     const item = {
-      memory, matches, keywordMatches, similarity, matchedWords,
+      memory, matches, keywordMatches, similarity, emotionalSimilarity, matchedWords,
       onTopic: Boolean(matches || keywordMatches || similarity >= MEANING_THRESHOLD),
-      // Weak meaning still helps order memories found by feeling.
-      score: Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3 - memory.recentlyUsed * 1.25,
+      // Weak meaning and mood-congruence gently order memories without overriding semantic relevance.
+      score: Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3 + emotionalSimilarity * 0.75 - memory.recentlyUsed * 1.25,
     };
     if (Object.values(passes).some(accepts => accepts(item))) candidates.push(item);
   }

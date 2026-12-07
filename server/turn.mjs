@@ -16,7 +16,7 @@ import {
   getLlmConfig,
   THINKING_EFFORTS,
 } from './memory.mjs';
-import { applyAffectShift, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
+import { EMOTION_KEYS, applyAffectShift, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getConversationActivity, getCurrentActivity } from './activities.mjs';
 import { activityRef } from './provenance.mjs';
@@ -50,7 +50,7 @@ const RESPONSE_CONTRACT = [
   '{',
   '  "response": "",',
   '  "pose": "<pose_id>",',
-  '  "affect_shift": { "valence": 0.0, "arousal": 0.0, "irritation": 0.0 },',
+  '  "affect_shift": { "joy": 0.0, "sadness": 0.0, "anger": 0.0, "anxiety": 0.0, "excitement": 0.0, "curiosity": 0.0 },',
   '  "cues": []',
   '}',
 ].join('\n');
@@ -144,7 +144,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
     `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true. Bring them up yourself when they connect to what's being said, not only when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
-    `Current mood: ${moodLabel} (valence=${affect.valence}, arousal=${affect.arousal}, irritation=${affect.irritation})`,
+    `Current mood: ${moodLabel} (${EMOTION_KEYS.map(key => `${key}=${affect[key]}`).join(', ')})`,
     `Poses (set "pose" to one of these IDs exactly. Reaction names like amused or curious are not poses):\n${catalogLines}`,
     ...(appraisal.reaction ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5`] : []),
     movementMenu,
@@ -177,7 +177,7 @@ function gateProposal(rawModelOutput, { rehearsalCatalog }) {
   let proposedPose = null;
   let committedPose = 'neutral';
   let finalResponse = '';
-  let affectShift = { valence: 0, arousal: 0, irritation: 0 };
+  let affectShift = Object.fromEntries(EMOTION_KEYS.map(key => [key, 0]));
   let performanceProposal = { cues: [], rejected: [] };
 
   const extracted = extractJsonProposal(rawModelOutput);
@@ -211,7 +211,7 @@ function gateProposal(rawModelOutput, { rehearsalCatalog }) {
       const s = p.affect_shift;
       const cleanDelta = {};
       let badField = null;
-      for (const k of ['valence', 'arousal', 'irritation']) {
+      for (const k of EMOTION_KEYS) {
         if (s[k] === undefined) continue;
         const n = Number(s[k]);
         if (typeof s[k] === 'boolean' || s[k] === null || !Number.isFinite(n)) {
@@ -392,7 +392,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   signal?.throwIfAborted();
   recordBehaviorEvent(trace, 'appraisal', appraisal);
   onProgress?.({ type: 'appraised', reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null });
-  const recalled = searchMemories(queryText, appraisal, vector);
+  const recalled = searchMemories(queryText, appraisal, vector, affectBefore);
   recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy,
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
     selected: recalled.details, skipped: recalled.skipped });

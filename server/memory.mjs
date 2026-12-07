@@ -285,6 +285,9 @@ export function initMemoryStore() {
   if (!factColumns.some(column => column.name === 'kind')) {
     db.exec("ALTER TABLE ltm_facts ADD COLUMN kind TEXT NOT NULL DEFAULT 'fact'");
   }
+  if (!factColumns.some(column => column.name === 'affect_json')) {
+    db.exec('ALTER TABLE ltm_facts ADD COLUMN affect_json TEXT DEFAULT NULL');
+  }
   const proposalColumns = db.prepare('PRAGMA table_info(memory_proposals)').all();
   for (const [name, type] of [
     ['extraction_id', 'INTEGER REFERENCES memory_extractions(exchange_id)'],
@@ -759,6 +762,7 @@ export function admitFact({
   sourceTurnIds = [],
   sourceScope = 'operator',
   kind = 'fact',
+  affect = undefined,
 }) {
   const d = getDb();
   const cleanKey = String(key || '')
@@ -788,11 +792,13 @@ export function admitFact({
   const now = new Date().toISOString();
   const digest = sha256(`${cleanKey}:${cleanFact}:${provenance}`);
   const lineage = sourceLineage(d, sourceTurnIds, sourceScope);
+  const affectSnapshot = affect === undefined ? getAffectStateForTurns(sourceTurnIds) : affect;
+  const affectJson = affectSnapshot && typeof affectSnapshot === 'object' ? JSON.stringify(affectSnapshot) : null;
 
   const info = d
     .prepare(
-      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, digest, created_at, source_turn_ids, activity_refs_json, source_scope, kind, generation)
-       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, 2)`,
+      `INSERT INTO ltm_facts (key, fact, category, provenance, confidence, status, proposal_id, digest, created_at, source_turn_ids, activity_refs_json, source_scope, kind, affect_json, generation)
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, 2)`,
     )
     .run(
       cleanKey,
@@ -805,6 +811,7 @@ export function admitFact({
       now,
       ...lineageValues(lineage),
       kind,
+      affectJson,
     );
 
   const newId = Number(info.lastInsertRowid);
@@ -912,6 +919,24 @@ function saveLineage(table, id, sourceTurnIds, scope) {
   const lineage = sourceLineage(getDb(), sourceTurnIds, scope);
   getDb().prepare(`UPDATE ${table} SET source_turn_ids = ?, activity_refs_json = ?, source_scope = ? WHERE id = ?`)
     .run(...lineageValues(lineage), id);
+}
+
+export function getAffectStateForTurns(turnIds = []) {
+  const wanted = new Set((turnIds || []).map(Number).filter(Number.isFinite));
+  if (!wanted.size) return getLatestAffectState();
+  const d = getDb();
+  const rows = d.prepare(`SELECT source_turn_ids, resulting_state_json FROM affect_events ORDER BY id DESC LIMIT 200`).all();
+  for (const row of rows) {
+    try {
+      const ids = JSON.parse(row.source_turn_ids || '[]');
+      if (Array.isArray(ids) && ids.some(id => wanted.has(Number(id)))) {
+        return JSON.parse(row.resulting_state_json);
+      }
+    } catch {
+      // Ignore malformed rows
+    }
+  }
+  return getLatestAffectState();
 }
 
 export function getLatestAffectState() {

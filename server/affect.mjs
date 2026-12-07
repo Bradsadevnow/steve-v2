@@ -1,9 +1,21 @@
 import { getLatestAffectState, recordAffectEvent } from './memory.mjs';
 
+export const EMOTION_KEYS = Object.freeze([
+  'joy',
+  'sadness',
+  'anger',
+  'anxiety',
+  'excitement',
+  'curiosity',
+]);
+
 export const AFFECT_BASELINE = Object.freeze({
-  valence: 0.25,
-  arousal: 0.35,
-  irritation: 0.05,
+  joy: 0.35,
+  sadness: 0.05,
+  anger: 0.02,
+  anxiety: 0.08,
+  excitement: 0.25,
+  curiosity: 0.40,
 });
 const BASELINE = AFFECT_BASELINE;
 
@@ -23,17 +35,21 @@ function round2(v) {
   return Math.round(v * 100) / 100;
 }
 
+function zeroDelta() {
+  return Object.fromEntries(EMOTION_KEYS.map(key => [key, 0]));
+}
+
+export function normalizeAffectState(raw) {
+  const next = {};
+  for (const key of EMOTION_KEYS) {
+    next[key] = round2(clamp(finiteNum(raw?.[key], BASELINE[key]), 0, 1));
+  }
+  return next;
+}
+
 export function initAffect() {
   const saved = getLatestAffectState();
-  if (saved && typeof saved === 'object') {
-    affectState = {
-      valence: clamp(finiteNum(saved.valence, BASELINE.valence), -1, 1),
-      arousal: clamp(finiteNum(saved.arousal, BASELINE.arousal), 0, 1),
-      irritation: clamp(finiteNum(saved.irritation, BASELINE.irritation), 0, 1),
-    };
-  } else {
-    affectState = { ...BASELINE };
-  }
+  affectState = (saved && typeof saved === 'object') ? normalizeAffectState(saved) : { ...BASELINE };
   return getAffectState();
 }
 
@@ -43,32 +59,25 @@ export function getAffectState() {
 
 export function applyAffectShift(rawDelta = {}, cause = 'interaction_modulation', lineage = {}) {
   const decayRate = 0.18;
-  // Recover defensively if in-memory state was ever corrupted externally
-  const curValence = finiteNum(affectState.valence, BASELINE.valence);
-  const curArousal = finiteNum(affectState.arousal, BASELINE.arousal);
-  const curIrritation = finiteNum(affectState.irritation, BASELINE.irritation);
+  const delta = {};
+  const nextState = {};
+  let anyShift = false;
 
-  // Inertial decay back toward baseline before applying new shift
-  const decayed = {
-    valence: curValence + (BASELINE.valence - curValence) * decayRate,
-    arousal: curArousal + (BASELINE.arousal - curArousal) * decayRate,
-    irritation: curIrritation + (BASELINE.irritation - curIrritation) * decayRate,
-  };
+  for (const key of EMOTION_KEYS) {
+    const cur = finiteNum(affectState[key], BASELINE[key]);
+    const decayed = cur + (BASELINE[key] - cur) * decayRate;
+    const d = round2(clamp(finiteNum(rawDelta?.[key], 0), -0.35, 0.35));
+    if (d !== 0) anyShift = true;
+    delta[key] = d;
+    nextState[key] = round2(clamp(decayed + d, 0, 1));
+  }
 
-  const dv = clamp(finiteNum(rawDelta?.valence, 0), -0.35, 0.35);
-  const da = clamp(finiteNum(rawDelta?.arousal, 0), -0.35, 0.35);
-  const di = clamp(finiteNum(rawDelta?.irritation, 0), -0.35, 0.35);
-
-  affectState = {
-    valence: round2(clamp(decayed.valence + dv, -1, 1)),
-    arousal: round2(clamp(decayed.arousal + da, 0, 1)),
-    irritation: round2(clamp(decayed.irritation + di, 0, 1)),
-  };
+  affectState = nextState;
 
   recordAffectEvent({
-    kind: dv === 0 && da === 0 && di === 0 ? 'signal.decay' : 'signal.shift',
+    kind: anyShift ? 'signal.shift' : 'signal.decay',
     cause,
-    delta: { valence: dv, arousal: da, irritation: di },
+    delta,
     resultingState: affectState,
     ...lineage,
   });
@@ -81,7 +90,7 @@ export function resetAffectOnSleep(lineage = {}) {
   recordAffectEvent({
     kind: 'signal.decay',
     cause: 'sleep_consolidation_reset',
-    delta: { valence: 0, arousal: 0, irritation: 0 },
+    delta: zeroDelta(),
     resultingState: affectState,
     ...lineage,
   });
@@ -89,9 +98,30 @@ export function resetAffectOnSleep(lineage = {}) {
 }
 
 export function getAffectMoodLabel() {
-  if (affectState.irritation >= 0.55) return 'irritated';
-  if (affectState.valence >= 0.55 && affectState.arousal >= 0.65) return 'hyped';
-  if (affectState.valence >= 0.4) return 'warm';
-  if (affectState.valence <= -0.35) return 'stressed';
+  if (affectState.anger >= 0.55) return 'irritated';
+  if (affectState.anxiety >= 0.55) return 'anxious';
+  if (affectState.sadness >= 0.55) return 'down';
+  if (affectState.joy >= 0.55 && affectState.excitement >= 0.55) return 'hyped';
+  if (affectState.curiosity >= 0.65 && affectState.joy >= 0.4) return 'intrigued';
+  if (affectState.joy >= 0.5) return 'warm';
   return 'steady';
+}
+
+export function emotionSimilarity(a, b) {
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  let hasAny = false;
+  for (const key of EMOTION_KEYS) {
+    if (a[key] === undefined || b[key] === undefined) continue;
+    const va = clamp(finiteNum(a[key], 0), 0, 1);
+    const vb = clamp(finiteNum(b[key], 0), 0, 1);
+    dot += va * vb;
+    normA += va * va;
+    normB += vb * vb;
+    hasAny = true;
+  }
+  if (!hasAny || normA === 0 || normB === 0) return 0;
+  return clamp(dot / Math.sqrt(normA * normB), 0, 1);
 }

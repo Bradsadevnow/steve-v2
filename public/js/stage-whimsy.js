@@ -113,33 +113,44 @@ export function grooveTempoFor(scorePulse, overrideTempo = null) {
   return Math.round(bpm);
 }
 
-const AFFECT_BASELINE_FALLBACK = Object.freeze({ valence: 0.25, arousal: 0.35, irritation: 0.05 });
+const AFFECT_BASELINE_FALLBACK = Object.freeze({
+  joy: 0.35,
+  sadness: 0.05,
+  anger: 0.02,
+  anxiety: 0.08,
+  excitement: 0.25,
+  curiosity: 0.40,
+});
 
-function normalizeAffectDelta(delta, negativeRange, positiveRange) {
-  const range = delta < 0 ? negativeRange : positiveRange;
-  return Math.max(-1, Math.min(1, delta / range));
+function affectDelta(affect, base, key) {
+  const b = Number(base?.[key]);
+  const baseVal = Number.isFinite(b) ? b : AFFECT_BASELINE_FALLBACK[key];
+  const raw = Number(affect?.[key]);
+  const val = Number.isFinite(raw) ? raw : baseVal;
+  return Math.max(-1, Math.min(1, val - baseVal));
 }
 
-// Read-only, bounded modulation derived from Steve's persistent affect state.
+// Read-only, bounded modulation derived from Steve's 6 persistent emotive parameters.
 export function affectModulationFor(affect) {
   if (!affect || typeof affect !== 'object') {
-    return { tempoFactor: 1, mutation: 0, consonanceStrictness: 8, gainFactor: 1 };
+    return { tempoFactor: 1, mutation: 0, consonanceStrictness: 8, gainFactor: 1, sparsity: 0, percDrive: 0, chimeLift: 0 };
   }
   const base = affect.baseline || AFFECT_BASELINE_FALLBACK;
-  const valence = Number.isFinite(Number(affect.valence)) ? Number(affect.valence) : base.valence;
-  const arousal = Number.isFinite(Number(affect.arousal)) ? Number(affect.arousal) : base.arousal;
-  const irritation = Number.isFinite(Number(affect.irritation)) ? Number(affect.irritation) : base.irritation;
+  const joy = affectDelta(affect, base, 'joy');
+  const sadness = affectDelta(affect, base, 'sadness');
+  const anger = affectDelta(affect, base, 'anger');
+  const anxiety = affectDelta(affect, base, 'anxiety');
+  const excitement = affectDelta(affect, base, 'excitement');
+  const curiosity = affectDelta(affect, base, 'curiosity');
 
-  const outlook = normalizeAffectDelta(valence - (Number(base.valence) || 0), 1.25, 0.75);
-  const energy = normalizeAffectDelta(arousal - (Number(base.arousal) || 0), 0.35, 0.65);
-  const edge = Math.max(-0.08, Math.min(1, (irritation - (Number(base.irritation) || 0)) / 0.95));
-
-  const positiveEdge = Math.max(0, edge);
-  const tempoFactor = Math.max(0.9, Math.min(1.12, 1 + 0.1 * energy - 0.03 * positiveEdge));
-  const mutation = Math.max(0, Math.min(3, positiveEdge * 3));
-  const consonanceStrictness = Math.max(5, Math.min(9, 8 - positiveEdge * 3 + Math.max(0, outlook)));
-  const gainFactor = Math.max(0.85, Math.min(1.12, 1 + 0.06 * outlook + 0.05 * energy - 0.04 * positiveEdge));
-  return { tempoFactor, mutation, consonanceStrictness, gainFactor };
+  const tempoFactor = Math.max(0.76, Math.min(1.28, 1 + 0.24 * excitement - 0.18 * Math.max(0, sadness) + 0.08 * Math.max(0, curiosity) + 0.08 * Math.max(0, anxiety) - 0.04 * Math.max(0, anger)));
+  const mutation = Math.max(0, Math.min(5, Math.max(0, anxiety) * 3.8 + Math.max(0, curiosity) * 2.0 + Math.max(0, anger) * 2.2));
+  const consonanceStrictness = Math.max(3, Math.min(9, 8 - Math.max(0, anger) * 4.5 - Math.max(0, anxiety) * 3.2 + Math.max(0, joy) * 1.2));
+  const gainFactor = Math.max(0.55, Math.min(1.25, 1 + 0.18 * joy + 0.10 * excitement - 0.35 * Math.max(0, sadness) + 0.12 * Math.max(0, anger)));
+  const sparsity = Math.max(0, Math.min(1, sadness));
+  const percDrive = Math.max(0, Math.min(1, anger));
+  const chimeLift = Math.max(0, Math.min(1, Math.max(joy, curiosity)));
+  return { tempoFactor, mutation, consonanceStrictness, gainFactor, sparsity, percDrive, chimeLift };
 }
 
 export async function loadWhimsySpells(baseUrl = '/whimsy', fetchImpl = globalThis.fetch) {
@@ -300,10 +311,10 @@ export class StageWhimsyPlayer {
     this.updateGain();
   }
 
-  slewAffect(alpha = 0.14) {
+  slewAffect(alpha = 0.28) {
     const cur = this.affectCurrent;
     const target = this.affectTarget;
-    for (const key of ['tempoFactor', 'mutation', 'consonanceStrictness', 'gainFactor']) {
+    for (const key of ['tempoFactor', 'mutation', 'consonanceStrictness', 'gainFactor', 'sparsity', 'percDrive', 'chimeLift']) {
       cur[key] += (target[key] - cur[key]) * alpha;
     }
   }
@@ -454,12 +465,12 @@ export class StageWhimsyPlayer {
       while (transport.nextNoteTime < horizon) {
         const currentStep = transport.step;
         const stepIndex = currentStep % 12;
-        if (stepIndex === 0) {
+        if (stepIndex % 4 === 0) {
           const nextPass = Math.floor(currentStep / 12) % 4;
           const nextMutation = Math.round(this.affectCurrent?.mutation ?? 0);
           const nextStrictness = Math.round(this.affectCurrent?.consonanceStrictness ?? 8);
           if (
-            nextPass !== harmonicPass
+            (stepIndex === 0 && nextPass !== harmonicPass)
             || nextMutation !== transport.lastMutation
             || nextStrictness !== transport.lastStrictness
           ) {
@@ -477,13 +488,22 @@ export class StageWhimsyPlayer {
         const stepDuration = stepDurAt(currentStep);
         const soundingDuration = Math.max(0.06, stepDuration * Math.min(0.94, score.gate / 100));
         const mask = arrangement.channelMasks[stepIndex];
+        const sparse = (this.affectCurrent?.sparsity ?? 0) > 0.35;
+        const percDrive = (this.affectCurrent?.percDrive ?? 0) > 0.35;
+        const chimeLift = (this.affectCurrent?.chimeLift ?? 0) > 0.35;
 
         if (!mask || mask.lead) scheduleNote(context, transport, score, currentStep, at, soundingDuration);
-        if (!mask || mask.beat) scheduleBeatStep(context, transport, score, stepIndex, at, stepDuration, { currentBeat: rawBeat });
+        if ((!mask || mask.beat || percDrive) && (!sparse || stepIndex % 4 === 0)) {
+          scheduleBeatStep(context, transport, score, stepIndex, at, stepDuration, { currentBeat: rawBeat });
+        }
         if (!mask || mask.bass) scheduleBassStep(context, transport, score, stepIndex, at, stepDuration, { currentBass: conducted.bass });
-        if (!mask || mask.harmony) scheduleHarmonyStep(context, transport, score, stepIndex, at, stepDuration, { currentHarmony: conducted.harmony });
-        if (!mask || mask.chime) scheduleChimeStep(context, transport, score, stepIndex, at, stepDuration, { currentChimes: conducted.chimes });
-        if (!mask || mask.chant) scheduleChantStep(context, transport, score, stepIndex, at, stepDuration, { currentChant: conducted.chant });
+        if ((!mask || mask.harmony) && (!sparse || stepIndex % 2 === 0)) {
+          scheduleHarmonyStep(context, transport, score, stepIndex, at, stepDuration, { currentHarmony: conducted.harmony });
+        }
+        if (((!mask || mask.chime) || (chimeLift && stepIndex % 3 === 0)) && !sparse && !percDrive) {
+          scheduleChimeStep(context, transport, score, stepIndex, at, stepDuration, { currentChimes: conducted.chimes });
+        }
+        if ((!mask || mask.chant) && !sparse) scheduleChantStep(context, transport, score, stepIndex, at, stepDuration, { currentChant: conducted.chant });
         if (!mask || mask.fungal) scheduleFungalBioStep(context, transport, score, stepIndex, at, stepDuration, { stepsCount: 12 });
 
         // Shape tonic drones along the conducted spine.

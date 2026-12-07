@@ -475,18 +475,18 @@ test('stage Mood demo changes only the preview and restores the latest live affe
     enterPreview: () => events.push('neutral'),
     exitPreview: () => events.push('restore pose'),
   });
-  const baseline = { valence: 0.25, arousal: 0.35, irritation: 0.05 };
+  const baseline = { joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 };
   demo.setLiveMood({ ...baseline, baseline });
   document.getElementById('stage-mood-toggle').listeners.click();
-  const arousal = document.getElementById('demo-arousal');
-  arousal.value = '1';
-  arousal.listeners.input();
-  assert.equal(events.at(-1).arousal, 1);
-  const live = { ...baseline, baseline, irritation: 0.8 };
+  const excitement = document.getElementById('demo-excitement');
+  excitement.value = '1';
+  excitement.listeners.input();
+  assert.equal(events.at(-1).excitement, 1);
+  const live = { ...baseline, baseline, anger: 0.8 };
   demo.setLiveMood(live);
-  assert.equal(events.at(-1).irritation, baseline.irritation);
+  assert.equal(events.at(-1).anger, baseline.anger);
   document.getElementById('stage-mood-baseline').listeners.click();
-  assert.equal(events.at(-1).arousal, baseline.arousal);
+  assert.equal(events.at(-1).excitement, baseline.excitement);
   document.getElementById('stage-mood-live').listeners.click();
   assert.deepEqual(events.slice(-2), ['restore pose', live]);
   assert.equal(demo.active, false);
@@ -557,13 +557,16 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   });
   const source = fs.readFileSync(new URL('../public/js/controls.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
   vm.runInContext(source, ctx);
-  ctx.renderBrain({ ...brain, affect: { mood: 'irritated', valence: -0.3, arousal: 0.62, irritation: 0.8 } });
+  ctx.renderBrain({
+    ...brain,
+    affect: { mood: 'irritated', joy: 0.1, sadness: 0.15, anger: 0.8, anxiety: 0.4, excitement: 0.62, curiosity: 0.25 },
+  });
   assert.equal(el('steve-mood').textContent, 'Irritated');
   assert.equal(el('steve-affect').hidden, false);
-  assert.equal(el('steve-valence-meter').value, -0.3);
-  assert.equal(el('steve-valence-value').textContent, '-0.30');
-  assert.equal(el('steve-arousal-meter').value, 0.62);
-  assert.equal(el('steve-irritation-meter').value, 0.8);
+  assert.equal(el('steve-joy-meter').value, 0.1);
+  assert.equal(el('steve-joy-value').textContent, '0.10');
+  assert.equal(el('steve-excitement-meter').value, 0.62);
+  assert.equal(el('steve-anger-meter').value, 0.8);
   el('steve-sidebar-toggle').listeners.click();
   assert.equal(el('steve-sidebar-toggle')['aria-expanded'], 'true');
   ctx.renderBrain(brain);
@@ -630,7 +633,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('live-dialogue').textContent, 'We could try ');
   brain = {
     ...brain,
-    affect: { mood: 'warm', valence: 0.53, arousal: 0.41, irritation: 0.05 },
+    affect: { mood: 'warm', joy: 0.68, sadness: 0.04, anger: 0.02, anxiety: 0.05, excitement: 0.41, curiosity: 0.55 },
     stmTurns: [
       { id: 1, role: 'user', content: 'A new stream idea' },
       { id: 2, role: 'assistant', pose: 'happy', content: 'We could try a hoodie courtroom.',
@@ -642,9 +645,9 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   ctx.renderBrain(brain); // websocket update arriving before the final HTTP event
   assert.equal(el('chat-live').hidden, false);
   assert.equal(el('steve-affect').hidden, false);
-  assert.equal(el('steve-valence-meter').value, 0.53);
-  assert.equal(el('steve-arousal-value').textContent, '0.41');
-  assert.equal(el('steve-irritation-value').textContent, '0.05');
+  assert.equal(el('steve-joy-meter').value, 0.68);
+  assert.equal(el('steve-excitement-value').textContent, '0.41');
+  assert.equal(el('steve-anger-value').textContent, '0.02');
   emit('done', { ok: true, pose: 'happy', gateDecision: 'ACCEPT', receipt: { finishReason: 'stop' }, brain,
     reasoningSummary: 'Consider a hoodie bit.', traceId: 'hoodie' });
   controller.close(); await pending;

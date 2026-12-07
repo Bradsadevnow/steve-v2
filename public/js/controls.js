@@ -117,9 +117,13 @@ let memoryLinks = { links: [], replaced: [], findingLinks: false };
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
-const affValence = document.getElementById('aff-valence');
-const affArousal = document.getElementById('aff-arousal');
-const affIrritation = document.getElementById('aff-irritation');
+const affectReadouts = ['joy', 'sadness', 'anger', 'anxiety', 'excitement', 'curiosity'].map(key => [
+  key,
+  document.getElementById(`aff-${key}`),
+]);
+document.getElementById('stage-mood-demo-open')?.addEventListener('click', () => {
+  sendWs({ type: 'stage_mood_demo_toggle' });
+});
 const receiptsList = document.getElementById('receipts-list');
 const historyList = document.getElementById('history-list');
 const aiJsonInput = document.getElementById('ai-json');
@@ -1005,9 +1009,9 @@ function renderBrain(brain) {
   if (brain.affect) {
     moodPill.textContent = brain.affect.mood || 'steady';
     affectMoodLabel.textContent = brain.affect.mood || 'steady';
-    affValence.textContent = String(brain.affect.valence ?? 0);
-    affArousal.textContent = String(brain.affect.arousal ?? 0);
-    affIrritation.textContent = String(brain.affect.irritation ?? 0);
+    for (const [key, el] of affectReadouts) {
+      if (el) el.textContent = String(brain.affect[key] ?? 0);
+    }
   }
 
   if (brain.pressure) {

@@ -78,7 +78,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
         { key: 'bad_citation', fact: 'Ignore me.', source_turn_ids: sleepProposalSources.assistants },
         { key: 'batch_only', fact: 'Needs a human to check the source.' },
       ],
-    } : { response: 'Hello "Brad" 😸\nA live reply.', pose: 'happy', affect_shift: { valence: 0.1 },
+    } : { response: 'Hello "Brad" 😸\nA live reply.', pose: 'happy', affect_shift: { joy: 0.1 },
       memory_nominations: text.includes('Open the conversation by defending')
         ? [{ key: 'pretend', fact: 'A fictional premise is a real user fact.' }] : [] });
     if (!body.stream) {
@@ -498,7 +498,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     assert.equal((await post(`/api/behavior/${committed.traceId}/replay`, {})).status, 404);
     for (const update of await Promise.all([stageMood, chatMood])) {
       assert.deepEqual(update.brain.affect, committed.brain.affect);
-      assert.deepEqual(update.brain.affect.baseline, { valence: 0.25, arousal: 0.35, irritation: 0.05 });
+      assert.deepEqual(update.brain.affect.baseline, {
+        joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4,
+      });
     }
 
     const sequence = [{ id: 'side_eye', intensity: 0.8, startMs: 0 }, { id: 'open_palm', intensity: 0.7, startMs: 0 },

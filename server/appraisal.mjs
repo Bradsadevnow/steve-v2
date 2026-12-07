@@ -1,3 +1,4 @@
+import { EMOTION_KEYS } from './affect.mjs';
 import { callOpenAiChat, extractJsonProposal } from './llm.mjs';
 import { REACTION_FAMILIES } from './reactions.mjs';
 
@@ -42,7 +43,7 @@ export async function appraiseTurn({ openAi, activity, history, text, signal }) 
 export function shapeAffect(shift, appraisal) {
   const family = families.find(entry => entry.id === appraisal.reaction);
   if (!family) return shift;
-  return Object.fromEntries(['valence', 'arousal', 'irritation'].map(key => [key,
+  return Object.fromEntries(EMOTION_KEYS.map(key => [key,
     0.7 * (shift[key] ?? 0) + 0.3 * (family.influence[key] ?? 0) * appraisal.intensity / 5,
   ]));
 }
