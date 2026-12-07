@@ -21,15 +21,42 @@
 // YouTube video ids are 11 chars of [A-Za-z0-9_-].
 const VIDEO_ID = '^[A-Za-z0-9_-]{11}$';
 
+export const WHIMSY_GENRES = [
+  'creature',
+  'neo_soul',
+  'silent_film_lydian',
+  'bossa_nova_salon',
+  'smoky_jazz',
+  'victorian_tonnetz',
+  'modal_drone',
+  'gamelan_pelog',
+  'vaudeville_waltz',
+  'baroque_chorale',
+  'renaissance_counterpoint',
+  'doowop_ballad',
+  'parlor_ragtime',
+  'blues_twelve_bar',
+  'swing_ballroom',
+  'tango_habanera',
+  'andalusian_flamenco',
+  'klezmer_freygish',
+  'sea_shanty',
+  'sacred_harp',
+  'gospel_shout',
+  'gothic_horror',
+  'raw_chaos',
+];
+
 export const SPEC = {
   task: 'steve_tools',
   domain: 'Steve',
-  description: 'Steve can look things up on the web, read Brad\'s YouTube taste, and drive his own music player. He cannot touch his own mind, and he cannot spend or destroy anything.',
+  description: 'Steve can look things up on the web, read Brad\'s YouTube taste, drive his own music player, and compose stage bed music with The Whimsy Machine. He cannot touch his own mind, and he cannot spend or destroy anything.',
 
   // Canonical state the gate may write, plus the read surfaces the edge verbs name.
-  // `player` is Steve's own music deck. `web` and `youtube` are read-only labels
-  // (edge explorers name them as `what`; no verb writes them).
-  state_scope: ['player/*', 'web', 'youtube'],
+  // `player` is Steve's own music deck. `whimsy` is his stage bed music engine.
+  // `web` and `youtube` are read-only labels (edge explorers name them as `what`;
+  // no verb writes them).
+  state_scope: ['player/*', 'whimsy/*', 'web', 'youtube'],
 
   groups: { crew: {} },
   principals: {
@@ -43,7 +70,11 @@ export const SPEC = {
   policy: [
     {
       id: 'steve-day-to-day', effect: 'allow', to: ['group:crew'],
-      verbs: ['clock', 'web_search', 'youtube_lookup', 'music_play', 'music_pause', 'music_skip', 'music_queue', 'music_volume'],
+      verbs: [
+        'clock', 'web_search', 'youtube_lookup',
+        'music_play', 'music_pause', 'music_skip', 'music_queue', 'music_volume',
+        'whimsy_play', 'whimsy_stop', 'whimsy_volume',
+      ],
     },
   ],
 
@@ -55,6 +86,8 @@ export const SPEC = {
     { name: 'volume_floor', scope: 'player/*', field: 'volume', op: '>=', vs_value: 0 },
     { name: 'volume_ceiling', scope: 'player/*', field: 'volume', op: '<=', vs_value: 100 },
     { name: 'queue_capped', scope: 'player/*', field: 'queue_count', op: '<=', vs_value: 50 },
+    { name: 'whimsy_volume_floor', scope: 'whimsy/*', field: 'volume', op: '>=', vs_value: 0 },
+    { name: 'whimsy_volume_ceiling', scope: 'whimsy/*', field: 'volume', op: '<=', vs_value: 100 },
   ],
 
   verbs: {
@@ -97,6 +130,20 @@ export const SPEC = {
       label: 'Set the volume', permitted: true, writes: true,
       what: 'player/deck', args: { level: { type: 'int', min: 0, max: 100 } },
     },
+
+    // INTERIOR WRITES (The Whimsy Machine bed music on /stage).
+    whimsy_play: {
+      label: 'Compose and play stage bed music', permitted: true, writes: true,
+      what: 'whimsy/bed', args: { phrase: { type: 'str', pattern: '.*\\S.*', max_len: 120 }, genre: { type: 'str', enum: WHIMSY_GENRES } },
+    },
+    whimsy_stop: {
+      label: 'Stop the stage bed music', permitted: true, writes: true,
+      what: 'whimsy/bed', args: {},
+    },
+    whimsy_volume: {
+      label: 'Set stage bed music volume', permitted: true, writes: true,
+      what: 'whimsy/bed', args: { level: { type: 'int', min: 0, max: 100 } },
+    },
   },
 };
 
@@ -120,14 +167,21 @@ export const TOOLMETA = {
   music_skip: { kind: 'act_reversible', source: null },
   music_queue: { kind: 'act_reversible', source: null },
   music_volume: { kind: 'act_reversible', source: null },
+  whimsy_play: { kind: 'act_reversible', source: null },
+  whimsy_stop: { kind: 'act_reversible', source: null },
+  whimsy_volume: { kind: 'act_reversible', source: null },
 };
 
 /** Fresh canonical tool state. In-memory for now; persisted under data/ later. */
 export function seed() {
-  return { player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } } };
+  return {
+    player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } },
+    whimsy: { bed: { playing: false, phrase: '', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, updatedAt: 0 } },
+  };
 }
 
 const deck = (state) => state.player.deck;
+const whimsy = (state) => state.whimsy.bed;
 
 /** The verbs. Plain functions over canonical state; only the gate may call them.
  * None validates anything — the gate already did. Each reversible write returns
@@ -173,5 +227,29 @@ export const VERBS = {
     const undo = { volume: d.volume };
     d.volume = a.level;
     return { volume: d.volume, undo };
+  },
+
+  whimsy_play: (state, what, a) => {
+    const w = whimsy(state);
+    const undo = { target: 'whimsy', playing: w.playing, phrase: w.phrase, genre: w.genre, updatedAt: w.updatedAt };
+    w.playing = true;
+    w.phrase = a.phrase.trim();
+    w.genre = a.genre;
+    w.updatedAt = Date.now();
+    return { playing: true, phrase: w.phrase, genre: w.genre, undo };
+  },
+  whimsy_stop: (state) => {
+    const w = whimsy(state);
+    const undo = { target: 'whimsy', playing: w.playing, updatedAt: w.updatedAt };
+    w.playing = false;
+    w.updatedAt = Date.now();
+    return { playing: false, undo };
+  },
+  whimsy_volume: (state, what, a) => {
+    const w = whimsy(state);
+    const undo = { target: 'whimsy', volume: w.volume, updatedAt: w.updatedAt };
+    w.volume = a.level;
+    w.updatedAt = Date.now();
+    return { volume: w.volume, undo };
   },
 };

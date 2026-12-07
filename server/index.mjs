@@ -47,7 +47,7 @@ import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
-import { applyDeckAction, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
+import { applyDeckAction, applyWhimsyAction, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
@@ -113,6 +113,15 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.lol': 'text/plain; charset=utf-8',
+  '.mal': 'text/plain; charset=utf-8',
+  '.bf': 'text/plain; charset=utf-8',
+  '.bfg': 'text/plain; charset=utf-8',
+  '.piet': 'text/plain; charset=utf-8',
+  '.frac': 'text/plain; charset=utf-8',
+  '.spl': 'text/plain; charset=utf-8',
+  '.i': 'text/plain; charset=utf-8',
+  '.ni': 'text/plain; charset=utf-8',
 };
 
 const state = {
@@ -628,6 +637,11 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && pathname === '/api/tools/deck') {
         const payload = await readJsonBody(req);
         const state = applyDeckAction('main', payload);
+        return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
+      }
+      if (req.method === 'POST' && pathname === '/api/tools/whimsy') {
+        const payload = await readJsonBody(req);
+        const state = applyWhimsyAction('main', payload);
         return sendJson(res, 200, { ok: true, ...state, receipts: listToolReceipts(20) });
       }
       if (req.method === 'POST' && pathname === '/api/tools/undo') {
@@ -1201,6 +1215,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: '/ws' });
+onWhimsyChange((whimsy) => broadcast({ type: 'whimsy_state', whimsy }));
 
 wss.on('connection', (ws) => {
   ws.role = 'unknown';
@@ -1239,6 +1254,9 @@ wss.on('connection', (ws) => {
       }
       if (ws.role === 'stage' && stageListeningTurn !== null) {
         ws.send(JSON.stringify({ type: 'stage_listening', active: true, turnId: stageListeningTurn }));
+      }
+      if (ws.role === 'stage' || ws.role === 'controls') {
+        ws.send(JSON.stringify({ type: 'whimsy_state', whimsy: toolState().whimsy }));
       }
       stagePerformance.notify();
       return;

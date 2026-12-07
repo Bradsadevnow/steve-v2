@@ -1668,7 +1668,16 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .tools-receipt-line { margin-top: 4px; font-family: ui-monospace, "Cascadia Code", monospace; font-size: .74rem; color: var(--muted); word-break: break-word; }
 .tools-receipt-body { margin: 6px 0 0; font-size: .82rem; color: var(--text); }
 
-.tools-deck-card, .tools-attestation-card { margin-bottom: 12px; }
+.tools-deck-card, .tools-whimsy-card, .tools-attestation-card { margin-bottom: 12px; }
+.tools-whimsy-card { transition: border-color .25s ease, box-shadow .25s ease; }
+.tools-whimsy-card[data-playing="true"] { border-color: #c992d8; box-shadow: 0 0 22px #c9a6ff24, inset 0 0 12px #ff74c814; }
+.tools-whimsy-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tools-whimsy-form input { flex: 2 1 200px; min-width: 0; padding: 6px 10px; font-size: .84rem; }
+.tools-whimsy-form select { flex: 1 1 160px; min-width: 0; padding: 6px 8px; font-size: .82rem; }
+.tools-whimsy-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tools-whimsy-preset { border-radius: 999px; font-size: .74rem; }
+.tools-whimsy-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.tools-whimsy-check { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; color: var(--text); cursor: pointer; }
 .tools-deck-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .tools-deck-title-wrap { display: flex; align-items: center; gap: 10px; }
 .tools-deck-title-wrap h2 { margin: 0; }
