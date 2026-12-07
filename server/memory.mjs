@@ -321,6 +321,12 @@ export function initMemoryStore() {
       CHECK (from_id <> to_id)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS memory_link_pair ON memory_links(min(from_id, to_id), max(from_id, to_id));
+    -- Memories the link finder has already looked at, so consolidation only catches what was missed.
+    CREATE TABLE IF NOT EXISTS memory_link_passes (
+      memory_id INTEGER PRIMARY KEY REFERENCES ltm_facts(id),
+      source TEXT NOT NULL,
+      checked_at TEXT NOT NULL
+    );
   `);
   if (!db.prepare('SELECT id FROM identity_revisions WHERE generation = 2 LIMIT 1').get()) {
     db.prepare('INSERT INTO identity_revisions (content, created_at, generation) VALUES (?, ?, 2)').run(getIdentityContext(), new Date().toISOString());

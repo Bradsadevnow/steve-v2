@@ -50,7 +50,7 @@ import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
 import { applyDeckAction, applyWhimsyAction, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
-import { addMemoryLink, isSuggestingLinks, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
+import { addMemoryLink, isSuggestingLinks, linkAfterReview, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
 initMemoryStore();
 initAffect();
@@ -74,6 +74,22 @@ function memoryBusyReason() {
   if (isSuggestingLinks()) return 'Steve is finding links.';
   if (isSleepRunning()) return 'Steve is sleeping on his notes.';
   return '';
+}
+
+/**
+ * After a review: once the conversation is fully decided, its new memories get a focused link
+ * pass in the background (suggestions wait for review), then consolidation may start on its own.
+ */
+function linkReviewedConversation(proposalId, indexed) {
+  linkAfterReview(proposalId, { prepare: () => indexed })
+    .then(result => {
+      if (!result) return;
+      if (result.busy) console.log(`Links for conversation #${result.conversation} wait for consolidation: Steve was already finding links.`);
+      else console.log(`Linked conversation #${result.conversation}: ${result.added} suggestion(s) for ${result.memories} new memories.`);
+      if (result.added) broadcastBrain();
+    })
+    .catch(error => console.warn('Linking after review:', error.message))
+    .finally(autoConsolidate);
 }
 
 function updateMemoryIndex() {
@@ -1160,9 +1176,10 @@ const server = http.createServer(async (req, res) => {
       const allowExtraction = isLocalRequest(req) && (!req.headers.origin || req.headers.origin === `http://${req.headers.host}`);
       const result = reviewProposal(body.id, body.decision, { allowExtraction });
       if (result.forbidden) return sendJson(res, 403, { ok: false, error: result.error });
-      if (result.admittedFact) updateMemoryIndex();
+      const indexed = result.admittedFact ? refreshMemoryIndex().catch(error => console.warn('Memory indexing:', error.message)) : null;
       broadcastBrain();
-      if (result.ok) autoConsolidate();
+      if (result.ok && !result.replayed) linkReviewedConversation(result.proposalId, indexed);
+      else if (result.ok) autoConsolidate();
       return sendJson(res, result.ok ? 200 : 400, { ...result, brain: getBrainSnapshot() });
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });

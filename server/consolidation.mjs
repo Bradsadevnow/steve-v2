@@ -6,17 +6,18 @@
 // Nothing here changes a memory, a link, or the identity without review. Dreams are fiction and kept as written.
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
-import { DATA_DIR, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
-import { getAffectState } from './affect.mjs';
-import { searchMemories } from './memory-recall.mjs';
+import { DATA_DIR, getAffectStateForTurns, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
+import { AFFECT_BASELINE, EMOTION_KEYS } from './affect.mjs';
+import { prepareMemoryQuery, searchMemories } from './memory-recall.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
-import { listMemoryLinks, suggestMemoryLinks } from './memory-links.mjs';
+import { listMemoryLinks, suggestMemoryLinks, unlinkedMemoryIds } from './memory-links.mjs';
 import { extendImaginationFromDream, renderImaginationRecord, sampleDreamScenePacket } from './imagination.mjs';
 
 const DREAM_TIMEOUT_MS = 120_000;
 const IDENTITY_TIMEOUT_MS = 180_000;
-const TURN_CHARS = 420;
-const EXCHANGE_CHARS = 3200;
+// Per conversation a dream reads at most EXCHANGE_CHARS, each turn clipped to TURN_CHARS (a run usually covers about 5 conversations).
+const TURN_CHARS = 900;
+const EXCHANGE_CHARS = 12000;
 const RECENT_DREAMS = 6;
 const IDENTITY_MAX = 5000;
 const EMPTY_NOTES = '- No sleep-cycle notes yet.';
@@ -152,9 +153,12 @@ async function execute(runId, config, snapshot, trigger) {
       }
       return { conversations: backlog.length, proposals, ...(errors.length && { errors }) };
     });
+    // Memories are usually linked as soon as their conversation is reviewed; this catches the rest.
     await step(steps, 'links', async () => {
-      if (!scope.firstRun && !scope.memories.length) return { skipped: 'No new memories to link.' };
-      return { added: (await suggestMemoryLinks({ focusIds: scope.firstRun ? null : scope.memories })).added };
+      const unlinked = unlinkedMemoryIds();
+      if (!unlinked.length) return { skipped: 'Every memory has already been through a link pass.' };
+      const result = await suggestMemoryLinks({ focusIds: unlinked, source: 'consolidation' });
+      return result.busy ? { skipped: 'Steve was already finding links.' } : { added: result.added, caughtUp: unlinked.length };
     });
     let dreamResult = null;
     await step(steps, 'dream', async () => {
@@ -188,6 +192,7 @@ async function execute(runId, config, snapshot, trigger) {
 const dreamPrompt = [
   'Write one fictional dream in Steve’s first-person voice. Steve is an AI co-host; this is the dream he has after these conversations.',
   'Anchor the dream’s emotional core, dialogue, and turning point in the user conversations and Steve’s personal memories (including older callbacks).',
+  'A memory’s "feeling" is what Steve felt when it was saved. Let the dream’s emotional core follow those feelings rather than inventing a mood.',
   'If an imagination scene packet is provided, use that place, cast, and props as the dream’s physical stage and satirical lens—do not let world lore overshadow what Steve and the user actually talked about.',
   'Start inside a scene. Turn conversation echoes and memories into vivid images, actions, and dialogue. If an earlier dream’s motif fits, let it return changed. Let the ending land without explaining what it means.',
   'Use ordinary conversational English. Aim for about 180 to 320 words, in short paragraphs separated by blank lines.',
@@ -195,59 +200,99 @@ const dreamPrompt = [
   'Return one JSON object: {"title":"short title","dream":"the narrative","motifs":["up to four short motifs"]}.',
 ].join('\n');
 
-function conversationExcerpt(d, id) {
+/**
+ * What the dream reads of one conversation. Each turn is clipped to TURN_CHARS; when the whole
+ * conversation is longer than EXCHANGE_CHARS, turns are taken from both ends inward, so the
+ * opening and the ending always survive and a marker shows where the middle was left out.
+ */
+export function conversationExcerpt(d, id) {
   const archive = d.prepare('SELECT turns_json FROM training_exchanges WHERE id = ?').get(id);
   const turns = parse(archive?.turns_json, []);
   const card = turns.find(turn => turn.activity?.context?.summary && turn.activity_id !== 'open_conversation')?.activity.context.summary;
+  const spoken = turns.filter(turn => ['user', 'assistant'].includes(turn.role)).map(turn => {
+    const text = String(turn.content || '').replace(/\s+/gu, ' ').trim();
+    return `${turn.role === 'user' ? 'User' : 'Steve'}: ${text.length > TURN_CHARS ? `${text.slice(0, TURN_CHARS - 1).trimEnd()}…` : text}`;
+  });
+  const head = [];
+  const tail = [];
   let budget = EXCHANGE_CHARS;
-  const lines = [];
-  for (const turn of turns) {
-    if (!['user', 'assistant'].includes(turn.role) || budget <= 0) continue;
-    const text = String(turn.content || '').replace(/\s+/gu, ' ').slice(0, Math.min(TURN_CHARS, budget));
-    budget -= text.length;
-    lines.push(`${turn.role === 'user' ? 'User' : 'Steve'}: ${text}`);
+  for (let front = 0, back = spoken.length - 1, fromFront = true; front <= back; fromFront = !fromFront) {
+    const line = fromFront ? spoken[front] : spoken[back];
+    if (line.length > budget) break;
+    budget -= line.length;
+    if (fromFront) head.push(spoken[front++]);
+    else tail.unshift(spoken[back--]);
   }
+  const skipped = spoken.length - head.length - tail.length;
+  const lines = skipped ? [...head, `(${skipped} turn${skipped === 1 ? '' : 's'} from the middle left out)`, ...tail] : head.concat(tail);
   return { conversation: id, ...(card && { card }), lines, turnIds: turns.map(turn => turn.id) };
 }
 
-function selectDreamMemories(d, turnIds, conversations, { limit = 12 } = {}) {
-  const touched = new Set(d.prepare(`SELECT DISTINCT e.memory_id AS id FROM memory_evidence e JOIN ltm_facts f ON f.id = e.memory_id
+// What Steve felt when a memory was saved: up to two emotions clearly above his resting level.
+export function feelingOf(state) {
+  if (!state || typeof state !== 'object') return null;
+  const lifted = EMOTION_KEYS.map(key => [key, Number(state[key]) - AFFECT_BASELINE[key]])
+    .filter(([, rise]) => Number.isFinite(rise) && rise >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  return lifted.length ? lifted.map(([key]) => key).join(', ') : null;
+}
+
+const DREAM_CALLBACKS = 4;
+const parseList = raw => [].concat(parse(raw, []) ?? []).map(Number);
+
+/**
+ * The memories a dream is built from, in order of priority, so the limit only ever cuts extras:
+ * 1. memories saved from the dreamed conversations,
+ * 2. older memories an approved link joins to them,
+ * 3. up to four callbacks from recall: older memories close in meaning to what was saved, matched
+ *    against the mood of the dreamed turns (not Steve's mood now), Steve's own memories first.
+ * Each carries what Steve felt when it was saved, when that was recorded.
+ */
+export async function selectDreamMemories(d, turnIds, conversations, { limit = 12 } = {}) {
+  const dreamed = new Set(turnIds.map(Number));
+  const rows = ids => (ids.length ? d.prepare(`SELECT id, fact, provenance, affect_json, source_turn_ids FROM ltm_facts
+    WHERE status = 'active' AND id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(JSON.stringify(ids)) : []);
+  const touched = rows(d.prepare(`SELECT DISTINCT e.memory_id AS id FROM memory_evidence e JOIN ltm_facts f ON f.id = e.memory_id
     WHERE f.status = 'active' AND e.turn_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(turnIds)).map(row => row.id));
-  const linked = new Set(touched);
+  const touchedIds = new Set(touched.map(row => row.id));
+  const linkedIds = [];
   for (const link of listMemoryLinks().filter(link => link.status === 'approved')) {
-    if (touched.has(link.from)) linked.add(link.to);
-    if (touched.has(link.to)) linked.add(link.from);
+    const other = touchedIds.has(link.from) ? link.to : touchedIds.has(link.to) ? link.from : null;
+    if (other != null && !touchedIds.has(other) && !linkedIds.includes(other)) linkedIds.push(other);
   }
-  const byId = new Map();
-  if (linked.size) {
-    for (const row of d.prepare('SELECT id, fact, provenance FROM ltm_facts WHERE status = \'active\' AND id IN (SELECT value FROM json_each(?))')
-      .all(JSON.stringify([...linked]))) {
-      byId.set(row.id, { id: row.id, fact: row.fact, provenance: row.provenance, olderMemory: !touched.has(row.id) });
+  const entry = (row, extra) => {
+    const feeling = feelingOf(parse(row.affect_json, null));
+    return { id: row.id, fact: row.fact, provenance: row.provenance, ...extra, ...(feeling && { feeling }) };
+  };
+  const picked = [
+    ...touched.map(row => entry(row, { olderMemory: false })),
+    ...rows(linkedIds).map(row => entry(row, { olderMemory: true, linked: true })),
+  ].slice(0, limit);
+
+  const room = Math.min(DREAM_CALLBACKS, limit - picked.length);
+  if (room > 0) {
+    // Ask recall with what was worth keeping (and any activity card), not the whole transcript.
+    const cards = conversations.map(c => c.card || '').filter(Boolean);
+    const queryText = [...cards, ...touched.map(row => row.fact)].join(' ').trim()
+      || conversations.flatMap(c => c.lines.filter(line => line.startsWith('User:'))).join(' ');
+    if (queryText.trim()) {
+      const vector = await prepareMemoryQuery(queryText).catch(() => null);
+      const mood = getAffectStateForTurns(turnIds);
+      const taken = new Set(picked.map(item => item.id));
+      const found = searchMemories(queryText, {}, vector, mood).memories
+        .filter(memory => !taken.has(memory.id) && !parseList(memory.source_turn_ids).some(id => dreamed.has(id)));
+      // Stable sort: Steve's own memories first, recall's order otherwise.
+      found.sort((a, b) => Number(b.provenance === 'steve_self') - Number(a.provenance === 'steve_self'));
+      for (const memory of found.slice(0, room)) picked.push(entry(memory, { olderMemory: true, callback: true }));
     }
   }
-  // Tier 3: pull up to 4 semantic / mood-congruent callbacks (favoring steve_self & older facts)
-  const queryText = conversations.flatMap(c => [c.card || '', ...c.lines]).join(' ');
-  if (byId.size < limit && queryText.trim()) {
-    try {
-      const hits = searchMemories(queryText, {}, null, getAffectState());
-      let added = 0;
-      for (const hit of hits) {
-        const m = hit?.memory;
-        if (!m || byId.has(m.id)) continue;
-        byId.set(m.id, { id: m.id, fact: m.fact, provenance: m.provenance, olderMemory: true, callback: true });
-        added++;
-        if (byId.size >= limit || added >= 4) break;
-      }
-    } catch { /* fallback cleanly if recall index unavailable */ }
-  }
-  return [...byId.values()].slice(0, limit);
+  return picked;
 }
 
 async function writeRunDream(runId, exchangeIds, config) {
   const d = getDb();
   const conversations = exchangeIds.map(id => conversationExcerpt(d, id));
   const turnIds = conversations.flatMap(item => item.turnIds);
-  const memories = selectDreamMemories(d, turnIds, conversations);
+  const memories = await selectDreamMemories(d, turnIds, conversations);
   const earlierDreams = d.prepare(`SELECT title, motifs_json FROM dreams WHERE title IS NOT NULL ORDER BY id DESC LIMIT ?`).all(RECENT_DREAMS)
     .map(row => ({ title: row.title, motifs: parse(row.motifs_json, []) }));
   const queryText = [

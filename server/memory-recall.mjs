@@ -2,7 +2,7 @@ import { emotionSimilarity } from './affect.mjs';
 import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 
-const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use want was were what when where which who why will with would you your'.split(' '));
+const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use user want was were what when where which who why will with would you your'.split(' '));
 
 function terms(text) {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word => !STOP_WORDS.has(word)) || []);
@@ -99,26 +99,27 @@ function memoryText(row) {
   return `${label}. ${row.fact}`;
 }
 
-let indexing = false;
+let indexing = null;
 
-export async function refreshMemoryIndex() {
-  if (indexing || !hasVectorSearch()) return;
-  indexing = true;
-  try {
-    const db = getDb();
-    const missing = db.prepare(`SELECT f.* FROM ltm_facts f LEFT JOIN memory_vectors v ON v.memory_id = f.id AND v.model = ?
-      WHERE f.generation = 2 AND f.status = 'active' AND v.memory_id IS NULL ORDER BY f.id`);
-    const insert = db.prepare(`INSERT INTO memory_vectors (memory_id, model, embedding) VALUES (?, ?, ?)
-      ON CONFLICT(memory_id) DO UPDATE SET model = excluded.model, embedding = excluded.embedding`);
-    while (true) {
-      const memory = missing.get(EMBEDDING_VERSION);
-      if (!memory) return;
-      const vector = await embedMemoryText(memoryText(memory));
-      if (!vector) return;
-      insert.run(memory.id, EMBEDDING_VERSION, vector);
-    }
-  } finally {
-    indexing = false;
+/** Index active memories that have no embedding yet. A call while indexing waits for that run. */
+export function refreshMemoryIndex() {
+  if (!hasVectorSearch()) return Promise.resolve();
+  indexing ??= indexMissing().finally(() => { indexing = null; });
+  return indexing;
+}
+
+async function indexMissing() {
+  const db = getDb();
+  const missing = db.prepare(`SELECT f.* FROM ltm_facts f LEFT JOIN memory_vectors v ON v.memory_id = f.id AND v.model = ?
+    WHERE f.generation = 2 AND f.status = 'active' AND v.memory_id IS NULL ORDER BY f.id`);
+  const insert = db.prepare(`INSERT INTO memory_vectors (memory_id, model, embedding) VALUES (?, ?, ?)
+    ON CONFLICT(memory_id) DO UPDATE SET model = excluded.model, embedding = excluded.embedding`);
+  while (true) {
+    const memory = missing.get(EMBEDDING_VERSION);
+    if (!memory) return;
+    const vector = await embedMemoryText(memoryText(memory));
+    if (!vector) return;
+    insert.run(memory.id, EMBEDDING_VERSION, vector);
   }
 }
 

@@ -25,6 +25,14 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 
 ## Session log
 
+### Session 10: 2026-12-07: Memory reset and links after review
+
+- **Brad's request:** his memories were wiped and rebuilt, and link-finding moved out of consolidation to run after each reviewed conversation.
+- **Reset (real data, at Brad's request):** snapshot `before memory reset` first. Cleared `ltm_facts`, links, suggestions, evidence, vectors, extraction records, the one consolidation run and its rejected identity proposal. Re-extracted all 9 conversations, then deleted #3–#10 at Brad's request because they predate six-emotion moods. #11 remained; Brad approved its 4 memories under the old server code, so they carry moods but have not been through a link pass (consolidation's catch-up will take them).
+- **Links:** `linkAfterReview` in `memory-links.mjs`, started from `/api/proposals/review` (not on replays; one pass per conversation at a time) after the new memories are indexed. `memory_link_passes` records which memories the finder has looked at; consolidation's links step now only handles memories without a record. `refreshMemoryIndex` returns the in-flight run instead of returning early.
+- **Dreams (`selectDreamMemories` in `consolidation.mjs`):** callbacks had never worked (it iterated `searchMemories`' result object, and a silent `catch` hid the error); a busy conversation could lose its own memories to the 12-memory limit. Now ordered own → linked → up to 4 callbacks (meaning search via `prepareMemoryQuery`, the dreamed turns' peak mood, Steve's own first, none from the dreamed turns), each with a `feeling`. "user" joined recall's stop words, because every memory about Brad starts with "The user". The dream transcript was 3,200 characters filled from the start (conversation #11 lost its last 9 of 22 turns); now 12,000 per conversation, turns clipped at 900, filled from both ends with a marker for any skipped middle (#11 now fits whole, 9,692 characters, checked on a database copy). 190 tests; no live dream was run.
+- **Verified:** 188 tests. Live on a throwaway copy of the database with the real model: approving conversation #11's memories produced 3 sensible links among the 4; the copy also exposed that replayed approvals each started a pass (fixed, rechecked live). Tuning the prompt on a larger library is not done.
+
 ### Session 9: 2026-12-07: Search with pictures, the rickroll, and per-turn tool cards
 
 - **Brad's decision:** Steve only needs web search, plus the rickroll. `steve-boundary.mjs` now permits just `web_search` and `rickroll`; every other verb stays declared with `permitted: false`. Tests that exercise gate machinery through those verbs use a test-only copy of the boundary with every verb on.
