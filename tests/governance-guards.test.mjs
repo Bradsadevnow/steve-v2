@@ -889,3 +889,55 @@ test('admitFact captures 6-emotion snapshot and searchMemories ranks mood-congru
   const stored = memory.getDb().prepare('SELECT affect_json FROM ltm_facts WHERE id = ?').get(lateApproved.id);
   assert.deepEqual(JSON.parse(stored.affect_json), anxious);
 });
+
+test('memories approved after Sleep carry the peak feeling of their turns, not the sleep reset', async (t) => {
+  const root = makeTempWorkspace();
+  const memory = await import(pathToFileURL(path.join(root, 'server/memory.mjs')).href);
+  const affect = await import(pathToFileURL(path.join(root, 'server/affect.mjs')).href);
+  t.after(() => {
+    try { memory.getDb().close(); } catch { /* ignore */ }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  memory.initMemoryStore();
+  affect.initAffect();
+
+  const turn = content => memory.appendStmTurn({ role: 'user', content }).id;
+  const [t1, t2, t3, t4, t5] = ['The mic died mid-stream', 'Still mad about it', 'ok calming down', 'chat was nice', 'old turn'].map(turn);
+  const angry = { joy: 0.1, sadness: 0.1, anger: 0.75, anxiety: 0.3, excitement: 0.3, curiosity: 0.3 };
+  const cooling = { joy: 0.3, sadness: 0.06, anger: 0.2, anxiety: 0.1, excitement: 0.25, curiosity: 0.4 };
+  const shift = (state, ids) => memory.recordAffectEvent({ kind: 'signal.shift', cause: 'interaction_modulation', delta: {}, resultingState: state, sourceTurnIds: ids });
+  shift(angry, [t1, t2]);
+  shift(cooling, [t3, t4]);
+  memory.recordAffectEvent({ kind: 'signal.shift', cause: 'interaction_modulation', delta: {}, resultingState: { valence: -0.5, arousal: 0.7, irritation: 0.8 }, sourceTurnIds: [t5] });
+  affect.resetAffectOnSleep({ sourceTurnIds: [t1, t2, t3, t4, t5], sourceScope: 'consolidation_batch' });
+
+  const approveWith = (key, sourceTurnIds, sourceScope = 'turns') => {
+    const staged = memory.stageMemoryProposal({ key, fact: `${key} happened.`, provenance: 'sleep_extracted', sourceTurnIds, sourceScope });
+    const result = memory.reviewProposal(staged.id, 'approved');
+    assert.equal(result.ok, true);
+    const row = memory.getDb().prepare('SELECT affect_json FROM ltm_facts WHERE id = ?').get(result.admittedFact.id);
+    return row.affect_json ? JSON.parse(row.affect_json) : null;
+  };
+
+  assert.deepEqual(approveWith('mic_died', [t1]), angry, 'cited turn keeps its own feeling, not the baseline reset');
+  assert.deepEqual(approveWith('whole_night', [t1, t2, t3, t4], 'consolidation_batch'), angry, 'a batch keeps its strongest feeling');
+  assert.deepEqual(approveWith('calm_bit', [t4]), cooling);
+  assert.equal(approveWith('legacy_turn', [t5]), null, 'old-format moods and the reset alone leave no stamp');
+});
+
+test('mood similarity tells different feelings apart', async (t) => {
+  const root = makeTempWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { emotionSimilarity, AFFECT_BASELINE: calm } = await import(pathToFileURL(path.join(root, 'server/affect.mjs')).href);
+  const angry = { ...calm, anger: 0.7, joy: 0.1 };
+  const sad = { ...calm, sadness: 0.7, joy: 0.1 };
+  const hyped = { ...calm, joy: 0.8, excitement: 0.8 };
+  const irked = { ...calm, anger: 0.25 };
+  assert.equal(emotionSimilarity(calm, calm), 1);
+  for (const [a, b] of [[calm, hyped], [calm, angry], [angry, sad], [angry, hyped]]) {
+    assert.ok(emotionSimilarity(a, b) < 0.2, `far moods stay far (${emotionSimilarity(a, b)})`);
+  }
+  assert.ok(emotionSimilarity(irked, calm) > 0.6, 'a small shift still resembles calm');
+  assert.ok(emotionSimilarity(irked, angry) > emotionSimilarity(sad, angry), 'irritation is closer to anger than sadness is');
+  assert.equal(emotionSimilarity(calm, { valence: 0.2 }), 0, 'old-format moods match nothing');
+});

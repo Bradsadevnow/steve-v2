@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 import { migrateActivitySchema, sourceLineage, withLineage } from './provenance.mjs';
+// Circular with affect.mjs, which is safe: these are only read inside functions, never at load time.
+import { AFFECT_BASELINE, EMOTION_KEYS } from './affect.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -921,22 +923,26 @@ function saveLineage(table, id, sourceTurnIds, scope) {
     .run(...lineageValues(lineage), id);
 }
 
+// The mood a memory carries: Steve's strongest feeling across the turns it came from.
+// Sleep's reset back to baseline is tied to every turn it consolidates, so it never counts;
+// neither do pre-6-emotion records. No usable record for the cited turns means no stamp.
 export function getAffectStateForTurns(turnIds = []) {
-  const wanted = new Set((turnIds || []).map(Number).filter(Number.isFinite));
-  if (!wanted.size) return getLatestAffectState();
-  const d = getDb();
-  const rows = d.prepare(`SELECT source_turn_ids, resulting_state_json FROM affect_events ORDER BY id DESC LIMIT 200`).all();
+  const wanted = [...new Set((turnIds || []).map(Number).filter(Number.isSafeInteger))];
+  if (!wanted.length) return getLatestAffectState();
+  const rows = getDb().prepare(`SELECT e.resulting_state_json FROM affect_events e
+    WHERE e.cause != 'sleep_consolidation_reset'
+      AND EXISTS (SELECT 1 FROM json_each(e.source_turn_ids) j WHERE j.value IN (${wanted.map(() => '?').join(',')}))
+    ORDER BY e.id`).all(...wanted);
+  let peak = null;
+  let peakStrength = -1;
   for (const row of rows) {
-    try {
-      const ids = JSON.parse(row.source_turn_ids || '[]');
-      if (Array.isArray(ids) && ids.some(id => wanted.has(Number(id)))) {
-        return JSON.parse(row.resulting_state_json);
-      }
-    } catch {
-      // Ignore malformed rows
-    }
+    let state;
+    try { state = JSON.parse(row.resulting_state_json); } catch { continue; }
+    if (!state || !EMOTION_KEYS.every(key => Number.isFinite(state[key]))) continue;
+    const strength = EMOTION_KEYS.reduce((sum, key) => sum + Math.abs(state[key] - AFFECT_BASELINE[key]), 0);
+    if (strength >= peakStrength) { peak = state; peakStrength = strength; }
   }
-  return getLatestAffectState();
+  return peak;
 }
 
 export function getLatestAffectState() {

@@ -4,12 +4,13 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-07. Checkout `main` at `6d3167f` plus working-tree updates (bottom-left Whimsy badge, Whimsy Mute toggle, and `Card round` starter).
+Last updated: 2026-12-07. Checkout `main` at `adbf1aa` plus working-tree updates (Card round cockpit controls and art in progress; memory mood-stamp fix).
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
+| `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 (Session 8) | 173/173 passed after the memory mood-stamp and mood-similarity fix. The two new tests fail on the previous code. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 | 171/171 passed across all suites after `actorId` cast routing (`girl.vrm`), Stage UI declutter, unified **Dreams & Imagination**, `imagination_dream_nodes` + `imagination_revisions`, remix-only live extension, and memory-first dream construction. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-06 | 170/170 passed across all suites after `card_round`, 6-emotion affect, `getAffectStateForTurns`, Whimsy modulation, and Stage UI updates. Integration checks used isolated temp workspaces and mocked providers. |
 | `node --test tests/cockpit.test.mjs tests/whimsy.test.mjs`, 2026-12-06 | 27/27 passed after adding the Whimsy **Mute / Unmute** toggle. |
@@ -23,6 +24,12 @@ Interactive live browser checks (Card round dialogue, 6-emotion visual inspectio
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 8: 2026-12-07: Memories keep the feeling they were made in
+
+- **Bug:** Sleep resets mood to baseline with an `affect_event` tied to every consolidated turn, and `getAffectStateForTurns()` took the newest matching event, so every memory approved in review was stamped with the resting mood. A read-only check of the real DB found 0 of 29 active memories with `affect_json` (all predate 6-emotion), so mood-congruent recall had no effect yet.
+- **Fix:** `getAffectStateForTurns()` (`server/memory.mjs`) now takes the peak 6-emotion state across the cited turns, skips `sleep_consolidation_reset` and legacy 3-axis records, and returns no stamp when none qualify. `emotionSimilarity()` (`server/affect.mjs`) is now distance-based (calm vs hyped went from 0.91 to under 0.2). Brad treats current memories as disposable while tuning, so there is no backfill.
+- **Unverified:** a real chat → Sleep → review loop with live GPT; Brad runs it next.
 
 ### Session 7: 2026-12-07: Multi-actor cast (`girl.vrm`), Stage declutter, unified Dreams & Imagination, and memory-first dreams
 

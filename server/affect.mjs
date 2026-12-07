@@ -107,21 +107,21 @@ export function getAffectMoodLabel() {
   return 'steady';
 }
 
+// How alike two moods feel, 1 = the same, 0 = far apart. Straight-line distance across the six
+// emotions, so calm vs hyped or angry vs sad land far apart. (Comparing raw values by angle
+// called calm and hyped 91% alike, because the resting mood is above zero everywhere.)
+// MOOD_FAR is how far apart counts as no resemblance: one emotion swinging ~0.8.
+const MOOD_FAR = 0.8;
 export function emotionSimilarity(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return 0;
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
+  let sumSq = 0;
   let hasAny = false;
   for (const key of EMOTION_KEYS) {
     if (a[key] === undefined || b[key] === undefined) continue;
-    const va = clamp(finiteNum(a[key], 0), 0, 1);
-    const vb = clamp(finiteNum(b[key], 0), 0, 1);
-    dot += va * vb;
-    normA += va * va;
-    normB += vb * vb;
+    const diff = clamp(finiteNum(a[key], 0), 0, 1) - clamp(finiteNum(b[key], 0), 0, 1);
+    sumSq += diff * diff;
     hasAny = true;
   }
-  if (!hasAny || normA === 0 || normB === 0) return 0;
-  return clamp(dot / Math.sqrt(normA * normB), 0, 1);
+  if (!hasAny) return 0;
+  return round2(clamp(1 - Math.sqrt(sumSq) / MOOD_FAR, 0, 1));
 }
