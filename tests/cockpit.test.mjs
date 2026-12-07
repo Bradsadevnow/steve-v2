@@ -1218,3 +1218,64 @@ test('ToolsPanel renders Whimsy bed music state and posts /api/tools/whimsy', as
     globalThis.fetch = original;
   }
 });
+
+test('the Mood Prism and Emotional Universe draw Steve\'s mood without changing it', async () => {
+  const { MoodPrism } = await import('../public/js/mood-prism.js');
+  const { MoodUniverse, moodName, peaksOf } = await import('../public/js/mood-universe.js');
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const doc = { getElementById: get, createElement: () => new Element() };
+  const calm = { joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 };
+  const point = (state, extra = {}) => ({ id: 1, at: '2026-12-07T20:00:00Z', sleep: false, state, delta: { joy: 0.3 }, heard: '', said: '', ...extra });
+  const hyped = { ...calm, joy: 0.8, excitement: 0.75 };
+  const angry = { ...calm, anger: 0.7 };
+
+  const prism = new MoodPrism(doc);
+  assert.match(get('mood-prism').innerHTML, /prism-holo/);
+  prism.update(hyped);
+  assert.match(get('mood-prism')['aria-label'], /Joy 0\.80/);
+
+  assert.equal(moodName(hyped), 'hyped');
+  assert.equal(moodName(angry), 'irritated');
+  assert.equal(moodName(calm), 'steady');
+  const history = [point(calm), point(hyped, { heard: 'You did <it>!', said: 'We did it!' }), point(angry), point(calm, { sleep: true })];
+  assert.deepEqual(peaksOf(history, 'joy'), [1]);
+  assert.deepEqual(peaksOf(history, 'anger'), [2]);
+
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    calls.push(url);
+    return { ok: true, text: async () => JSON.stringify({ ok: true, points: history }) };
+  };
+  try {
+    const universe = new MoodUniverse(doc);
+    await universe.open();
+    assert.deepEqual(calls, ['/api/affect/history?limit=240']);
+    const chart = () => get('mood-universe-chart').innerHTML;
+    assert.match(chart(), /universe-band/, 'the river is the default view');
+    assert.doesNotMatch(chart(), /spaghetti-line/, 'Rainbow Spaghetti stays hidden until asked for');
+    assert.match(chart(), /slept/);
+    assert.match(chart(), /universe-peak/);
+    assert.equal(get('mood-universe-scrubber').value, '3', 'the scrubber starts at the latest point');
+
+    get('mood-universe-spaghetti').listeners.click();
+    assert.match(chart(), /spaghetti-line/);
+    assert.equal(get('mood-universe-spaghetti')['aria-pressed'], 'true');
+    assert.equal((chart().match(/spaghetti-line/g) || []).length, 6);
+    const angerChip = get('mood-universe-chips').children.find(chip => chip.dataset.emotion === 'anger');
+    angerChip.listeners.click();
+    assert.equal((chart().match(/spaghetti-line/g) || []).length, 5, 'a chip hides its emotion');
+
+    universe.setIndex(1);
+    const readout = get('mood-universe-readout').innerHTML;
+    assert.match(readout, /hyped/);
+    assert.match(readout, /You did &lt;it&gt;!/, 'conversation text is escaped');
+    assert.match(readout, /We did it!/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

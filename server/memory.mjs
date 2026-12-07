@@ -945,6 +945,52 @@ export function getAffectStateForTurns(turnIds = []) {
   return peak;
 }
 
+// Steve's mood over time, oldest first, for the cockpit's Emotional Universe. Read-only.
+// One point per mood record in the 6-emotion shape; Sleep's resets come through marked so the
+// chart can show where he slept. Each point carries a short clip of what was said on that turn.
+export function listAffectHistory(limit = 240) {
+  const d = getDb();
+  const rows = d.prepare(`SELECT id, kind, cause, delta_json, resulting_state_json, created_at, source_turn_ids
+    FROM affect_events ORDER BY id DESC LIMIT ?`).all(Math.max(1, Math.min(1000, Number(limit) || 240)));
+  const turnText = d.prepare('SELECT role, content FROM stm_turns WHERE id = ?');
+  const clip = text => {
+    const flat = String(text || '').replace(/\s+/g, ' ').trim();
+    return flat.length > 160 ? `${flat.slice(0, 159).trimEnd()}…` : flat;
+  };
+  const points = [];
+  for (const row of rows.reverse()) {
+    let state;
+    let delta;
+    let turnIds;
+    try {
+      state = JSON.parse(row.resulting_state_json);
+      delta = JSON.parse(row.delta_json || '{}');
+      turnIds = JSON.parse(row.source_turn_ids || '[]');
+    } catch { continue; }
+    if (!state || !EMOTION_KEYS.every(key => Number.isFinite(state[key]))) continue;
+    const sleep = row.cause === 'sleep_consolidation_reset';
+    let heard = '';
+    let said = '';
+    if (!sleep) {
+      for (const id of Array.isArray(turnIds) ? turnIds : []) {
+        const turn = turnText.get(Number(id));
+        if (turn?.role === 'user') heard = clip(turn.content);
+        if (turn?.role === 'assistant') said = clip(turn.content);
+      }
+    }
+    points.push({
+      id: row.id,
+      at: row.created_at,
+      sleep,
+      state: Object.fromEntries(EMOTION_KEYS.map(key => [key, state[key]])),
+      delta: Object.fromEntries(EMOTION_KEYS.map(key => [key, Number(delta?.[key]) || 0])),
+      heard,
+      said,
+    });
+  }
+  return points;
+}
+
 export function getLatestAffectState() {
   const d = getDb();
   const row = d.prepare(`SELECT resulting_state_json FROM affect_events ORDER BY id DESC LIMIT 1`).get();

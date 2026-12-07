@@ -40,6 +40,7 @@
           <div id="steve-sidebar-body" class="steve-sidebar-body">
             <h2 id="steve-sidebar-title">Steve <span id="steve-mood" class="pill">Connecting…</span></h2>
             <div id="steve-affect" class="steve-affect" role="group" aria-label="Ambient mood" hidden>
+              <button id="mood-prism" class="mood-prism" type="button" aria-label="Open Steve's Emotional Universe" aria-haspopup="dialog"></button>
               <div id="steve-joy" class="steve-stat" hidden>
                 <span class="affect-help"><button id="steve-joy-label" class="affect-help-button" type="button" data-affect-help="joy">Joy</button></span>
                 <meter id="steve-joy-meter" aria-labelledby="steve-joy-label" min="0" max="1" value="0"></meter>
@@ -1129,6 +1130,30 @@
       </section>
     </main>
 
+    <dialog id="mood-universe" class="mood-universe" aria-labelledby="mood-universe-title">
+      <span class="universe-sticker universe-sticker-a" aria-hidden="true"></span>
+      <span class="universe-sticker universe-sticker-b" aria-hidden="true"></span>
+      <span class="universe-sticker universe-sticker-c" aria-hidden="true"></span>
+      <div class="universe-frame">
+        <header class="universe-head">
+          <div>
+            <h2 id="mood-universe-title" class="universe-title">Steve's Emotional Universe</h2>
+            <p class="subtext">His six feelings, turn by turn. Read-only.</p>
+          </div>
+          <div class="universe-views" role="group" aria-label="Chart style">
+            <button id="mood-universe-river" class="universe-view-btn" type="button" aria-pressed="true">Mood river</button>
+            <button id="mood-universe-spaghetti" class="universe-view-btn universe-spaghetti-btn" type="button" aria-pressed="false">🍝 Rainbow Spaghetti</button>
+          </div>
+          <button id="mood-universe-close" class="universe-close" type="button" aria-label="Close">×</button>
+        </header>
+        <div id="mood-universe-chips" class="universe-chips" role="group" aria-label="Show or hide emotions"></div>
+        <div id="mood-universe-chart" class="universe-chart"></div>
+        <p id="mood-universe-status" class="universe-status subtext" role="status"></p>
+        <label class="universe-scrub"><span class="field-label">Scrub through his mood</span>
+          <input id="mood-universe-scrubber" type="range" min="0" max="0" step="1" value="0"></label>
+        <div id="mood-universe-readout" class="universe-readout" aria-live="polite"></div>
+      </div>
+    </dialog>
     <dialog id="premise-editor" class="premise-editor" aria-labelledby="premise-editor-title">
       <header class="premise-editor-header">
         <div>

@@ -941,3 +941,31 @@ test('mood similarity tells different feelings apart', async (t) => {
   assert.ok(emotionSimilarity(irked, angry) > emotionSimilarity(sad, angry), 'irritation is closer to anger than sadness is');
   assert.equal(emotionSimilarity(calm, { valence: 0.2 }), 0, 'old-format moods match nothing');
 });
+
+test('mood history lists 6-emotion points with what was said, marks Sleep, and skips old-format moods', async (t) => {
+  const root = makeTempWorkspace();
+  const memory = await import(pathToFileURL(path.join(root, 'server/memory.mjs')).href);
+  const affect = await import(pathToFileURL(path.join(root, 'server/affect.mjs')).href);
+  t.after(() => {
+    try { memory.getDb().close(); } catch { /* ignore */ }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  memory.initMemoryStore();
+  affect.initAffect();
+  memory.recordAffectEvent({ kind: 'signal.shift', cause: 'old', delta: {}, resultingState: { valence: 0.2, arousal: 0.4, irritation: 0 } });
+  const asked = memory.appendStmTurn({ role: 'user', content: 'Did the   mic\nwork?' });
+  const answered = memory.appendStmTurn({ role: 'assistant', content: `Purrfectly! ${'meow '.repeat(60)}` });
+  affect.applyAffectShift({ joy: 0.3, excitement: 0.2 }, 'interaction_modulation', { sourceTurnIds: [asked.id, answered.id] });
+  affect.resetAffectOnSleep({ sourceTurnIds: [asked.id, answered.id] });
+
+  const points = memory.listAffectHistory();
+  assert.equal(points.length, 2, 'the old 3-axis record is left out');
+  assert.equal(points[0].heard, 'Did the mic work?');
+  assert.match(points[0].said, /^Purrfectly! meow/);
+  assert.ok(points[0].said.length <= 160 && points[0].said.endsWith('…'));
+  assert.equal(points[0].delta.joy, 0.3);
+  assert.ok(points[0].state.joy > affect.AFFECT_BASELINE.joy);
+  assert.equal(points[1].sleep, true);
+  assert.equal(points[1].said, '', 'Sleep carries no conversation clip');
+  assert.deepEqual(points[1].state, { ...affect.AFFECT_BASELINE });
+});

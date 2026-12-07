@@ -26,6 +26,7 @@ import {
   reviewProposal,
   saveLlmConfig,
   supersedeFactById,
+  listAffectHistory,
 } from './memory.mjs';
 import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
@@ -623,6 +624,13 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
+  }
+  if (req.method === 'GET' && pathname === '/api/affect/history') {
+    // Conversation clips ride along, so this stays on this computer like the tools controls.
+    if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return sendJson(res, 403, { ok: false, error: 'Mood history is available locally.' });
+    }
+    return sendJson(res, 200, { ok: true, points: listAffectHistory(Number(reqUrl.searchParams.get('limit')) || 240) });
   }
   if (pathname.startsWith('/api/tools')) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {

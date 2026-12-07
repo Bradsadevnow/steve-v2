@@ -1,4 +1,6 @@
 import { burstFrom, feelingOf } from './sparkle.js';
+import { MoodPrism } from './mood-prism.js';
+import { MoodUniverse } from './mood-universe.js';
 
 export const AFFECT_STATS = {
   joy: { label: 'Joy', help: 'How happy and warm Steve feels (0 to 1). Opens his posture, adds playful sway, and brightens Whimsy music.' },
@@ -51,6 +53,8 @@ export class SteveSidebar {
       value: document.getElementById('steve-' + field + '-value'),
     }));
     attachAffectHelp(document);
+    this.universe = new MoodUniverse(document);
+    this.prism = new MoodPrism(document, { onOpen: () => this.universe.open() });
     this.expanded = false;
     this.toggle.addEventListener('click', () => {
       this.expanded = !this.expanded;
@@ -78,6 +82,12 @@ export class SteveSidebar {
       stat.value.textContent = value.toFixed(2);
     }
     this.affectPanel.hidden = !hasStats;
+    if (hasStats) {
+      const moodKey = this.stats.map(stat => affect[stat.field]).join(',');
+      this.prism.update(affect);
+      if (moodKey !== this.moodKey && this.moodKey !== undefined) this.universe.refreshIfOpen();
+      this.moodKey = moodKey;
+    }
 
     const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant');
     const reply = latest?.trace_id ? latest : null;
