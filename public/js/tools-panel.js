@@ -1,8 +1,7 @@
-// The Tools tab: Steve's hands, in the cockpit. Shows whether tools are on,
-// the freeze kill switch, the per-turn and daily budget, his cockpit-side
-// YouTube music deck, the boundary attestation, and a live feed of receipts
-// with one-click undo for reversible actions.
-import { CockpitMusicPlayer, extractYouTubeId } from './music-player.js';
+// Steve's tools in the cockpit: whether they are on, the freeze kill switch and
+// budget (Settings), Brad's Whimsy bed music controls (Stage), the boundary
+// attestation and receipts (NerdStats), and the receipts the Chat cards read.
+// The YouTube music deck is gone (2026-12-07): Steve only searches and rickrolls.
 import { WHIMSY_GENRE_LABELS } from './stage-whimsy.js';
 import { burstFrom } from './sparkle.js';
 
@@ -48,25 +47,6 @@ export class ToolsPanel {
     this.receipts = get('tools-receipts');
     this.refresh = get('tools-refresh');
 
-    // Music deck elements.
-    this.deckEq = get('tools-deck-eq');
-    this.deckNow = get('tools-deck-now');
-    this.playerFrame = get('tools-player-frame');
-    this.playerMount = get('tools-player-mount');
-    this.playerEmpty = get('tools-player-empty');
-    this.deckToggle = get('tools-deck-toggle');
-    this.deckSkip = get('tools-deck-skip');
-    this.deckVolume = get('tools-deck-volume');
-    this.deckVolumeVal = get('tools-deck-volume-val');
-    this.deckForm = get('tools-deck-form');
-    this.deckInput = get('tools-deck-input');
-    this.deckPlay = get('tools-deck-play');
-    this.deckQueueAdd = get('tools-deck-queue-add');
-    this.deckMsg = get('tools-deck-msg');
-    this.deckQueueCount = get('tools-deck-queue-count');
-    this.deckClear = get('tools-deck-clear');
-    this.deckQueue = get('tools-deck-queue');
-
     // Boundary attestation elements.
     this.attDigest = get('tools-attestation-digest');
     this.attDesc = get('tools-attestation-desc');
@@ -93,13 +73,7 @@ export class ToolsPanel {
     this.state = null;
     this.busy = false;
     this.lastReceiptsKey = '';
-    this.draggingVolume = false;
     this.draggingWhimsyVolume = false;
-    this.player = new CockpitMusicPlayer({
-      mountEl: this.playerMount,
-      onEnded: () => this.deckAction({ action: 'ended' }),
-      onStatus: msg => this.setDeckMessage(msg),
-    });
 
     if (this.whimsyGenre && !this.whimsyGenre.children.length) {
       for (const [id, label] of Object.entries(WHIMSY_GENRE_LABELS)) {
@@ -113,26 +87,6 @@ export class ToolsPanel {
 
     this.freeze?.addEventListener('click', () => this.toggleFreeze());
     this.refresh?.addEventListener('click', () => this.load());
-    this.deckToggle?.addEventListener('click', () => {
-      const deck = this.state?.deck;
-      if (!deck?.playing) return;
-      return this.deckAction({ action: deck.paused ? 'resume' : 'pause' }, { burstEl: this.deckToggle });
-    });
-    this.deckSkip?.addEventListener('click', () => this.deckAction({ action: 'skip' }, { burstEl: this.deckSkip }));
-    this.deckClear?.addEventListener('click', () => this.deckAction({ action: 'clear_queue' }));
-    this.deckVolume?.addEventListener('input', () => {
-      this.draggingVolume = true;
-      if (this.deckVolumeVal) this.deckVolumeVal.textContent = String(this.deckVolume.value);
-    });
-    this.deckVolume?.addEventListener('change', () => {
-      this.draggingVolume = false;
-      return this.deckAction({ action: 'volume', level: Number(this.deckVolume.value) });
-    });
-    this.deckForm?.addEventListener('submit', event => {
-      event.preventDefault?.();
-      return this.submitTrack('play', this.deckPlay);
-    });
-    this.deckQueueAdd?.addEventListener('click', () => this.submitTrack('queue', this.deckQueueAdd));
 
     this.whimsyForm?.addEventListener('submit', event => {
       event.preventDefault?.();
@@ -195,10 +149,6 @@ export class ToolsPanel {
     }
   }
 
-  setDeckMessage(msg) {
-    if (this.deckMsg) this.deckMsg.textContent = msg || '';
-  }
-
   setWhimsyMessage(msg) {
     if (this.whimsyMsg) this.whimsyMsg.textContent = msg || '';
   }
@@ -218,18 +168,6 @@ export class ToolsPanel {
       this.setWhimsyMessage(error.message);
       return false;
     }
-  }
-
-  async submitTrack(action, burstEl) {
-    const raw = this.deckInput?.value || '';
-    const videoId = extractYouTubeId(raw);
-    if (!videoId) {
-      this.setDeckMessage('Paste a YouTube link or 11-character video ID.');
-      return;
-    }
-    this.setDeckMessage('');
-    const ok = await this.deckAction({ action, video_id: videoId }, { burstEl });
-    if (ok && this.deckInput) this.deckInput.value = '';
   }
 
   async load({ quiet = false } = {}) {
@@ -259,23 +197,6 @@ export class ToolsPanel {
     } finally {
       this.busy = false;
       if (this.freeze) this.freeze.disabled = false;
-    }
-  }
-
-  async deckAction(payload, { burstEl } = {}) {
-    try {
-      const data = await request(`${endpoint}/deck`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      this.state = data;
-      this.setDeckMessage('');
-      this.render();
-      if (burstEl) burstFrom(burstEl, { count: 10, speed: 120 });
-      return true;
-    } catch (error) {
-      this.setDeckMessage(error.message);
-      return false;
     }
   }
 
@@ -318,7 +239,7 @@ export class ToolsPanel {
         : 'Live. Tools run when the gate allows them.';
     }
 
-    // Chips: budget and the deck.
+    // Chips: the budget and bed music.
     if (this.chips) {
       this.chips.innerHTML = '';
       const chip = (label, value, tone) => {
@@ -335,20 +256,11 @@ export class ToolsPanel {
         chip('This turn', `${b.turn ?? 0} / ${b.perTurn ?? '—'}`),
         chip('Today', `${b.day ?? 0} / ${b.perDay ?? '—'}`),
       );
-      const deck = s.deck;
-      if (deck) {
-        this.chips.append(
-          chip('Playing', deck.playing ? (deck.paused ? `${short(deck.playing)} (paused)` : short(deck.playing)) : 'nothing'),
-          chip('Queue', String(deck.queue_count ?? 0)),
-          chip('Volume', String(deck.volume ?? 0)),
-        );
-      }
       if (s.whimsy) {
         this.chips.append(chip('Bed music', s.whimsy.playing ? short(s.whimsy.phrase || s.whimsy.genre) : 'quiet'));
       }
     }
 
-    this.renderDeck(s.deck);
     this.renderWhimsy(s.whimsy);
     this.renderAttestation(s.attestation);
 
@@ -371,55 +283,6 @@ export class ToolsPanel {
       this.lastReceiptsKey = key;
       this.onUpdate?.(s);
     }
-  }
-
-  renderDeck(deck) {
-    if (!deck) return;
-    const doc = this.document;
-    const playingId = deck.playing || null;
-    const isPlaying = Boolean(playingId && !deck.paused);
-
-    if (this.deckEq) this.deckEq.dataset.playing = String(isPlaying);
-    if (this.playerFrame) this.playerFrame.dataset.playing = String(isPlaying);
-    if (this.playerEmpty) this.playerEmpty.hidden = Boolean(playingId);
-    if (this.deckNow) {
-      this.deckNow.dataset.playing = String(isPlaying);
-      this.deckNow.textContent = playingId
-        ? (deck.paused ? `Paused · ${playingId}` : `Playing · ${playingId}`)
-        : 'Nothing playing';
-    }
-    if (this.deckToggle) {
-      this.deckToggle.disabled = !playingId;
-      this.deckToggle.textContent = playingId && !deck.paused ? 'Pause' : 'Play';
-    }
-    const queue = Array.isArray(deck.queue) ? deck.queue : [];
-    if (this.deckSkip) this.deckSkip.disabled = !playingId && !queue.length;
-    if (this.deckClear) this.deckClear.disabled = !queue.length;
-    if (this.deckQueueCount) this.deckQueueCount.textContent = String(queue.length);
-
-    if (!this.draggingVolume && this.deckVolume) {
-      const vol = Number.isFinite(Number(deck.volume)) ? Number(deck.volume) : 50;
-      this.deckVolume.value = String(vol);
-      if (this.deckVolumeVal) this.deckVolumeVal.textContent = String(vol);
-    }
-
-    if (this.deckQueue) {
-      this.deckQueue.innerHTML = '';
-      if (!queue.length) {
-        const empty = doc.createElement('li');
-        empty.className = 'tools-queue-empty';
-        empty.textContent = 'Queue is empty.';
-        this.deckQueue.append(empty);
-      } else {
-        for (const id of queue) {
-          const li = doc.createElement('li');
-          li.textContent = id;
-          this.deckQueue.append(li);
-        }
-      }
-    }
-
-    this.player.sync(deck);
   }
 
   renderWhimsy(whimsy) {

@@ -38,7 +38,7 @@ Every 5 reviewed conversations, **consolidation** runs. It snapshots his memory 
 
 The cockpit and stage sparkle: mood-tinted glitter, a cursor trail, and bursts when things happen. Set the level, or turn it off, in Settings.
 
-Steve can also use **tools** — web search now, with a music player and YouTube taste to come — through one deny-by-default gate (a port of the Warden boundary). They're off unless `STEVE_TOOLS` is set, and the **Tools** tab shows what he reached for, a freeze kill switch, and a receipt for every attempt. See [the tools spec](notes/steve-tools.md).
+Steve can also use **tools**: web search with a free Wikimedia picture he gets to look at, and (at most once an hour) a rickroll. They go through one deny-by-default gate (a port of the Warden boundary) and are off unless `STEVE_TOOLS` is set. Each use shows up as a card under his reply; the freeze kill switch and budget live in **Settings**, and every attempt is receipted in **NerdStats**. See [the tools spec](notes/steve-tools.md).
 
 ## Project details
 

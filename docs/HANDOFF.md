@@ -25,6 +25,14 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 
 ## Session log
 
+### Session 9: 2026-12-07: Search with pictures, the rickroll, and per-turn tool cards
+
+- **Brad's decision:** Steve only needs web search, plus the rickroll. `steve-boundary.mjs` now permits just `web_search` and `rickroll`; every other verb stays declared with `permitted: false`. Tests that exercise gate machinery through those verbs use a test-only copy of the boundary with every verb on.
+- **Gate:** args may be marked `optional: true` (required ones must be present, nothing undeclared allowed, never in a `what` binding); the attestation lists optional args as `name?`. The coordinator enforces `cooldownSec` from TOOLMETA before the gate, like the budget (`rickroll`: 3600).
+- **Search:** asks for 3 to 6 factual notes instead of a finished answer. `image:<subject>` triggers a Wikimedia Commons lookup (`server/tools/wikimedia.mjs`, generic User-Agent, 6 s timeout, only `upload.wikimedia.org` / `thumb.wikimedia.org` pictures). The follow-up pass attaches it as a low-detail image in a labelled user message and retries without it on failure.
+- **Cockpit:** the "Steve's hands" sidebar section and the YouTube music deck are gone; status, Freeze and budget moved to **Settings → Steve's tools**. Chat shows `tool-cards.js` cards. The rickroll plays once per receipt in a floating player outside the chat log (remembered in `localStorage`), with a YouTube link fallback.
+- **Verified:** 187+ tests. Live on a throwaway copy with tools on (own data, real key): an axolotl search worked but exposed that Commons thumbnails now come from `thumb.wikimedia.org` (fixed and tested); a red panda search showed the picture and Steve described it; a direct call confirmed the model sees a low-detail Commons picture (~231 prompt tokens for picture plus question). A dared rickroll fired, but YouTube showed "This video is unavailable" for the official video embedded in the in-app browser while another video embedded fine. Whether it plays in Brad's own browser is unverified; the link fallback covers it.
+
 ### Session 8: 2026-12-07: Memories keep the feeling they were made in
 
 - **Bug:** Sleep resets mood to baseline with an `affect_event` tied to every consolidated turn, and `getAffectStateForTurns()` took the newest matching event, so every memory approved in review was stamped with the resting mood. A read-only check of the real DB found 0 of 29 active memories with `affect_json` (all predate 6-emotion), so mood-congruent recall had no effect yet.

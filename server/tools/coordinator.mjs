@@ -41,6 +41,7 @@ export class Coordinator {
     this.frozen = false;
     this.dayCount = 0;
     this.dayStart = Math.floor(clock() / 86400);
+    this.lastUsed = {};         // verb -> time it last ran, for cooldowns
     this.startTurn();
   }
 
@@ -95,6 +96,17 @@ export class Coordinator {
       return this._refuse('budget', verb, 'per-turn tool budget reached', 'one thing at a time; ask again in a moment');
     }
 
+    // COOLDOWN — a verb with cooldownSec may run at most once per window.
+    if (verb && m.cooldownSec && this.lastUsed[verb] != null) {
+      const waited = this.clock() - this.lastUsed[verb];
+      if (waited < m.cooldownSec) {
+        const mins = Math.round(waited / 60);
+        const left = Math.max(1, Math.ceil((m.cooldownSec - waited) / 60));
+        const ago = mins < 1 ? 'just now' : `${mins} min ago`;
+        return this._refuse('cooldown', verb, `already used ${ago}`, `too soon; ${verb} unlocks again in about ${left} min`);
+      }
+    }
+
     if (one) {
       // DESTRUCTIVE GUARD — first, for command-bearing verbs only (none yet).
       if (m.screen) {
@@ -120,6 +132,7 @@ export class Coordinator {
     if (receipt.decision === ACCEPT && one && m.source) {
       this.taint = m.source;
     }
+    if (receipt.decision === ACCEPT && verb && m.cooldownSec) this.lastUsed[verb] = this.clock();
 
     // FULFILL an authorized edge read: the gate said yes, so now reach out.
     // The fetch touches no canonical state; its data is returned for the

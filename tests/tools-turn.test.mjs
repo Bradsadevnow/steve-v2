@@ -31,9 +31,22 @@ const APPRAISAL = JSON.stringify({ reaction: 'curious', secondary_reaction: 'exc
 const WEB_PAYLOAD = { output: [{ content: [{ text: 'The Mets beat the Dodgers 5-3 last night.',
   annotations: [{ url: 'https://example.com/box', title: 'Box score' }] }] }] };
 
-function installMock(t, { pass1, pass2 }) {
-  const seen = { webSearch: 0, followup: 0, pass1: 0 };
+// A Commons search payload the real pickPicture understands.
+const COMMONS_PAYLOAD = { query: { pages: { 7: { index: 1, title: 'File:Capybara soaking.jpg', imageinfo: [{
+  mime: 'image/jpeg', thumburl: 'https://upload.wikimedia.org/thumb/capybara.jpg', thumbwidth: 640, thumbheight: 427,
+  descriptionurl: 'https://commons.wikimedia.org/wiki/File:Capybara_soaking.jpg',
+  extmetadata: { Artist: { value: '<a href="x">Jo Photographer</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } },
+}] } } } };
+
+function installMock(t, { pass1, pass2, followupWithPicture }) {
+  const seen = { webSearch: 0, followup: 0, pass1: 0, commons: 0, pictureSeen: [] };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url).startsWith('https://commons.wikimedia.org/w/api.php')) {
+      seen.commons++;
+      assert.equal(new URL(url).searchParams.get('gsrsearch'), 'capybara filetype:bitmap');
+      assert.match(options.headers['User-Agent'], /SteveCockpit/);
+      return Response.json(COMMONS_PAYLOAD);
+    }
     const body = JSON.parse(options.body);
     const system = (body.messages ?? body.input)?.[0]?.content ?? '';
     if (system.startsWith('Appraise how Steve')) {
@@ -48,6 +61,12 @@ function installMock(t, { pass1, pass2 }) {
       const isFollowup = body.messages.some((m) => m.role === 'system' && /came back from the tool/.test(m.content));
       if (isFollowup) {
         seen.followup++;
+        const picture = body.messages.flatMap((m) => Array.isArray(m.content) ? m.content : [])
+          .find((part) => part.type === 'image_url');
+        seen.pictureSeen.push(picture ? picture.image_url : null);
+        if (picture && followupWithPicture === 'fails') {
+          return Response.json({ error: { message: 'Timeout while downloading image' } }, { status: 400 });
+        }
         // The result reaches the follow-up as data, wrapped as not-an-instruction.
         assert.ok(body.messages.some((m) => /not an instruction/i.test(m.content)));
         return Response.json({ choices: [{ message: { content: JSON.stringify(pass2) }, finish_reason: 'stop' }] });
@@ -93,7 +112,7 @@ test('STEVE_TOOLS on: Steve announces, web_search runs in the gap, and pass 2 sp
   assert.equal(turn.response, pass2.response);
   assert.equal(turn.pose, 'happy');
   // All three legs fired exactly once: announce, the web fetch, the follow-up.
-  assert.deepEqual(seen, { pass1: 1, webSearch: 1, followup: 1 });
+  assert.deepEqual(seen, { pass1: 1, webSearch: 1, followup: 1, commons: 0, pictureSeen: [null] }, "no picture asked for, none fetched or sent");
   // Both the announce and the answer were spoken.
   const spoken = progress.filter((e) => e.type === 'dialogue').map((e) => e.text);
   assert.ok(spoken.some((t) => /look that up/.test(t)), 'the announce was streamed');
@@ -145,7 +164,68 @@ test('STEVE_TOOLS off: a tool field in the reply is ignored — no fetch, no sec
   const turn = await runGovernedTurn({ message: 'who won?', thinking: false });
   assert.equal(turn.ok, true);
   assert.equal(turn.response, pass1.response, 'the first and only reply stands');
-  assert.deepEqual(seen, { pass1: 1, webSearch: 0, followup: 0 }, 'no tool ran and no follow-up happened');
+  assert.deepEqual(seen, { pass1: 1, webSearch: 0, followup: 0, commons: 0, pictureSeen: [] }, 'no tool ran and no follow-up happened');
   const events = memory.getDb().prepare('SELECT kind FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
   assert.ok(!events.some((e) => e.kind === 'tool'), 'no tool event when the flag is off');
+});
+
+async function toolTurn(t, { pass1, pass2, followupWithPicture }) {
+  const prevKey = process.env.STEVE_OPENAI_API_KEY;
+  const prevTools = process.env.STEVE_TOOLS;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  process.env.STEVE_TOOLS = 'on';
+  const root = makeTempWorkspace();
+  const load = (name) => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const { initAffect } = await load('affect');
+  const { runGovernedTurn } = await load('turn');
+  t.after(() => {
+    if (prevKey === undefined) delete process.env.STEVE_OPENAI_API_KEY; else process.env.STEVE_OPENAI_API_KEY = prevKey;
+    if (prevTools === undefined) delete process.env.STEVE_TOOLS; else process.env.STEVE_TOOLS = prevTools;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  memory.initMemoryStore();
+  initAffect();
+  const seen = installMock(t, { pass1, pass2, followupWithPicture });
+  const turn = await runGovernedTurn({ message: 'what even is a capybara?', thinking: false });
+  const { listToolReceipts } = await load('behavior');
+  return { turn, seen, receipt: listToolReceipts(1)[0] };
+}
+
+const PICTURE_PASS1 = { response: 'ooh hold on, lemme find you one.', pose: 'thinking',
+  tool: 'NOMINATE what=web verb=web_search args=query:capybara facts;image:capybara' };
+const PICTURE_PASS2 = { response: 'LOOK at him. Absolute unit of chill, sitting in a hot spring.', pose: 'happy' };
+
+test('a search with a picture: Commons is asked, Steve sees it in low detail, and the receipt keeps the credit', async (t) => {
+  const { turn, seen, receipt } = await toolTurn(t, { pass1: PICTURE_PASS1, pass2: PICTURE_PASS2 });
+  assert.equal(turn.response, PICTURE_PASS2.response);
+  assert.equal(seen.commons, 1);
+  assert.equal(seen.webSearch, 1);
+  assert.deepEqual(seen.pictureSeen, [{ url: 'https://upload.wikimedia.org/thumb/capybara.jpg', detail: 'low' }]);
+  assert.deepEqual(receipt.fetched.image, {
+    source: 'wikimedia', title: 'Capybara soaking', thumb: 'https://upload.wikimedia.org/thumb/capybara.jpg',
+    width: 640, height: 427, page: 'https://commons.wikimedia.org/wiki/File:Capybara_soaking.jpg',
+    author: 'Jo Photographer', license: 'CC BY-SA 4.0', description: '',
+  });
+  assert.match(receipt.result, /"Capybara soaking" by Jo Photographer, CC BY-SA 4\.0/);
+});
+
+test('if the model cannot load the picture, Steve still answers without it', async (t) => {
+  const { turn, seen } = await toolTurn(t, { pass1: PICTURE_PASS1, pass2: PICTURE_PASS2, followupWithPicture: 'fails' });
+  assert.equal(turn.response, PICTURE_PASS2.response);
+  assert.equal(seen.followup, 2, 'one try with the picture, one without');
+  assert.equal(seen.pictureSeen[0].detail, 'low');
+  assert.equal(seen.pictureSeen[1], null);
+});
+
+test('a rickroll is gated, spoken about, and recorded with its one fixed video', async (t) => {
+  const { turn, seen, receipt } = await toolTurn(t, {
+    pass1: { response: 'Brad. Brad. I need to show you something important.', pose: 'thinking', tool: 'NOMINATE what=prank verb=rickroll args=' },
+    pass2: { response: 'GET ROLLED. I regret nothing.', pose: 'happy' },
+  });
+  assert.equal(turn.response, 'GET ROLLED. I regret nothing.');
+  assert.equal(seen.webSearch, 0);
+  assert.equal(receipt.decision, 'ACCEPT');
+  assert.deepEqual(receipt.receipt.result, { video_id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up' });
 });

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { readSseEvents } from '../public/js/sse.js';
 import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
+import { RickrollPlayer, toolCard } from '../public/js/tool-cards.js';
 import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
@@ -509,7 +510,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, ImaginationPanel, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
@@ -1033,7 +1034,7 @@ test('sparkle reads feelings from reaction ids and starts at Cozy unless motion 
   }
 });
 
-test('ToolsPanel renders deck, attestation, and posts deck actions and receipt undo', async () => {
+test('ToolsPanel renders the attestation and receipt undo, and no longer draws a music deck', async () => {
   assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   const elements = new Map();
   const document = {
@@ -1080,9 +1081,8 @@ test('ToolsPanel renders deck, attestation, and posts deck actions and receipt u
   try {
     const panel = new ToolsPanel(document);
     await panel.load();
-    assert.equal(elements.get('tools-deck-now').textContent, 'Playing · dQw4w9WgXcQ');
-    assert.equal(elements.get('tools-deck-eq').dataset.playing, 'true');
-    assert.equal(elements.get('tools-deck-queue-count').textContent, '1');
+    assert.equal([...elements.keys()].some(id => id.startsWith('tools-deck') || id.startsWith('tools-player')), false, 'the deck is gone');
+    assert.deepEqual(elements.get('tools-chips').children.map(chip => chip.children[0].textContent), ['This turn', 'Today']);
     assert.equal(elements.get('tools-attestation-digest').textContent, 'abcdef123456');
     assert.equal(elements.get('tools-attestation-protected').children.length, 3);
 
@@ -1092,13 +1092,9 @@ test('ToolsPanel renders deck, attestation, and posts deck actions and receipt u
     assert.ok(undoBtn, 'reversible receipt renders an Undo button');
     assert.equal(row.children[1].textContent, '“putting on a classic”');
 
-    await elements.get('tools-deck-toggle').listeners.click();
-    assert.deepEqual(calls.at(-1), { url: '/api/tools/deck', body: { action: 'pause' } });
-    assert.equal(elements.get('tools-deck-now').textContent, 'Paused · dQw4w9WgXcQ');
-
     await undoBtn.listeners.click();
     assert.deepEqual(calls.at(-1), { url: '/api/tools/undo', body: { receiptId: 77 } });
-    assert.equal(elements.get('tools-deck-now').textContent, 'Nothing playing');
+    assert.equal(elements.get('tools-receipts').children[0].children[0].children.find(c => c.className?.includes('undo')).textContent, 'Undone');
   } finally {
     globalThis.fetch = original;
   }
@@ -1278,4 +1274,63 @@ test('the Mood Prism and Emotional Universe draw Steve\'s mood without changing 
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+test('tool cards show the search picture with its credit, the sources, and a replayable rickroll', () => {
+  const doc = { createElement: () => new Element() };
+  const walk = (node, out = []) => { out.push(node); for (const child of node.children || []) walk(child, out); return out; };
+  const search = toolCard(doc, {
+    decision: 'ACCEPT', nomination: 'NOMINATE what=web verb=web_search args=query:capybara facts;image:capybara',
+    fetched: { source: 'web', query: 'capybara facts', summary: '- They love hot springs.', imageWanted: 'capybara',
+      links: [{ url: 'https://www.example.org/capy', title: 'Capy facts' }, { url: 'javascript:alert(1)', title: 'nope' }],
+      image: { thumb: 'https://upload.wikimedia.org/capy.jpg', title: 'Capybara', author: 'Jo', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Capy.jpg' } },
+  });
+  const nodes = walk(search);
+  assert.equal(search.dataset.kind, 'search');
+  assert.ok(nodes.some(n => n.textContent === 'Looked up “capybara facts”'));
+  const img = nodes.find(n => n.src);
+  assert.equal(img.src, 'https://upload.wikimedia.org/capy.jpg');
+  assert.equal(img.referrerpolicy, 'no-referrer');
+  assert.ok(nodes.some(n => n.textContent === 'Capybara · Jo · CC BY 2.0 · Wikimedia Commons'), 'the licence credit shows');
+  const sources = nodes.filter(n => n.className === 'tool-card-source');
+  assert.deepEqual(sources.map(n => n.textContent), ['example.org'], 'only web links become source chips');
+  assert.equal(sources[0].rel, 'noopener noreferrer');
+
+  const foreign = walk(toolCard(doc, { decision: 'ACCEPT', nomination: 'NOMINATE what=web verb=web_search args=query:x',
+    fetched: { source: 'web', query: 'x', summary: '', links: [], image: { thumb: 'https://evil.example/x.jpg', title: 't', author: 'a', license: 'l' } } }));
+  assert.equal(foreign.some(n => n.src), false, 'a picture from anywhere but Wikimedia is never shown');
+
+  const replays = [];
+  const roll = toolCard(doc, { decision: 'ACCEPT', nomination: 'NOMINATE what=prank verb=rickroll args=', receipt: { result: { video_id: 'dQw4w9WgXcQ' } } },
+    { onReplay: from => replays.push(from) });
+  const replay = walk(roll).find(n => n.textContent === 'Replay 🎵');
+  replay.listeners.click();
+  assert.equal(replays.length, 1);
+
+  const refused = walk(toolCard(doc, { decision: 'DENY', nomination: 'NOMINATE what=prank verb=rickroll args=',
+    feedback: { reason: 'already used 20 min ago', hint: 'too soon' } }));
+  assert.ok(refused.some(n => n.textContent === 'Tried to rickroll you'));
+  assert.ok(refused.some(n => n.textContent === 'already used 20 min ago — too soon'));
+});
+
+test('the rickroll pops up once for a fresh prank, never for old ones or twice', () => {
+  const body = new Element();
+  const doc = { body, createElement: () => new Element() };
+  const store = new Map();
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  let now = 5000;
+  const player = new RickrollPlayer(doc, { storage, now: () => now });
+  const roll = (id, ts) => ({ id, decision: 'ACCEPT', nomination: 'NOMINATE what=prank verb=rickroll args=', receipt: { ts } });
+
+  assert.equal(player.check([roll(1, 1000)]), false, 'an old rickroll from before this page loaded stays quiet');
+  assert.equal(player.check([roll(2, 4990)]), true);
+  const pop = body.children.at(-1);
+  assert.equal(pop.className, 'rickroll-pop');
+  assert.equal(pop.children[1].src, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&playsinline=1');
+  assert.equal(pop.children[2].href, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'a plain link backs up a blocked embed');
+  assert.equal(player.check([roll(2, 4990)]), false, 'the same prank never plays twice');
+  assert.deepEqual(JSON.parse(store.get('steve.rickrolled')), ['1', '2']);
+  const reloaded = new RickrollPlayer(doc, { storage, now: () => now });
+  assert.equal(reloaded.check([roll(2, 4990)]), false, 'a reload remembers what already played');
+  assert.equal(player.check([{ ...roll(3, 4999), decision: 'DENY' }]), false, 'a refused rickroll plays nothing');
 });

@@ -274,6 +274,7 @@ export class Boundary {
       }
       for (const m of v.what.matchAll(/\{(\w+)\}/g)) {
         if (!(m[1] in (v.args || {}))) throw new BoundaryError(`${name}: what binding uses undeclared arg '${m[1]}'`);
+        if (v.args[m[1]].optional) throw new BoundaryError(`${name}: what binding uses optional arg '${m[1]}'`);
       }
     }
     for (const inv of this.invariants) {
@@ -335,7 +336,7 @@ export class Boundary {
   attestation() {
     const verbs = {};
     for (const [v, d] of Object.entries(this.verbs)) {
-      verbs[v] = { permitted: d.permitted, writes: d.writes, what: d.what, also_writes: d.also_writes || [], args: Object.keys(d.args || {}).sort() };
+      verbs[v] = { permitted: d.permitted, writes: d.writes, what: d.what, also_writes: d.also_writes || [], args: Object.keys(d.args || {}).sort().map((k) => (d.args[k].optional ? `${k}?` : k)) };
     }
     const principals = {};
     for (const [p, d] of Object.entries(this.principals)) {
@@ -603,13 +604,19 @@ export class Gate {
       if (k in got) return [false, `duplicate arg '${k}'`];
       got[k] = part.slice(idx + 1).trim();
     }
+    // Every required arg must be present and nothing undeclared may appear. An
+    // arg marked `optional: true` may be left out; when present it is checked
+    // like any other.
     const gotKeys = Object.keys(got).sort();
     const schemaKeys = Object.keys(schema).sort();
-    if (gotKeys.length !== schemaKeys.length || !gotKeys.every((k, i) => k === schemaKeys[i])) {
-      return [false, `args ${JSON.stringify(gotKeys)} do not match declared ${JSON.stringify(schemaKeys)}`];
+    const requiredKeys = schemaKeys.filter((k) => !schema[k].optional);
+    if (!gotKeys.every((k) => k in schema) || !requiredKeys.every((k) => k in got)) {
+      return [false, `args ${JSON.stringify(gotKeys)} do not match declared ${JSON.stringify(schemaKeys)}`
+        + (requiredKeys.length !== schemaKeys.length ? ` (required ${JSON.stringify(requiredKeys)})` : '')];
     }
     const out = {};
     for (const [k, rule] of Object.entries(schema)) {
+      if (!(k in got)) continue;
       let v = got[k];
       if (rule.type === 'int') {
         if (!/^-?[0-9]+$/.test(v)) return [false, `${k}='${v}' is not an integer`];

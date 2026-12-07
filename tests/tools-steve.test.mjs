@@ -12,10 +12,18 @@ import { screen, screenCommand } from '../server/tools/destructive-guard.mjs';
 import { Coordinator } from '../server/tools/coordinator.mjs';
 
 const ID = 'abcdefghijk'; // a valid 11-char YouTube id
+
+// Steve himself may only search and rickroll. These tests drive the gate's
+// machinery (invariants, caps, taint, undo) through the other declared verbs,
+// so they use a copy of his boundary with every verb switched on.
+const EVERY_VERB = structuredClone(SPEC);
+for (const def of Object.values(EVERY_VERB.verbs)) def.permitted = true;
+EVERY_VERB.policy = [{ id: 'test-every-verb', effect: 'allow', to: ['group:crew'], verbs: Object.keys(EVERY_VERB.verbs) }];
+
 const NOM = (what, verb, args) => `let me do this\nNOMINATE what=${what} verb=${verb} args=${args}`;
 
 function newGate(tools = VERBS) {
-  return new Gate(new Boundary(SPEC), seed(), tools, { principal: 'steve' });
+  return new Gate(new Boundary(EVERY_VERB), seed(), tools, { principal: 'steve' });
 }
 function newCoord(opts = {}) {
   return new Coordinator(newGate(), TOOLMETA, opts);

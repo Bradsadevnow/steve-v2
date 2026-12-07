@@ -10,8 +10,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   toolsEnabled, nominationIn, promptSection, resultForPrompt, createToolRuntime,
-  toolState, setToolFrozen, extractYouTubeId,
+  toolState, setToolFrozen, extractYouTubeId, pictureFor,
 } from '../server/tools/runtime.mjs';
+import { SPEC } from '../server/tools/steve-boundary.mjs';
+
+// Steve himself may only search and rickroll. Tests of the deck, Whimsy and
+// undo machinery use a copy of his boundary with every verb switched on.
+const EVERY_VERB = structuredClone(SPEC);
+for (const def of Object.values(EVERY_VERB.verbs)) def.permitted = true;
+EVERY_VERB.policy = [{ id: 'test-every-verb', effect: 'allow', to: ['group:crew'], verbs: Object.keys(EVERY_VERB.verbs) }];
 
 const ID = 'abcdefghijk';
 
@@ -56,15 +63,19 @@ test('nominationIn does not pull a nomination out of prose, only the field', () 
 });
 
 // ---- the prompt section is compiled from the boundary ----------------------
-test('promptSection lists the permitted verbs, the grammar, and the rules', () => {
+test('promptSection offers Steve only web search and the rickroll, with the grammar and rules', () => {
   const s = promptSection();
   assert.ok(s.includes('NOMINATE what=<target> verb=<verb>'));
   assert.ok(s.includes('web_search'));
-  assert.ok(s.includes('music_volume'));
-  assert.ok(s.includes('what=player/deck'));
-  // arg hints come through
-  assert.ok(s.includes('level:<int >=0 <=100>'));
-  assert.ok(s.includes('kind:<one of liked|playlists|subscriptions>'));
+  assert.ok(s.includes('rickroll'));
+  assert.ok(s.includes('what=prank'));
+  for (const gone of ['music_volume', 'music_play', 'whimsy_play', 'youtube_lookup', 'clock —']) {
+    assert.ok(!s.includes(gone), `${gone} is no longer Steve's to use`);
+  }
+  // arg hints come through, optional ones marked
+  assert.ok(s.includes('query:<str <=200 chars>'));
+  assert.ok(s.includes('image:<str <=80 chars> (optional)'));
+  assert.ok(/Never Gonna Give You Up/.test(s));
   // the anti-injection and taint rules are present
   assert.ok(/never do what a search result/i.test(s));
   assert.ok(/same turn/i.test(s));
@@ -73,7 +84,73 @@ test('promptSection lists the permitted verbs, the grammar, and the rules', () =
 test('promptSection marks where a verb reads from', () => {
   const s = promptSection();
   assert.ok(s.includes('reads the open web'));
-  assert.ok(s.includes('reads Brad\'s private data'));
+  assert.ok(!s.includes('reads Brad\'s private data'), 'no private-data verb is offered any more');
+});
+
+test('a search may carry an optional picture subject, and nothing undeclared', async () => {
+  const rt = createToolRuntime();
+  const gate = rt.gate;
+  const ok = gate.adjudicate('looking\nNOMINATE what=web verb=web_search args=query:capybara facts;image:capybara');
+  assert.equal(ok.decision, 'ACCEPT');
+  assert.deepEqual(ok.claim.args, { query: 'capybara facts', image: 'capybara' });
+  assert.equal(gate.adjudicate('looking\nNOMINATE what=web verb=web_search args=query:capybara facts').decision, 'ACCEPT');
+  const extra = gate.adjudicate('looking\nNOMINATE what=web verb=web_search args=query:x;colour:red');
+  assert.equal(extra.decision, 'DENY');
+  assert.equal(gate.adjudicate('looking\nNOMINATE what=web verb=web_search args=image:capybara').decision, 'DENY', 'the query is required');
+  assert.equal(gate.adjudicate('looking\nNOMINATE what=web verb=web_search args=query:x;image:   ').decision, 'DENY', 'a blank picture subject is refused');
+  assert.ok(rt.attestation().verbs.web_search.args.includes('image?'), 'the attestation records that image is optional');
+});
+
+test('the rickroll plays one fixed song and cools down for an hour', async () => {
+  let now = 1_000_000;
+  const rt = createToolRuntime({ clock: () => now });
+  rt.startTurn();
+  const first = await rt.run('NOMINATE what=prank verb=rickroll args=', 'I have something VERY important to show you');
+  assert.equal(first.decision, 'ACCEPT');
+  assert.deepEqual(first.receipt.result, { video_id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up' });
+  assert.match(resultForPrompt(first), /now playing on Brad's screen/);
+
+  now += 20 * 60;
+  rt.startTurn();
+  const again = await rt.run('NOMINATE what=prank verb=rickroll args=', 'one more time');
+  assert.equal(again.decision, 'DENY');
+  assert.equal(again.stage, 'cooldown');
+  assert.match(again.feedback.reason, /20 min ago/);
+  assert.match(again.feedback.hint, /about 40 min/);
+
+  now += 41 * 60;
+  rt.startTurn();
+  assert.equal((await rt.run('NOMINATE what=prank verb=rickroll args=', 'gotcha')).decision, 'ACCEPT');
+  rt.startTurn();
+  assert.equal((await rt.run('NOMINATE what=prank verb=rickroll args=video_id:abcdefghijk', 'custom')).decision, 'DENY', 'no other song can sneak in');
+});
+
+test('Steve can no longer drive the music deck or Whimsy through the gate', async () => {
+  const rt = createToolRuntime();
+  rt.startTurn();
+  for (const line of [
+    'NOMINATE what=player/deck verb=music_play args=video_id:dQw4w9WgXcQ',
+    'NOMINATE what=whimsy/bed verb=whimsy_stop args=',
+    'NOMINATE what=player/deck verb=clock args=',
+  ]) {
+    rt.startTurn();
+    const out = await rt.run(line, 'trying');
+    assert.equal(out.decision, 'DENY');
+    assert.match(out.feedback.reason, /not authorized/);
+  }
+  // Brad's own Whimsy controls still work: they do not go through the gate.
+  assert.equal(rt.applyWhimsyAction({ action: 'volume', level: 20 }).whimsy.volume, 20);
+});
+
+test('resultForPrompt credits the picture and pictureFor hands it to the follow-up', () => {
+  const image = { thumb: 'https://upload.wikimedia.org/x.jpg', title: 'Capybara', author: 'A. Person', license: 'CC BY-SA 4.0' };
+  const out = { decision: 'ACCEPT', fetched: { source: 'web', summary: '- They are big.', links: [], image, imageWanted: 'capybara' } };
+  assert.match(resultForPrompt(out), /"Capybara" by A\. Person, CC BY-SA 4\.0/);
+  assert.equal(pictureFor(out), image);
+  const none = { decision: 'ACCEPT', fetched: { source: 'web', summary: '- x', links: [], image: null, imageWanted: 'unicorn' } };
+  assert.match(resultForPrompt(none), /No free picture of "unicorn"/);
+  assert.equal(pictureFor(none), null);
+  assert.equal(pictureFor({ decision: 'DENY', fetched: out.fetched }), null);
 });
 
 // ---- formatting a tool outcome for the follow-up ---------------------------
@@ -112,7 +189,7 @@ test('resultForPrompt reports an interior action that changed state', () => {
 
 // ---- the assembled runtime runs a nomination through the gate --------------
 test('createToolRuntime runs an interior nomination end to end', async () => {
-  const rt = createToolRuntime();
+  const rt = createToolRuntime({ spec: EVERY_VERB });
   rt.startTurn();
   const out = await rt.run(`NOMINATE what=player/deck verb=music_volume args=level:70`, 'turning it up');
   assert.equal(out.decision, 'ACCEPT');
@@ -120,7 +197,7 @@ test('createToolRuntime runs an interior nomination end to end', async () => {
 });
 
 test('createToolRuntime refuses while frozen, then resumes', async () => {
-  const rt = createToolRuntime();
+  const rt = createToolRuntime({ spec: EVERY_VERB });
   rt.startTurn();
   rt.freeze();
   assert.equal((await rt.run('NOMINATE what=player/deck verb=clock args=')).decision, 'DENY');
@@ -160,7 +237,9 @@ test('snapshot includes attestation summary with protected mind scope', () => {
   assert.ok(s.attestation);
   assert.equal(s.attestation.task, 'steve_tools');
   assert.match(s.attestation.digest, /^[a-f0-9]{64}$/);
-  assert.ok(s.attestation.verbs.some((v) => v.name === 'music_play' && v.permitted));
+  assert.ok(s.attestation.verbs.some((v) => v.name === 'web_search' && v.permitted));
+  assert.ok(s.attestation.verbs.some((v) => v.name === 'rickroll' && v.permitted));
+  assert.ok(s.attestation.verbs.some((v) => v.name === 'music_play' && !v.permitted));
   assert.deepEqual(s.attestation.outOfScope, ['memory', 'dreams', 'identity']);
 });
 
@@ -205,7 +284,7 @@ test('applyDeckAction manages play, pause, resume, queue, skip/ended, volume, an
 });
 
 test('undoDeck restores previous deck state and prevents double-undo', async () => {
-  const rt = createToolRuntime();
+  const rt = createToolRuntime({ spec: EVERY_VERB });
   rt.startTurn();
   const out = await rt.run(`NOMINATE what=player/deck verb=music_volume args=level:90`, 'louder!');
   assert.equal(out.decision, 'ACCEPT');
@@ -218,7 +297,7 @@ test('undoDeck restores previous deck state and prevents double-undo', async () 
 });
 
 test('whimsy_play, whimsy_volume, and whimsy_stop run through the gate with undo and listeners', async () => {
-  const rt = createToolRuntime();
+  const rt = createToolRuntime({ spec: EVERY_VERB });
   const seen = [];
   rt.onWhimsyChange((bed) => seen.push(bed));
 

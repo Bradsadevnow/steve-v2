@@ -64,7 +64,14 @@ export async function webSearch(query, { transport = httpTransport, config = get
   const body = {
     model: config.chatModel,
     tools: [{ type: 'web_search' }],
-    input: `Search the web and answer briefly, with sources: ${query}`,
+    // Notes, not a finished answer, so Steve says it in his own voice instead
+    // of reading someone else's paragraph back.
+    input: [
+      `Search the web for: ${query}`,
+      `Today is ${new Date().toISOString().slice(0, 10)}.`,
+      'Reply with 3 to 6 short factual notes, one per line starting with "- ".',
+      'No introduction, no conclusion, no opinions. Include dates or numbers when they matter. Cite sources.',
+    ].join('\n'),
     store: false,
   };
   const payload = await transport(body, config);

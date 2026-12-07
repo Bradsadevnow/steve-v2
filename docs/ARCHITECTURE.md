@@ -13,7 +13,7 @@ Steve runs as one Node server with a cockpit at `/controls` and a browser-render
 | Memory, identity, and imagination | `server/memory.mjs` (schema), `server/memory-recall.mjs`, `server/memory-links.mjs`, `server/consolidation.mjs`, `server/memory-snapshots.mjs`, `server/imagination.mjs`, `public/js/imagination-panel.js` |
 | Dreams and Dream Theater | `server/consolidation.mjs` (writes dreams), `server/dream-show.mjs`, `public/js/dream-controls.js`, `public/js/dream-frame.js`, [spec](../notes/dream-theater.md) |
 | Cockpit | `public/controls.html`, `public/js/controls.js`, `public/css/cockpit.css`, one module per panel in `public/js/` |
-| Tools (Steve's hands) | `server/tools/` (`gate.mjs` kernel, `steve-boundary.mjs` boundary+verbs, `destructive-guard.mjs`, `coordinator.mjs`, `web-search.mjs`, `runtime.mjs`), wired into `server/turn.mjs`; cockpit `public/js/tools-panel.js` + `/api/tools` in `server/index.mjs`. Spec: [notes/steve-tools.md](../notes/steve-tools.md). See the tool contract below. |
+| Tools (Steve's hands) | `server/tools/` (`gate.mjs` kernel, `steve-boundary.mjs` boundary+verbs, `destructive-guard.mjs`, `coordinator.mjs`, `web-search.mjs`, `wikimedia.mjs`, `runtime.mjs`), wired into `server/turn.mjs`; cockpit `public/js/tools-panel.js` + `/api/tools` in `server/index.mjs`. Spec: [notes/steve-tools.md](../notes/steve-tools.md). See the tool contract below. |
 | Sparkle | `public/js/sparkle.js` (cockpit), `public/js/vfx-layer.js` (stage particles) |
 
 ## Art map

@@ -6,7 +6,7 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 
 | Tab | What you can do |
 | --- | --- |
-| **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), drive his YouTube Music Deck, and leave rehearsal notes. |
+| **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), see a card for each search or rickroll under his reply, and leave rehearsal notes. |
 | **Starters** | Choose a format (**Ask a question**, **Defend a position**, or **Card round**), pick topics or draw order, edit cards, and look up recent questions. |
 | **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
 | **Memory** | Browse the memory sky, review suggestions and links, approve **Identity** notes, run consolidation, and manage snapshots. |
@@ -147,15 +147,18 @@ See the [turn ledger](server/behavior.mjs) and [Behavior dashboard](public/js/be
 
 ## Steve's tools (his hands)
 
-Steve can use tools — look things up on the web, (stubbed for now) read a YouTube taste profile, drive his own music deck, and compose DMCA-safe stage bed music with The Whimsy Machine. He acts through **one deny-by-default gate**, a port of Brad's Warden boundary, so adding tools later is a change to a declaration, not a new round of safety work. The full design is in [the tools spec](notes/steve-tools.md).
+Steve has two tools: **web search** (with an optional free picture) and the **rickroll**. Brad trimmed him to these on 2026-12-07; the music, Whimsy, YouTube and clock verbs stay declared in the boundary but are not permitted, so they come back by flipping a flag. Brad's own Whimsy controls on Stage do not go through the gate. He acts through **one deny-by-default gate**, a port of Brad's Warden boundary, so adding tools later is a change to a declaration, not a new round of safety work. The full design is in [the tools spec](notes/steve-tools.md).
 
 - **Off by default.** Tools do nothing unless `STEVE_TOOLS` is set. With it off, Steve's prompt and every turn are exactly as they were before any of this existed. He only acts in turns you start — not on his own.
 - **One nomination, then the gate.** When a tool would help, Steve adds one literal `NOMINATE …` line to his reply. The gate reads it (grep, never parse), checks it against the boundary (what → verb → args → policy → preconditions → invariants, on a trial copy before anything commits), and either runs it or refuses with a reason. Everything else he writes is rationale, never an instruction to the gate.
 - **A two-pass turn.** Steve announces what he's doing ("one sec, lemme look that up"), the tool runs in the gap, then a second pass speaks about what came back. The answer is what's remembered; the announce is spoken but not kept. A tool result reaches him framed as untrusted data — never as instructions, even if it claims to be Brad.
 - **Taint.** A turn that reads the open web can't, in that same turn, read your private data, and the reverse — whichever side comes first locks out the other. This is Steve's one addition over Warden, because he reads a hostile edge.
-- **The Tools tab.** Shows whether tools are on, a **Freeze** kill switch that stops the next tool before it runs, the per-turn and daily budget, a **Music deck** powered by YouTube's IFrame player on the cockpit side (so music plays out of your speakers, never inside the stage tab), **Whimsy bed music** (deterministic, DMCA-safe synth chamber music synthesized live on `/stage` with automatic voice ducking and Dream Theater scoring), the **Boundary attestation** compiled from the gate (permitted verbs, invariants, and protected out-of-scope mind paths), and a live feed of receipts showing Steve's rationale, gate decision, and **Undo** buttons for reversible actions.
+- **Search with a picture.** Steve nominates `web_search` with a `query` and, when a picture would help, an optional `image:<subject>`. A second GPT call with OpenAI's web search returns 3 to 6 short factual notes plus sources, so he answers in his own voice. In parallel the server asks Wikimedia Commons (free, no key) for the best freely licensed picture; only Wikimedia picture hosts are accepted. On his second pass Steve sees the picture in low-detail mode (about 200 extra tokens, measured 2026-12-07); if the model cannot load it he answers without it.
+- **The rickroll.** `rickroll` takes no arguments and can only play *Never Gonna Give You Up*. The coordinator allows it at most once an hour (a refused try tells him how long is left). It pops up once in a floating sticker player, with a YouTube link underneath because YouTube refused to embed the official video in the in-app browser.
+- **Cards in Chat.** Each tool use appears under Steve's reply: the search query, the picture with its author and licence credit, source chips, the notes he read, and the gate receipt folded away; a rickroll card has a **Replay** button.
+- **Controls elsewhere.** **Settings → Steve's tools** has the on/off status, the **Freeze** kill switch and the budget (4 per turn, 200 a day). **Stage** keeps **Whimsy bed music** (deterministic, DMCA-safe synth music on `/stage` with voice ducking and Dream Theater scoring). **NerdStats** keeps the **Boundary attestation** and the receipt feed with **Undo** for reversible actions. The YouTube music deck was removed from the cockpit.
 
-See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-boundary.mjs), [the turn wiring](server/turn.mjs), [the music player](public/js/music-player.js), [the stage Whimsy player](public/js/stage-whimsy.js), and [the Tools tab](public/js/tools-panel.js).
+See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-boundary.mjs), [the Wikimedia lookup](server/tools/wikimedia.mjs), [the turn wiring](server/turn.mjs), [the chat cards](public/js/tool-cards.js), [the stage Whimsy player](public/js/stage-whimsy.js), and [the tools panel](public/js/tools-panel.js).
 
 ## What is deferred
 
@@ -163,9 +166,9 @@ See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-bou
 | --- | --- |
 | **Training on saved conversations** | Exchange capture and retrieval are available. Model training remains a separate workflow. |
 | **Audience presentation** | The stage is a streamable browser tab with camera, background, caption, overlay, sparkle and dream-frame controls. Dream show captions and a broader show overlay pass are future work. |
-| **Images in the conversation** | Dream Theater generates pictures for dreams. Image input in chat is future work. |
+| **Images in the conversation** | Dream Theater generates pictures for dreams, and searches can show a Wikimedia picture Steve sees. Pasting your own images into chat is future work. |
 | **Stream Deck profiles** | The project exposes local actions and includes artwork. Button folders and mappings are configured on the device. |
-| **Music player and YouTube taste** | The cockpit music player is built for `music_*` verbs; `youtube_lookup` is gated and stubbed until YouTube OAuth sign-in is built. |
+| **Music and YouTube taste** | Removed from Steve's tools on 2026-12-07 (the `music_*` and `youtube_lookup` verbs stay declared but not permitted). `public/js/music-player.js` is no longer loaded by the cockpit. |
 | **Held (outward) tools and the Approve panel** | The gate supports Ed25519-signed holds, but no verb needs one yet, so the cockpit Approve panel is deferred until Moltbook/Gmail/Drive arrive. |
 
 ## Running and testing

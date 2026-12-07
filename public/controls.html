@@ -80,57 +80,6 @@
               <p id="starter-configuration" class="subtext"></p>
               <button id="chat-starter-draw" class="btn primary sm" type="button" disabled hidden>Draw</button>
             </section>
-            <section id="steve-hands" class="steve-hands" aria-labelledby="steve-hands-title">
-              <div class="row starter-card-meta">
-                <h3 id="steve-hands-title" class="field-label">Steve’s hands</h3>
-                <button id="tools-refresh" class="btn quiet sm" type="button">Refresh</button>
-              </div>
-              <p id="tools-status" role="status" class="subtext"></p>
-              <div class="row steve-hands-freeze-row">
-                <button id="tools-freeze" class="btn tools-freeze-btn sm" type="button" aria-pressed="false">Freeze</button>
-                <span id="tools-frozen-note" class="subtext" role="status"></span>
-              </div>
-              <ul id="tools-chips" class="tools-chips"></ul>
-              <details class="steve-hands-deck" open>
-                <summary class="tools-deck-head">
-                  <span class="tools-deck-title-wrap">
-                    <span id="tools-deck-title" class="field-label">Music deck</span>
-                    <span id="tools-deck-eq" class="tools-eq" data-playing="false" aria-hidden="true"><span></span><span></span><span></span></span>
-                  </span>
-                  <span id="tools-deck-now" class="tools-deck-now">Nothing playing</span>
-                </summary>
-                <div class="tools-deck-body steve-hands-deck-body">
-                  <div id="tools-player-frame" class="tools-player-frame" data-playing="false">
-                    <div id="tools-player-mount" class="tools-player-mount"></div>
-                    <div id="tools-player-empty" class="tools-player-empty cute-empty">
-                      <p>Deck is quiet. Ask Steve to put something on or drop a YouTube link.</p>
-                    </div>
-                  </div>
-                  <div class="tools-deck-controls">
-                    <div class="tools-transport">
-                      <button id="tools-deck-toggle" class="btn sm pink" type="button" disabled>Play</button>
-                      <button id="tools-deck-skip" class="btn sm" type="button" disabled>Skip</button>
-                      <label class="tools-volume-wrap">
-                        <span class="subtext">Vol</span>
-                        <input id="tools-deck-volume" type="range" min="0" max="100" step="1" value="50" aria-label="Deck volume">
-                        <span id="tools-deck-volume-val" class="tools-volume-val">50</span>
-                      </label>
-                    </div>
-                    <form id="tools-deck-form" class="tools-deck-form">
-                      <input id="tools-deck-input" type="text" placeholder="YouTube URL or 11-char ID" aria-label="YouTube URL or video ID">
-                      <button id="tools-deck-play" class="btn sm primary" type="submit">Play</button>
-                      <button id="tools-deck-queue-add" class="btn sm" type="button">+ Queue</button>
-                    </form>
-                    <p id="tools-deck-msg" class="subtext tools-deck-msg" role="status"></p>
-                    <div class="tools-queue-head">
-                      <span class="subtext">Up next (<span id="tools-deck-queue-count">0</span>)</span>
-                      <button id="tools-deck-clear" class="btn quiet sm" type="button" disabled>Clear</button>
-                    </div>
-                    <ol id="tools-deck-queue" class="tools-queue"></ol>
-                  </div>
-                </div>
-              </details>
-            </section>
             <section id="steve-reaction" aria-labelledby="steve-reaction-title" hidden>
               <div class="steve-reaction-heading">
                 <h3 id="steve-reaction-title" class="field-label">Last reaction</h3>
@@ -1026,6 +975,20 @@
               </div>
               <p id="sparkle-level-help" class="subtext"></p>
             </fieldset>
+          </section>
+
+          <section class="settings-sheet" aria-labelledby="tools-settings-title">
+            <header class="settings-sheet-head">
+              <h2 id="tools-settings-title">Steve's tools</h2>
+              <button id="tools-refresh" class="btn quiet sm" type="button">Refresh</button>
+            </header>
+            <p id="tools-status" role="status" class="subtext"></p>
+            <p class="subtext">He can search the web (with a free Wikimedia picture he gets to look at) and, at most once an hour, rickroll you. Each use shows up as a card under his reply.</p>
+            <div class="row steve-hands-freeze-row">
+              <button id="tools-freeze" class="btn tools-freeze-btn sm" type="button" aria-pressed="false">Freeze</button>
+              <span id="tools-frozen-note" class="subtext" role="status"></span>
+            </div>
+            <ul id="tools-chips" class="tools-chips"></ul>
           </section>
 
           <section class="settings-sheet" aria-labelledby="memory-settings-title">

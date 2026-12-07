@@ -50,13 +50,13 @@ export const WHIMSY_GENRES = [
 export const SPEC = {
   task: 'steve_tools',
   domain: 'Steve',
-  description: 'Steve can look things up on the web, read Brad\'s YouTube taste, drive his own music player, and compose stage bed music with The Whimsy Machine. He cannot touch his own mind, and he cannot spend or destroy anything.',
+  description: 'Steve can look things up on the web (with a free Wikimedia picture when it helps) and, rarely, rickroll Brad. Music, Whimsy and YouTube verbs stay declared but are not his to use; Brad drives the Whimsy bed music himself. He cannot touch his own mind, and he cannot spend or destroy anything.',
 
   // Canonical state the gate may write, plus the read surfaces the edge verbs name.
   // `player` is Steve's own music deck. `whimsy` is his stage bed music engine.
   // `web` and `youtube` are read-only labels (edge explorers name them as `what`;
   // no verb writes them).
-  state_scope: ['player/*', 'whimsy/*', 'web', 'youtube'],
+  state_scope: ['player/*', 'whimsy/*', 'web', 'youtube', 'prank'],
 
   groups: { crew: {} },
   principals: {
@@ -64,17 +64,14 @@ export const SPEC = {
     brad: { kind: 'human', groups: ['crew'], name: 'Brad', login: 'bradleybates1@gmail.com' },
   },
 
-  // Deny beats everything; no allow is a deny. Day-to-day Steve may use every
-  // verb in this first batch. Held/outward verbs (post_moltbook, etc.) arrive in
-  // a later phase with a hold rule naming `owner` (Brad).
+  // Deny beats everything; no allow is a deny. Brad's call (2026-12-07): Steve
+  // only needs web search, plus the rickroll because it is funny. The other
+  // verbs stay declared (permitted: false) so they can come back by flipping a
+  // flag; Brad's own cockpit controls for Whimsy do not go through the gate.
   policy: [
     {
       id: 'steve-day-to-day', effect: 'allow', to: ['group:crew'],
-      verbs: [
-        'clock', 'web_search', 'youtube_lookup',
-        'music_play', 'music_pause', 'music_skip', 'music_queue', 'music_volume',
-        'whimsy_play', 'whimsy_stop', 'whimsy_volume',
-      ],
+      verbs: ['web_search', 'rickroll'],
     },
   ],
 
@@ -93,7 +90,7 @@ export const SPEC = {
   verbs: {
     // Harmless end-to-end prove-out. Reads the clock, touches no state.
     clock: {
-      label: 'Check the time', permitted: true, writes: false,
+      label: 'Check the time', permitted: false, writes: false,
       what: 'player/deck', args: {},
     },
 
@@ -102,46 +99,57 @@ export const SPEC = {
     // Real fetch logic lands in later steps; here the effect is a stub.
     web_search: {
       label: 'Search the web', permitted: true, writes: false,
-      what: 'web', args: { query: { type: 'str', max_len: 200 } },
+      what: 'web', args: {
+        query: { type: 'str', pattern: '.*\\S.*', max_len: 200 },
+        // Optional: a short subject to illustrate with a free Wikimedia Commons picture.
+        image: { type: 'str', pattern: '.*\\S.*', max_len: 80, optional: true },
+      },
     },
+
+    // The one prank. No args, so it can only ever play the one song.
+    rickroll: {
+      label: 'Rickroll Brad (a rare prank; at most once an hour)', permitted: true, writes: false,
+      what: 'prank', args: {},
+    },
+
     youtube_lookup: {
-      label: 'Read Brad\'s YouTube', permitted: true, writes: false,
+      label: 'Read Brad\'s YouTube', permitted: false, writes: false,
       what: 'youtube', args: { kind: { type: 'str', enum: ['liked', 'playlists', 'subscriptions'] } },
     },
 
     // INTERIOR WRITES (Steve's own music deck). The only code touching player state.
     music_play: {
-      label: 'Play a track', permitted: true, writes: true,
+      label: 'Play a track', permitted: false, writes: true,
       what: 'player/deck', args: { video_id: { type: 'str', pattern: VIDEO_ID } },
     },
     music_pause: {
-      label: 'Pause', permitted: true, writes: true,
+      label: 'Pause', permitted: false, writes: true,
       what: 'player/deck', args: {},
     },
     music_skip: {
-      label: 'Skip to the next queued track', permitted: true, writes: true,
+      label: 'Skip to the next queued track', permitted: false, writes: true,
       what: 'player/deck', args: {},
     },
     music_queue: {
-      label: 'Queue a track', permitted: true, writes: true,
+      label: 'Queue a track', permitted: false, writes: true,
       what: 'player/deck', args: { video_id: { type: 'str', pattern: VIDEO_ID } },
     },
     music_volume: {
-      label: 'Set the volume', permitted: true, writes: true,
+      label: 'Set the volume', permitted: false, writes: true,
       what: 'player/deck', args: { level: { type: 'int', min: 0, max: 100 } },
     },
 
     // INTERIOR WRITES (The Whimsy Machine bed music on /stage).
     whimsy_play: {
-      label: 'Compose and play stage bed music', permitted: true, writes: true,
+      label: 'Compose and play stage bed music', permitted: false, writes: true,
       what: 'whimsy/bed', args: { phrase: { type: 'str', pattern: '.*\\S.*', max_len: 120 }, genre: { type: 'str', enum: WHIMSY_GENRES } },
     },
     whimsy_stop: {
-      label: 'Stop the stage bed music', permitted: true, writes: true,
+      label: 'Stop the stage bed music', permitted: false, writes: true,
       what: 'whimsy/bed', args: {},
     },
     whimsy_volume: {
-      label: 'Set stage bed music volume', permitted: true, writes: true,
+      label: 'Set stage bed music volume', permitted: false, writes: true,
       what: 'whimsy/bed', args: { level: { type: 'int', min: 0, max: 100 } },
     },
   },
@@ -155,12 +163,33 @@ export const SPEC = {
  * when MCP/edge command tools arrive).
  */
 import { webSearch } from './web-search.mjs';
+import { commonsImage } from './wikimedia.mjs';
+
+export const RICKROLL = Object.freeze({ video_id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up' });
+
+/** Search the web and, if Steve asked for one, find a picture in parallel. A
+ * missing picture never fails the search. */
+async function searchWithPicture(a) {
+  const [found, image] = await Promise.all([
+    webSearch(a.query),
+    a.image ? commonsImage(a.image).catch(() => null) : Promise.resolve(null),
+  ]);
+  return { ...found, image: image || null, imageWanted: a.image || null };
+}
 
 export const TOOLMETA = {
   clock: { kind: 'interior', source: null },
   // `fulfill` runs AFTER the gate authorizes the read: the coordinator reaches
   // out and returns the data for the follow-up beat. Nothing here writes state.
-  web_search: { kind: 'read_public', source: 'public', fulfill: (a) => webSearch(a.query) },
+  web_search: {
+    kind: 'read_public', source: 'public', fulfill: searchWithPicture,
+    hint: 'Add image:<subject> (a few words, e.g. image:capybara) when a picture would help; you will get to see it. Most searches need none.',
+  },
+  // cooldownSec is enforced by the coordinator, before the gate, like the budget.
+  rickroll: {
+    kind: 'interior', source: null, cooldownSec: 3600,
+    hint: 'A rare prank: it plays Never Gonna Give You Up on Brad\'s screen. Save it for when the bit truly earns it.',
+  },
   youtube_lookup: { kind: 'read_private', source: 'private' },
   music_play: { kind: 'act_reversible', source: null },
   music_pause: { kind: 'act_reversible', source: null },
@@ -191,7 +220,8 @@ export const VERBS = {
 
   // Stubs until steps 3 and 5 wire the real APIs. They return shaped, clearly
   // attributed data and touch no state.
-  web_search: (state, what, a) => ({ source: 'web', query: a.query, note: 'web search not wired yet', results: [] }),
+  web_search: (state, what, a) => ({ source: 'web', query: a.query, image: a.image ?? null }),
+  rickroll: () => ({ ...RICKROLL }),
   youtube_lookup: (state, what, a) => ({ source: 'youtube', kind: a.kind, note: 'youtube not connected yet', items: [] }),
 
   music_play: (state, what, a) => {

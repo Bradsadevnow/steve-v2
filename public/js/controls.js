@@ -10,7 +10,8 @@ import { appendMemoryEvidence, MemoryConversations } from './memory-conversation
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
 import { IdentityPanel } from './identity-panel.js';
-import { ToolsPanel, DECISION as TOOL_DECISION, verbOf as toolVerbOf, bodyText as toolBodyText } from './tools-panel.js';
+import { ToolsPanel } from './tools-panel.js';
+import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
@@ -351,8 +352,12 @@ imaginationDreamClearBtn?.addEventListener('click', () => {
   renderImaginationDreamList();
   renderImaginationDreamAssets();
 });
+const rickroll = new RickrollPlayer(document);
 const tools = new ToolsPanel(document, {
-  onUpdate: () => { if (currentBrain) renderChat(currentBrain.stmTurns || []); },
+  onUpdate: state => {
+    if (currentBrain) renderChat(currentBrain.stmTurns || []);
+    rickroll.check(state?.receipts);
+  },
 });
 tools.setVisible(true);
 const turnCueCounts = new Map();
@@ -715,26 +720,7 @@ function renderChat(turns = []) {
     bubble.append(head, body);
     const turnReceipts = t.role === 'assistant' && t.trace_number != null ? tools.receiptsForTurn(t.trace_number) : [];
     for (const r of turnReceipts) {
-      const d = TOOL_DECISION[r.decision] || { tag: 'no', word: String(r.decision || 'unknown').toLowerCase() };
-      const pill = document.createElement('details');
-      pill.className = 'chat-tool-indicator';
-      pill.dataset.tag = d.tag;
-      const summary = document.createElement('summary');
-      const verb = toolVerbOf(r.nomination) || 'tool';
-      summary.textContent = `🛠 ${verb} · ${d.word}`;
-      const detail = document.createElement('div');
-      detail.className = 'chat-tool-detail';
-      const nom = document.createElement('code');
-      nom.textContent = r.nomination || '';
-      detail.append(nom);
-      const info = toolBodyText(r);
-      if (info) {
-        const p = document.createElement('p');
-        p.textContent = info;
-        detail.append(p);
-      }
-      pill.append(summary, detail);
-      bubble.append(pill);
+      bubble.append(toolCard(document, r, { onReplay: from => rickroll.play(from) }));
     }
     let inspect;
     if (t.role === 'assistant' && t.trace_id) {
