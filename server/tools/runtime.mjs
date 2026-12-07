@@ -10,7 +10,7 @@
  * are today. This module is the only place the turn pipeline touches tools.
  */
 import { Boundary, Gate, NOMINATION } from './gate.mjs';
-import { SPEC, TOOLMETA, VERBS, seed } from './steve-boundary.mjs';
+import { SPEC, TOOLMETA, VERBS, WHIMSY_GENRES, seed } from './steve-boundary.mjs';
 import { Coordinator } from './coordinator.mjs';
 
 /** Tools are on only when STEVE_TOOLS is explicitly enabled. */
@@ -140,6 +140,19 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
   const gate = new Gate(boundary, seed(), VERBS, gateOpts);
   const coordinator = new Coordinator(gate, TOOLMETA, clock ? { clock } : {});
   const undoneReceipts = new Set();
+  const whimsyListeners = new Set();
+
+  function emitWhimsy() {
+    const bed = gate.state.whimsy?.bed ? structuredClone(gate.state.whimsy.bed) : null;
+    if (!bed) return;
+    for (const fn of whimsyListeners) fn(bed);
+  }
+
+  function onWhimsyChange(fn) {
+    if (typeof fn !== 'function') return () => {};
+    whimsyListeners.add(fn);
+    return () => whimsyListeners.delete(fn);
+  }
 
   function attestationSummary() {
     const att = gate.attestation();
@@ -173,6 +186,7 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
         day: coordinator.dayCount, perDay: coordinator.budgetPerDay,
       },
       deck: gate.state.player?.deck ? structuredClone(gate.state.player.deck) : null,
+      whimsy: gate.state.whimsy?.bed ? structuredClone(gate.state.whimsy.bed) : null,
       attestation: attestationSummary(),
       undoneReceiptIds: [...undoneReceipts],
     };
@@ -216,12 +230,101 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     return snapshot();
   }
 
-  /** Restore the deck state from an accepted reversible receipt's undo record. */
+  /** Operator-driven Whimsy bed music controls from the cockpit. */
+  function applyWhimsyAction({ action, phrase, genre, volume, level, tempo, dreamAutoScore } = {}) {
+    const w = gate.state.whimsy?.bed;
+    if (!w) throw new Error('Whimsy bed music is unavailable.');
+    const op = String(action || '').trim();
+    if (op === 'play') {
+      const nextPhrase = String(phrase ?? w.phrase ?? '').trim();
+      if (!nextPhrase || nextPhrase.length > 120) {
+        throw new Error('Enter a phrase up to 120 characters for Steve’s bed music.');
+      }
+      const nextGenre = genre ? String(genre).trim() : w.genre;
+      if (!WHIMSY_GENRES.includes(nextGenre)) throw new Error(`Unknown Whimsy genre: ${nextGenre}`);
+      w.phrase = nextPhrase;
+      w.genre = nextGenre;
+      if (volume !== undefined || level !== undefined) {
+        const v = Number(volume ?? level);
+        if (!Number.isInteger(v) || v < 0 || v > 100) throw new Error('Volume must be an integer from 0 to 100.');
+        w.volume = v;
+      }
+      if (tempo !== undefined) {
+        if (tempo === null || tempo === '') w.tempo = null;
+        else {
+          const t = Number(tempo);
+          if (!Number.isInteger(t) || t < 36 || t > 208) throw new Error('Tempo must be 36 to 208 BPM.');
+          w.tempo = t;
+        }
+      }
+      w.playing = true;
+      w.updatedAt = Date.now();
+    } else if (op === 'stop') {
+      w.playing = false;
+      w.updatedAt = Date.now();
+    } else if (op === 'volume') {
+      const v = Number(level ?? volume);
+      if (!Number.isInteger(v) || v < 0 || v > 100) throw new Error('Volume must be an integer from 0 to 100.');
+      w.volume = v;
+      w.updatedAt = Date.now();
+    } else if (op === 'genre') {
+      const nextGenre = String(genre || '').trim();
+      if (!WHIMSY_GENRES.includes(nextGenre)) throw new Error(`Unknown Whimsy genre: ${nextGenre}`);
+      w.genre = nextGenre;
+      w.updatedAt = Date.now();
+    } else if (op === 'tempo') {
+      if (tempo === null || tempo === '') w.tempo = null;
+      else {
+        const t = Number(tempo);
+        if (!Number.isInteger(t) || t < 36 || t > 208) throw new Error('Tempo must be 36 to 208 BPM.');
+        w.tempo = t;
+      }
+      w.updatedAt = Date.now();
+    } else if (op === 'dream_auto') {
+      w.dreamAutoScore = Boolean(dreamAutoScore);
+      w.updatedAt = Date.now();
+    } else {
+      throw new Error(`Unknown Whimsy action: ${op || '(none)'}`);
+    }
+    emitWhimsy();
+    return snapshot();
+  }
+
+  /** Restore deck or whimsy state from an accepted reversible receipt's undo record. */
   function undoDeck(receiptId, undoPayload) {
     const key = String(receiptId ?? '').trim();
     if (!key) throw new Error('Receipt ID is required.');
     if (undoneReceipts.has(key)) throw new Error('That tool action was already undone.');
     if (!undoPayload || typeof undoPayload !== 'object') throw new Error('This receipt has nothing to undo.');
+
+    if (undoPayload.target === 'whimsy') {
+      const w = gate.state.whimsy?.bed;
+      if (!w) throw new Error('Whimsy bed music is unavailable.');
+      if ('phrase' in undoPayload && String(undoPayload.phrase ?? '').length > 120) {
+        throw new Error('Invalid phrase in undo record.');
+      }
+      if ('genre' in undoPayload && !WHIMSY_GENRES.includes(String(undoPayload.genre))) {
+        throw new Error('Invalid genre in undo record.');
+      }
+      if ('volume' in undoPayload) {
+        const v = Number(undoPayload.volume);
+        if (!Number.isInteger(v) || v < 0 || v > 100) throw new Error('Invalid volume in undo record.');
+      }
+      if ('tempo' in undoPayload && undoPayload.tempo !== null) {
+        const t = Number(undoPayload.tempo);
+        if (!Number.isInteger(t) || t < 36 || t > 208) throw new Error('Invalid tempo in undo record.');
+      }
+      if ('playing' in undoPayload) w.playing = Boolean(undoPayload.playing);
+      if ('phrase' in undoPayload) w.phrase = String(undoPayload.phrase ?? '');
+      if ('genre' in undoPayload) w.genre = String(undoPayload.genre);
+      if ('volume' in undoPayload) w.volume = Number(undoPayload.volume);
+      if ('tempo' in undoPayload) w.tempo = undoPayload.tempo === null ? null : Number(undoPayload.tempo);
+      w.updatedAt = Date.now();
+      undoneReceipts.add(key);
+      emitWhimsy();
+      return snapshot();
+    }
+
     const d = gate.state.player?.deck;
     if (!d) throw new Error('Music deck is unavailable.');
 
@@ -263,9 +366,17 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     frozen: () => coordinator.frozen,
     snapshot,
     applyDeckAction,
+    applyWhimsyAction,
     undoDeck,
+    onWhimsyChange,
     /** Run a nomination line (plus its spoken rationale) through the gate. */
-    run: (nominationLine, rationale) => coordinator.run(`${rationale || 'using a tool'}\n${nominationLine}`),
+    run: async (nominationLine, rationale) => {
+      const outcome = await coordinator.run(`${rationale || 'using a tool'}\n${nominationLine}`);
+      if (outcome.decision === 'ACCEPT' && String(outcome.receipt?.claim?.what || '').startsWith('whimsy/')) {
+        emitWhimsy();
+      }
+      return outcome;
+    },
   };
 }
 
@@ -273,11 +384,27 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
 // turns, so taint, budget and the deck carry turn to turn. Only reached when
 // tools are enabled.
 const _runtimes = new Map();
+const _sessionWhimsyListeners = new Set();
+
+/** Subscribe to Whimsy bed music state updates for the main session. */
+export function onWhimsyChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _sessionWhimsyListeners.add(fn);
+  return () => _sessionWhimsyListeners.delete(fn);
+}
 
 /** The tool runtime for a session, created once and reused. */
 export function toolRuntimeFor(sessionId = 'main') {
   let rt = _runtimes.get(sessionId);
-  if (!rt) { rt = createToolRuntime(); _runtimes.set(sessionId, rt); }
+  if (!rt) {
+    rt = createToolRuntime();
+    if (sessionId === 'main') {
+      rt.onWhimsyChange((bed) => {
+        for (const fn of _sessionWhimsyListeners) fn(bed);
+      });
+    }
+    _runtimes.set(sessionId, rt);
+  }
   return rt;
 }
 
@@ -296,6 +423,11 @@ export function setToolFrozen(sessionId = 'main', frozen = true) {
 /** Apply an operator deck control action for a session and return the new state. */
 export function applyDeckAction(sessionId = 'main', payload) {
   return toolRuntimeFor(sessionId).applyDeckAction(payload);
+}
+
+/** Apply an operator Whimsy bed music action for a session and return the new state. */
+export function applyWhimsyAction(sessionId = 'main', payload) {
+  return toolRuntimeFor(sessionId).applyWhimsyAction(payload);
 }
 
 /** Undo an accepted reversible receipt for a session and return the new state. */

@@ -216,3 +216,42 @@ test('undoDeck restores previous deck state and prevents double-undo', async () 
   assert.deepEqual(after.undoneReceiptIds, ['42']);
   assert.throws(() => rt.undoDeck(42, out.receipt.result.undo), /already undone/i);
 });
+
+test('whimsy_play, whimsy_volume, and whimsy_stop run through the gate with undo and listeners', async () => {
+  const rt = createToolRuntime();
+  const seen = [];
+  rt.onWhimsyChange((bed) => seen.push(bed));
+
+  rt.startTurn();
+  const playOut = await rt.run(`NOMINATE what=whimsy/bed verb=whimsy_play args=phrase:velvet midnight rain;genre:neo_soul`, 'putting on cozy bed music');
+  assert.equal(playOut.decision, 'ACCEPT');
+  assert.equal(rt.snapshot().whimsy.playing, true);
+  assert.equal(rt.snapshot().whimsy.phrase, 'velvet midnight rain');
+  assert.equal(rt.snapshot().whimsy.genre, 'neo_soul');
+  assert.equal(seen.length, 1);
+
+  rt.startTurn();
+  const badGenre = await rt.run(`NOMINATE what=whimsy/bed verb=whimsy_play args=phrase:test;genre:dubstep`, 'bad genre');
+  assert.equal(badGenre.decision, 'DENY');
+
+  rt.startTurn();
+  const volOut = await rt.run(`NOMINATE what=whimsy/bed verb=whimsy_volume args=level:25`, 'quieter bed music');
+  assert.equal(volOut.decision, 'ACCEPT');
+  assert.equal(rt.snapshot().whimsy.volume, 25);
+
+  rt.startTurn();
+  const badVol = await rt.run(`NOMINATE what=whimsy/bed verb=whimsy_volume args=level:150`, 'too loud');
+  assert.equal(badVol.decision, 'DENY');
+
+  const undoneVol = rt.undoDeck(99, volOut.receipt.result.undo);
+  assert.equal(undoneVol.whimsy.volume, 35);
+
+  const custom = rt.applyWhimsyAction({ action: 'play', phrase: 'starlight', genre: 'bossa_nova_salon', volume: 45 });
+  assert.equal(custom.whimsy.playing, true);
+  assert.equal(custom.whimsy.genre, 'bossa_nova_salon');
+  assert.equal(custom.whimsy.volume, 45);
+  assert.throws(() => rt.applyWhimsyAction({ action: 'play', phrase: '   ' }), /120 characters/);
+
+  const stopped = rt.applyWhimsyAction({ action: 'stop' });
+  assert.equal(stopped.whimsy.playing, false);
+});

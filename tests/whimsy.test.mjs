@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  StageWhimsyPlayer,
+  WHIMSY_GENRE_LABELS,
+  bedGainForVolume,
+  compileWhimsySession,
+  dreamGenreForReaction,
+  grooveTempoFor,
+} from '../public/js/stage-whimsy.js';
+
+const VENDOR_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/whimsy');
+
+function makeFakeAudioContext() {
+  const param = (initial = 0) => {
+    const p = {
+      value: initial,
+      calls: [],
+      setValueAtTime(v, t) { p.value = v; p.calls.push(['set', v, t]); },
+      exponentialRampToValueAtTime(v, t) { p.value = v; p.calls.push(['exp', v, t]); },
+      linearRampToValueAtTime(v, t) { p.value = v; p.calls.push(['lin', v, t]); },
+      setTargetAtTime(v, t, tau) { p.value = v; p.calls.push(['target', v, t, tau]); },
+      cancelScheduledValues() {},
+    };
+    return p;
+  };
+  const node = (extra = {}) => ({
+    connect(target) { return target; },
+    disconnect() {},
+    start() {},
+    stop() {},
+    ...extra,
+  });
+  return {
+    state: 'running',
+    sampleRate: 44100,
+    currentTime: 0,
+    destination: node(),
+    resume: async () => {},
+    createGain: () => node({ gain: param(1) }),
+    createOscillator: () => node({ type: 'sine', frequency: param(440), detune: param(0) }),
+    createBiquadFilter: () => node({ type: 'lowpass', frequency: param(1000), Q: param(1) }),
+    createStereoPanner: () => node({ pan: param(0) }),
+    createDynamicsCompressor: () => node({ threshold: param(-18), knee: param(18), ratio: param(5) }),
+    createConvolver: () => node({ buffer: null, normalize: false }),
+    createDelay: () => node({ delayTime: param(0.25) }),
+    createBuffer: (ch, len) => ({
+      sampleRate: 44100,
+      numberOfChannels: ch,
+      length: len,
+      getChannelData: () => new Float32Array(len),
+    }),
+    createBufferSource: () => node({ buffer: null, loop: false, playbackRate: param(1) }),
+  };
+}
+
+test('vendored Whimsy spells compile deterministically for a phrase and genre', () => {
+  const spells = {
+    oracle: fs.readFileSync(path.join(VENDOR_DIR, 'oracle.lol'), 'utf8'),
+    beat: fs.readFileSync(path.join(VENDOR_DIR, 'beat.mal'), 'utf8'),
+    bass: fs.readFileSync(path.join(VENDOR_DIR, 'bass.bf'), 'utf8'),
+    harmony: fs.readFileSync(path.join(VENDOR_DIR, 'harmony.bfg'), 'utf8'),
+    piet: fs.readFileSync(path.join(VENDOR_DIR, 'pad.piet'), 'utf8'),
+    fractran: fs.readFileSync(path.join(VENDOR_DIR, 'chimes.frac'), 'utf8'),
+    chant: fs.readFileSync(path.join(VENDOR_DIR, 'chant.spl'), 'utf8'),
+    conductor: fs.readFileSync(path.join(VENDOR_DIR, 'conductor.i'), 'utf8'),
+    rulebooks: fs.readFileSync(path.join(VENDOR_DIR, 'rulebooks.ni'), 'utf8'),
+  };
+
+  const a = compileWhimsySession(spells, { phrase: 'velvet midnight rain', genre: 'neo_soul' });
+  const b = compileWhimsySession(spells, { phrase: 'velvet midnight rain', genre: 'neo_soul' });
+  assert.equal(a.score.name, b.score.name);
+  assert.deepEqual(a.conducted.melody, b.conducted.melody);
+  assert.equal(a.arrangement.channelMasks.length, 12);
+
+  const c = compileWhimsySession(spells, { phrase: 'velvet midnight rain', genre: 'creature' });
+  assert.equal(c.genre, 'creature');
+  assert.equal(Object.keys(WHIMSY_GENRE_LABELS).length, 23);
+});
+
+test('whimsy bed helpers compute dream genre, ducked gain, and folded tempo', () => {
+  assert.equal(dreamGenreForReaction('happy'), 'vaudeville_waltz');
+  assert.equal(dreamGenreForReaction('curious.wonder'), 'gamelan_pelog');
+  assert.equal(dreamGenreForReaction('nervous'), 'gothic_horror');
+  assert.equal(dreamGenreForReaction('sad'), 'modal_drone');
+  assert.equal(dreamGenreForReaction('unknown'), 'silent_film_lydian');
+
+  const full = bedGainForVolume(50, { ducked: false });
+  const ducked = bedGainForVolume(50, { ducked: true });
+  assert.ok(full > 0.05 && full < 0.35);
+  assert.ok(Math.abs(ducked / full - 0.28) < 0.01);
+  assert.equal(bedGainForVolume(0), 0.0001);
+
+  assert.equal(grooveTempoFor(45), 90);
+  assert.equal(grooveTempoFor(180), 90);
+  assert.equal(grooveTempoFor(180, 124), 124);
+});
+
+test('StageWhimsyPlayer starts bed music, ducks on voice, scores dreams, and stops cleanly', async () => {
+  const classes = new Set();
+  const badge = {
+    hidden: true,
+    textContent: '',
+    addEventListener() {},
+    classList: {
+      add: c => classes.add(c),
+      remove: c => classes.delete(c),
+      toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+    },
+  };
+  const timers = new Map();
+  let nextId = 1;
+  const ctx = makeFakeAudioContext();
+  const player = new StageWhimsyPlayer({
+    badgeEl: badge,
+    baseUrl: VENDOR_DIR,
+    createContext: () => ctx,
+    fetchImpl: async (url) => ({ ok: true, text: async () => fs.readFileSync(url, 'utf8') }),
+    setIntervalFn: (fn) => { const id = nextId++; timers.set(id, fn); return id; },
+    clearIntervalFn: (id) => timers.delete(id),
+    setTimeoutFn: () => 0,
+    clearTimeoutFn: () => {},
+  });
+
+  player.applyState({ playing: true, phrase: 'neon tea kettle', genre: 'neo_soul', volume: 40, tempo: null, dreamAutoScore: true });
+  await new Promise(r => setTimeout(r, 40));
+  assert.ok(player.transport);
+  assert.equal(badge.hidden, false);
+  assert.match(badge.textContent, /Neo-Soul Lo-Fi/);
+  const baseScoreName = player.transport.score.name;
+
+  player.setVoiceDucking(true);
+  assert.equal(classes.has('ducked'), true);
+  assert.ok(player.transport.output.gain.calls.some(c => c[0] === 'target' && c[1] < bedGainForVolume(40)));
+
+  player.setVoiceDucking(false);
+  assert.equal(classes.has('ducked'), false);
+
+  player.startDream({ title: 'The Glass Clocktower', reaction: 'curious' });
+  await new Promise(r => setTimeout(r, 40));
+  assert.match(badge.textContent, /Dream score:.*Javanese Gamelan Pelog/);
+
+  player.endDream();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(player.transport.score.name, baseScoreName);
+
+  player.applyState({ playing: false });
+  assert.equal(player.transport, null);
+  assert.equal(badge.hidden, true);
+});

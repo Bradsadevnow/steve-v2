@@ -3,6 +3,7 @@
 // YouTube music deck, the boundary attestation, and a live feed of receipts
 // with one-click undo for reversible actions.
 import { CockpitMusicPlayer, extractYouTubeId } from './music-player.js';
+import { WHIMSY_GENRE_LABELS } from './stage-whimsy.js';
 import { burstFrom } from './sparkle.js';
 
 const endpoint = '/api/tools';
@@ -72,14 +73,39 @@ export class ToolsPanel {
     this.attGuards = get('tools-attestation-guards');
     this.attProtected = get('tools-attestation-protected');
 
+    // Whimsy bed music elements.
+    this.whimsyCard = get('tools-whimsy-card');
+    this.whimsyEq = get('tools-whimsy-eq');
+    this.whimsyNow = get('tools-whimsy-now');
+    this.whimsyForm = get('tools-whimsy-form');
+    this.whimsyPhrase = get('tools-whimsy-phrase');
+    this.whimsyGenre = get('tools-whimsy-genre');
+    this.whimsyPlay = get('tools-whimsy-play');
+    this.whimsyStop = get('tools-whimsy-stop');
+    this.whimsyDreamAuto = get('tools-whimsy-dream-auto');
+    this.whimsyVolume = get('tools-whimsy-volume');
+    this.whimsyVolumeVal = get('tools-whimsy-volume-val');
+    this.whimsyMsg = get('tools-whimsy-msg');
+
     this.state = null;
     this.busy = false;
     this.draggingVolume = false;
+    this.draggingWhimsyVolume = false;
     this.player = new CockpitMusicPlayer({
       mountEl: this.playerMount,
       onEnded: () => this.deckAction({ action: 'ended' }),
       onStatus: msg => this.setDeckMessage(msg),
     });
+
+    if (this.whimsyGenre && !this.whimsyGenre.children.length) {
+      for (const [id, label] of Object.entries(WHIMSY_GENRE_LABELS)) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = label;
+        this.whimsyGenre.append(opt);
+      }
+      this.whimsyGenre.value = 'neo_soul';
+    }
 
     this.freeze?.addEventListener('click', () => this.toggleFreeze());
     this.refresh?.addEventListener('click', () => this.load());
@@ -103,6 +129,41 @@ export class ToolsPanel {
       return this.submitTrack('play', this.deckPlay);
     });
     this.deckQueueAdd?.addEventListener('click', () => this.submitTrack('queue', this.deckQueueAdd));
+
+    this.whimsyForm?.addEventListener('submit', event => {
+      event.preventDefault?.();
+      return this.whimsyAction({
+        action: 'play',
+        phrase: this.whimsyPhrase?.value || '',
+        genre: this.whimsyGenre?.value || 'neo_soul',
+      }, { burstEl: this.whimsyPlay });
+    });
+    this.whimsyStop?.addEventListener('click', () => this.whimsyAction({ action: 'stop' }, { burstEl: this.whimsyStop }));
+    this.whimsyGenre?.addEventListener('change', () => {
+      if (this.state?.whimsy?.playing) {
+        return this.whimsyAction({ action: 'genre', genre: this.whimsyGenre.value });
+      }
+    });
+    this.whimsyDreamAuto?.addEventListener('change', () => {
+      return this.whimsyAction({ action: 'dream_auto', dreamAutoScore: Boolean(this.whimsyDreamAuto.checked) });
+    });
+    this.whimsyVolume?.addEventListener('input', () => {
+      this.draggingWhimsyVolume = true;
+      if (this.whimsyVolumeVal) this.whimsyVolumeVal.textContent = String(this.whimsyVolume.value);
+    });
+    this.whimsyVolume?.addEventListener('change', () => {
+      this.draggingWhimsyVolume = false;
+      return this.whimsyAction({ action: 'volume', level: Number(this.whimsyVolume.value) });
+    });
+    for (const btn of document.querySelectorAll?.('.tools-whimsy-preset') || []) {
+      btn.addEventListener('click', () => {
+        const phrase = btn.dataset.phrase || '';
+        const genre = btn.dataset.genre || 'neo_soul';
+        if (this.whimsyPhrase) this.whimsyPhrase.value = phrase;
+        if (this.whimsyGenre) this.whimsyGenre.value = genre;
+        return this.whimsyAction({ action: 'play', phrase, genre }, { burstEl: btn });
+      });
+    }
   }
 
   setVisible(visible) {
@@ -115,6 +176,27 @@ export class ToolsPanel {
 
   setDeckMessage(msg) {
     if (this.deckMsg) this.deckMsg.textContent = msg || '';
+  }
+
+  setWhimsyMessage(msg) {
+    if (this.whimsyMsg) this.whimsyMsg.textContent = msg || '';
+  }
+
+  async whimsyAction(payload, { burstEl } = {}) {
+    try {
+      const data = await request(`${endpoint}/whimsy`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      this.state = data;
+      this.setWhimsyMessage('');
+      this.render();
+      if (burstEl) burstFrom(burstEl, { count: 10, speed: 120 });
+      return true;
+    } catch (error) {
+      this.setWhimsyMessage(error.message);
+      return false;
+    }
   }
 
   async submitTrack(action, burstEl) {
@@ -240,9 +322,13 @@ export class ToolsPanel {
           chip('Volume', String(deck.volume ?? 0)),
         );
       }
+      if (s.whimsy) {
+        this.chips.append(chip('Bed music', s.whimsy.playing ? short(s.whimsy.phrase || s.whimsy.genre) : 'quiet'));
+      }
     }
 
     this.renderDeck(s.deck);
+    this.renderWhimsy(s.whimsy);
     this.renderAttestation(s.attestation);
 
     // Receipts, newest first.
@@ -307,6 +393,35 @@ export class ToolsPanel {
     }
 
     this.player.sync(deck);
+  }
+
+  renderWhimsy(whimsy) {
+    if (!whimsy) return;
+    const isPlaying = Boolean(whimsy.playing);
+    if (this.whimsyCard) this.whimsyCard.dataset.playing = String(isPlaying);
+    if (this.whimsyEq) this.whimsyEq.dataset.playing = String(isPlaying);
+    if (this.whimsyStop) this.whimsyStop.disabled = !isPlaying;
+    if (this.whimsyNow) {
+      this.whimsyNow.dataset.playing = String(isPlaying);
+      const genreLabel = WHIMSY_GENRE_LABELS[whimsy.genre] || whimsy.genre || '';
+      this.whimsyNow.textContent = isPlaying
+        ? `${short(whimsy.phrase || 'whimsy')} · ${genreLabel}`
+        : 'Quiet';
+    }
+    if (this.whimsyPhrase && !this.whimsyPhrase.value && whimsy.phrase) {
+      this.whimsyPhrase.value = whimsy.phrase;
+    }
+    if (this.whimsyGenre && whimsy.genre) {
+      this.whimsyGenre.value = whimsy.genre;
+    }
+    if (this.whimsyDreamAuto && typeof whimsy.dreamAutoScore === 'boolean') {
+      this.whimsyDreamAuto.checked = whimsy.dreamAutoScore;
+    }
+    if (!this.draggingWhimsyVolume && this.whimsyVolume) {
+      const vol = Number.isFinite(Number(whimsy.volume)) ? Number(whimsy.volume) : 35;
+      this.whimsyVolume.value = String(vol);
+      if (this.whimsyVolumeVal) this.whimsyVolumeVal.textContent = String(vol);
+    }
   }
 
   renderAttestation(att) {
