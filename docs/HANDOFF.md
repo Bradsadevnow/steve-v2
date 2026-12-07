@@ -4,26 +4,37 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-05. Checkout `main` at `2d74433` with Step 4 of Steve's tools (cockpit YouTube IFrame music deck, boundary attestation card, and receipt undo) added in the working tree.
+Last updated: 2026-12-07. Checkout `main` at `6d3167f` plus working-tree updates (bottom-left Whimsy badge, Whimsy Mute toggle, and `Card round` starter).
 
-The agent docs use the base Manifold layout. The maintainer confirmed OpenAI clip voice is sufficient for chat. A custom VoxCPM2 voice is optional, and the maintainer can choose a reference later. The Vulkan engine and weights are installed on this Linux machine.
+The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
-| `npm test`, Node 24.22.3, this checkout, 2026-12-05 | 154 passed. Integration checks used isolated data and mocked providers. |
-| Isolated browser preview, 2026-12-05 | The avatar leaned in during a held fake reply, then returned to reply delivery. The socket tests covered cleanup on a manual pose command and on normal completion. |
-| [Recall rehearsal](TESTING.md#recall-rehearsal), 2026-12-05, `gpt-5.6-terra`, prompt `8e48ca3d6dfa2bcd` | 9/9 matched appraisal intent, sent the target fact, and answered correctly. Both name facts were sent in 6/6 name trials. The stale airplane memory was sent in 0/3 subject changes. The baseline uses keyword recall and exact normalized answers. |
-| Live OpenAI samples from the setup session, 2026-12-05 | The configured chat model answered, the Dream Theater image generator returned a 1536×1024 PNG, and the clip voice returned a 2.2-second WAV. No dream was created for the check. |
-| Local VoxCPM2 smoke test from the setup session, 2026-12-05 | AMD Radeon RX 7800 XT detected through Vulkan. The engine streamed 1.9 seconds of PCM using a temporary synthetic reference. |
-| Local HTTP check after the setup restart, 2026-12-05 | Cockpit, stage, and avatar asset returned HTTP 200. The Dreams endpoint reported the local voice engine unavailable while the reference was missing. |
+| `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 | 171/171 passed across all suites after `actorId` cast routing (`girl.vrm`), Stage UI declutter, unified **Dreams & Imagination**, `imagination_dream_nodes` + `imagination_revisions`, remix-only live extension, and memory-first dream construction. |
+| `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-06 | 170/170 passed across all suites after `card_round`, 6-emotion affect, `getAffectStateForTurns`, Whimsy modulation, and Stage UI updates. Integration checks used isolated temp workspaces and mocked providers. |
+| `node --test tests/cockpit.test.mjs tests/whimsy.test.mjs`, 2026-12-06 | 27/27 passed after adding the Whimsy **Mute / Unmute** toggle. |
+| Live HTTP checks on `127.0.0.1:3737`, 2026-12-06 | Verified `whimsy.playing: true` default (`velvet midnight rain`, `neo_soul`, volume `35`) and server startup on port `3737`. |
+| Earlier baseline checks (2026-12-05, setup & recall rehearsal) | `npm test` 154/154, `gpt-5.6-terra` 9/9 recall rehearsal, OpenAI chat/image/WAV samples, and RX 7800 XT Vulkan VoxCPM2 smoke test. Carried forward as prior baseline. |
 
-Full Dream Theater creation and stage playback in a browser remain unverified for this checkout. Recording new Dream Theater narration requires a ready local VoxCPM2 engine. The Vulkan smoke test used a synthetic reference.
+Interactive live browser checks (Card round dialogue, 6-emotion visual inspection, Whimsy audio unlock/mute in browser) remain for the operator after the working-tree edits.
 
 ## Optional follow-up
 
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 7: 2026-12-07: Multi-actor cast (`girl.vrm`), Stage declutter, unified Dreams & Imagination, and memory-first dreams
+
+- **Multi-actor cast & Stage UI:** Replaced the single `this.guest` slot with an `actors` registry keyed by `actorId` (`public/js/vrm-runtime.js`, `server/stage-performance.mjs`, `server/index.mjs`), added `/assets/girl.vrm` and **`+ Girl`** alongside **`Steve`** and **`+ Carol`** with adaptive cast spacing and `activeVoiceActor` lipsync routing. Decluttered **Stage** (`public/controls.html`, `public/js/performance-controls.js`) with body-part pills, a collapsed **Tune** dock, double-click-to-add, click-to-switch actor badges in the timeline, and `setActorCapabilities()` for future non-humanoid Rig Workshop assets.
+- **Unified Dreams & Imagination:** Separated factual **Memory** (`Memory` / `Identity`) from **Dreams & Imagination**, placing **Dream Theater** directly below the **Imagination** constellation with a toggleable **Dream library** / **Inspector** sidebar and type-grouped **Assets in this dream** (`Places`, `Characters`, `Artifacts`).
+- **Imagination provenance & memory-first dream construction:** Added `imagination_dream_nodes` (preserving `source_dream_id` as immutable provenance while tracking `introduced` / `referenced` / `extended` links + automatic backfill) and `imagination_revisions` (`prior_details` + `source` provenance) in `server/imagination.mjs`. Set live consolidation dream extension to `allowCreate: false` (remix-only), and updated `writeRunDream()` (`server/consolidation.mjs`) to use 3-tier personal memory injection (`selectDreamMemories` with direct evidence, 1-hop links, and semantic/mood-congruent `searchMemories` callbacks) paired with a compact conversation-anchored `sampleDreamScenePacket()`.
+
+### Session 6: 2026-12-06–2026-12-07: Stage consolidation, 6-emotion architecture, Whimsy polish, and Card round
+
+- **Stage tab & Move library:** Renamed **Reactions** → **Stage** (`data-view="reactions"` preserved), moved stage camera/backdrop/overlay/motion controls and **Whimsy bed music** onto **Stage**, and replaced the split Move library preview card with a full-width glowing pad grid + inline **Selected Move Dock**. Added **Mood demo on stage** button in the Stage header.
+- **6-emotion affect & memory:** Replaced `{ valence, arousal, irritation }` with `{ joy, sadness, anger, anxiety, excitement, curiosity }` (`server/affect.mjs`, `reactions.mjs`, `appraisal.mjs`, `turn.mjs`), added `affect_json` + `getAffectStateForTurns()` encoding on `ltm_facts` (`server/memory.mjs`) and bounded `emotionSimilarity` ranking in `searchMemories()` (`server/memory-recall.mjs`). Wired all 6 emotions into posture, fidgeting, brow/eye glare (`Fcl_BRW_Angry`, `Fcl_EYE_Angry`, `Fcl_EYE_Close`), `Fcl_EYE_Spread` pupil/iris dilation on curiosity, color-coded cockpit/stage meters, and live read-only Whimsy modulation (`public/js/stage-whimsy.js`).
+- **Whimsy UX & Card round:** Set Whimsy bed music to auto-start (`playing: true`), added one-time gesture unlock on `/stage`, moved `#whimsy-badge` to bottom-left, added **Mute / Unmute** next to **Bed Vol**, and added the `card_round` starter (`server/card-round-deck.mjs`, `369` black prompts / `358` white cards).
 
 ### Session 5: 2026-12-05: Cockpit music deck, boundary attestation, and receipt undo
 

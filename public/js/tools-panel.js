@@ -86,7 +86,9 @@ export class ToolsPanel {
     this.whimsyDreamAuto = get('tools-whimsy-dream-auto');
     this.whimsyVolume = get('tools-whimsy-volume');
     this.whimsyVolumeVal = get('tools-whimsy-volume-val');
+    this.whimsyMute = get('tools-whimsy-mute');
     this.whimsyMsg = get('tools-whimsy-msg');
+    this.unmutedWhimsyVolume = 35;
 
     this.state = null;
     this.busy = false;
@@ -155,7 +157,18 @@ export class ToolsPanel {
     });
     this.whimsyVolume?.addEventListener('change', () => {
       this.draggingWhimsyVolume = false;
-      return this.whimsyAction({ action: 'volume', level: Number(this.whimsyVolume.value) });
+      const level = Number(this.whimsyVolume.value);
+      if (level > 0) this.unmutedWhimsyVolume = level;
+      return this.whimsyAction({ action: 'volume', level });
+    });
+    this.whimsyMute?.addEventListener('click', () => {
+      const current = Number(this.state?.whimsy?.volume ?? this.whimsyVolume?.value ?? 35);
+      if (current > 0) {
+        this.unmutedWhimsyVolume = current;
+        return this.whimsyAction({ action: 'volume', level: 0 }, { burstEl: this.whimsyMute });
+      }
+      const restore = this.unmutedWhimsyVolume > 0 ? this.unmutedWhimsyVolume : 35;
+      return this.whimsyAction({ action: 'volume', level: restore }, { burstEl: this.whimsyMute });
     });
     for (const btn of document.querySelectorAll?.('.tools-whimsy-preset') || []) {
       btn.addEventListener('click', () => {
@@ -433,8 +446,14 @@ export class ToolsPanel {
     }
     if (!this.draggingWhimsyVolume && this.whimsyVolume) {
       const vol = Number.isFinite(Number(whimsy.volume)) ? Number(whimsy.volume) : 35;
+      if (vol > 0) this.unmutedWhimsyVolume = vol;
       this.whimsyVolume.value = String(vol);
       if (this.whimsyVolumeVal) this.whimsyVolumeVal.textContent = String(vol);
+      if (this.whimsyMute) {
+        const muted = vol <= 0;
+        this.whimsyMute.textContent = muted ? 'Unmute' : 'Mute';
+        this.whimsyMute.setAttribute?.('aria-pressed', String(muted));
+      }
     }
   }
 

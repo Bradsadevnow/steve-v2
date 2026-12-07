@@ -27,8 +27,9 @@ const TYPE_CENTERS = {
 };
 
 export class ImaginationPanel {
-  constructor(document) {
+  constructor(document, { onSelectNode } = {}) {
     this.document = document;
+    this.onSelectNode = onSelectNode || null;
     const get = id => document.getElementById(id);
     this.panel = get('imagination-panel');
     this.tree = get('imagination-tree');
@@ -44,8 +45,10 @@ export class ImaginationPanel {
     this.typeButtons = [...document.querySelectorAll('[data-imagination-type]')];
 
     this.data = { nodes: [], edges: [], constraints: [], totalNodes: 0 };
-    this.view = 'tree';
+    this.view = 'sky';
     this.typeFilter = 'all';
+    this.activeDreamId = null;
+    this.activeDreamTitle = '';
     this.selectedId = null;
     this.hoveredId = null;
     this.visible = false;
@@ -228,6 +231,24 @@ export class ImaginationPanel {
     this.renderTree();
     this.renderInspector();
     this.draw();
+    if (id != null) this.onSelectNode?.(id);
+  }
+
+  setDreamFilter(dreamId = null, title = '') {
+    this.activeDreamId = dreamId ?? null;
+    this.activeDreamTitle = title || '';
+    this.renderTree();
+    this.renderInspector();
+    this.draw();
+    if (this.status) {
+      if (this.activeDreamId != null) {
+        const count = this.matchingIds().size;
+        const label = this.activeDreamTitle ? ` (${this.activeDreamTitle})` : '';
+        this.status.textContent = `Dream #${this.activeDreamId}${label} — ${count} active node${count === 1 ? '' : 's'} highlighted.`;
+      } else {
+        this.status.textContent = 'Steve’s dream-world scene builder — separate from factual memory.';
+      }
+    }
   }
 
   renderTree() {
@@ -351,6 +372,10 @@ export class ImaginationPanel {
     const q = (this.search?.value || '').trim().toLowerCase();
     const set = new Set();
     for (const n of this.data.nodes) {
+      if (this.activeDreamId != null) {
+        const linked = (n.dreamIds || []).includes(this.activeDreamId) || n.sourceDreamId === this.activeDreamId;
+        if (!linked) continue;
+      }
       if (this.typeFilter !== 'all' && n.type !== this.typeFilter) continue;
       if (q) {
         const hay = `${n.name} ${n.details} ${(n.aliases || []).join(' ')}`.toLowerCase();

@@ -48,6 +48,25 @@ export function ensureImaginationTables(d = getDb()) {
       created_at TEXT NOT NULL,
       UNIQUE(target_id, rule, value)
     );
+    CREATE TABLE IF NOT EXISTS imagination_dream_nodes (
+      dream_id INTEGER NOT NULL,
+      node_id INTEGER NOT NULL,
+      role TEXT NOT NULL DEFAULT 'referenced',
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (dream_id, node_id, role)
+    );
+    CREATE TABLE IF NOT EXISTS imagination_revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      node_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      prior_details TEXT NOT NULL DEFAULT '',
+      new_details TEXT NOT NULL DEFAULT '',
+      rule TEXT NOT NULL DEFAULT '',
+      value TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'dream_extend',
+      source_dream_id INTEGER,
+      created_at TEXT NOT NULL
+    );
   `);
   const cols = d.prepare('PRAGMA table_info(imagination_nodes)').all().map(c => c.name);
   if (!cols.includes('details')) {
@@ -56,6 +75,17 @@ export function ensureImaginationTables(d = getDb()) {
   if (!cols.includes('anchor_image')) {
     d.exec("ALTER TABLE imagination_nodes ADD COLUMN anchor_image TEXT NOT NULL DEFAULT ''");
   }
+  // Backfill many-to-many dream <-> node associations from existing provenance columns.
+  d.exec(`
+    INSERT OR IGNORE INTO imagination_dream_nodes (dream_id, node_id, role, created_at)
+      SELECT source_dream_id, id, 'introduced', created_at FROM imagination_nodes WHERE source_dream_id IS NOT NULL;
+    INSERT OR IGNORE INTO imagination_dream_nodes (dream_id, node_id, role, created_at)
+      SELECT source_dream_id, from_id, 'referenced', created_at FROM imagination_edges WHERE source_dream_id IS NOT NULL;
+    INSERT OR IGNORE INTO imagination_dream_nodes (dream_id, node_id, role, created_at)
+      SELECT source_dream_id, to_id, 'referenced', created_at FROM imagination_edges WHERE source_dream_id IS NOT NULL;
+    INSERT OR IGNORE INTO imagination_dream_nodes (dream_id, node_id, role, created_at)
+      SELECT source_dream_id, target_id, 'extended', created_at FROM imagination_constraints WHERE source_dream_id IS NOT NULL;
+  `);
 }
 
 /** Normalize parentheses in entity names so they never break the paren-delimited grammar. */
@@ -124,12 +154,18 @@ function findNode(d, nameOrAlias) {
 }
 
 /** Apply parsed AISF mutations in two phases (nodes first, then edges/details) and return counts + rejections. */
-export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb() } = {}) {
+export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb(), allowCreate = true, source = 'dream_extend' } = {}) {
   ensureImaginationTables(db);
   const { valid, rejected } = parseAisfLines(rawText);
   const now = new Date().toISOString();
   const applied = [];
   const phase2 = [];
+
+  const linkDreamNode = (nodeId, role) => {
+    if (sourceDreamId == null || !nodeId) return;
+    db.prepare('INSERT OR IGNORE INTO imagination_dream_nodes (dream_id, node_id, role, created_at) VALUES (?, ?, ?, ?)')
+      .run(sourceDreamId, nodeId, role, now);
+  };
 
   // Phase 1: create nodes (CREATE) so line order never breaks references.
   for (const item of valid) {
@@ -141,10 +177,18 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
         rejected.push({ line, reason: `invalid_type:${type}` });
         continue;
       }
-      if (!findNode(db, name)) {
-        db.prepare('INSERT INTO imagination_nodes (type, name, details, aliases_json, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      const existingNode = findNode(db, name);
+      if (!existingNode) {
+        if (!allowCreate) {
+          rejected.push({ line, reason: 'create_locked' });
+          continue;
+        }
+        const res = db.prepare('INSERT INTO imagination_nodes (type, name, details, aliases_json, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
           .run(type, name, '', '[]', sourceDreamId, now);
+        linkDreamNode(res.lastInsertRowid, 'introduced');
         applied.push(line);
+      } else {
+        linkDreamNode(existingNode.id, 'referenced');
       }
       continue;
     }
@@ -164,6 +208,8 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
       }
       const res = db.prepare('INSERT OR IGNORE INTO imagination_edges (from_id, relation, to_id, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(from.id, relation.toLowerCase(), to.id, sourceDreamId, now);
+      linkDreamNode(from.id, 'referenced');
+      linkDreamNode(to.id, 'referenced');
       if (res.changes) applied.push(line);
       continue;
     }
@@ -177,7 +223,12 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
       }
       const res = db.prepare('INSERT OR IGNORE INTO imagination_constraints (target_id, rule, value, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(target.id, rule.toLowerCase(), value, sourceDreamId, now);
-      if (res.changes) applied.push(line);
+      linkDreamNode(target.id, 'extended');
+      if (res.changes) {
+        db.prepare('INSERT INTO imagination_revisions (node_id, kind, rule, value, source, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(target.id, 'constrain', rule.toLowerCase(), value, source, sourceDreamId, now);
+        applied.push(line);
+      }
       continue;
     }
 
@@ -192,8 +243,11 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
       if (!existing.toLowerCase().includes(detail.toLowerCase())) {
         const next = existing ? `${existing}; ${detail}` : detail;
         db.prepare('UPDATE imagination_nodes SET details = ? WHERE id = ?').run(next, target.id);
+        db.prepare('INSERT INTO imagination_revisions (node_id, kind, prior_details, new_details, source, source_dream_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(target.id, 'describe', existing, next, source, sourceDreamId, now);
         applied.push(line);
       }
+      linkDreamNode(target.id, 'extended');
       continue;
     }
 
@@ -212,6 +266,7 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
           .run(JSON.stringify(aliases), target.id);
         applied.push(line);
       }
+      linkDreamNode(target.id, 'extended');
     }
   }
 
@@ -284,6 +339,96 @@ export function selectImaginationContext({ tokenBudget = 900, focusIds = null, d
   };
 }
 
+/**
+ * Sample a compact, conversation-relevant scene packet (1 place, 2 characters, 2 artifacts)
+ * with least-recently-dreamed rotation as a tie-breaker.
+ */
+export function sampleDreamScenePacket({
+  db = getDb(),
+  queryText = '',
+  placeCount = 1,
+  characterCount = 2,
+  artifactCount = 2,
+} = {}) {
+  ensureImaginationTables(db);
+  const allNodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id ASC').all();
+  if (!allNodes.length) return { nodes: [], edges: [], constraints: [], totalNodes: 0, truncated: false };
+
+  const terms = new Set(
+    String(queryText || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(w => w.length > 3),
+  );
+  const lastDreamByNode = new Map();
+  for (const row of db.prepare('SELECT node_id, MAX(dream_id) AS last_dream FROM imagination_dream_nodes GROUP BY node_id').all()) {
+    lastDreamByNode.set(row.node_id, Number(row.last_dream) || 0);
+  }
+  const allEdges = db.prepare('SELECT * FROM imagination_edges').all();
+  const nodeById = new Map(allNodes.map(n => [n.id, n]));
+
+  const scoreNode = (node, connectedIds = new Set()) => {
+    const hay = `${node.name} ${node.details || ''}`.toLowerCase();
+    let hits = 0;
+    for (const t of terms) {
+      if (hay.includes(t)) hits++;
+    }
+    const connBonus = connectedIds.has(node.id) ? 4 : 0;
+    const recencyPenalty = (lastDreamByNode.get(node.id) || 0) * 0.1;
+    return hits * 10 + connBonus - recencyPenalty;
+  };
+
+  const places = allNodes
+    .filter(n => n.type === 'place')
+    .sort((a, b) => scoreNode(b) - scoreNode(a))
+    .slice(0, placeCount);
+
+  const connectedToPlaces = new Set();
+  const placeIds = new Set(places.map(p => p.id));
+  for (const e of allEdges) {
+    if (placeIds.has(e.from_id)) connectedToPlaces.add(e.to_id);
+    if (placeIds.has(e.to_id)) connectedToPlaces.add(e.from_id);
+  }
+
+  const characters = allNodes
+    .filter(n => n.type === 'character')
+    .sort((a, b) => scoreNode(b, connectedToPlaces) - scoreNode(a, connectedToPlaces))
+    .slice(0, characterCount);
+
+  const stageIds = new Set([...placeIds, ...characters.map(c => c.id)]);
+  const connectedToStage = new Set(connectedToPlaces);
+  for (const e of allEdges) {
+    if (stageIds.has(e.from_id)) connectedToStage.add(e.to_id);
+    if (stageIds.has(e.to_id)) connectedToStage.add(e.from_id);
+  }
+
+  const artifacts = allNodes
+    .filter(n => n.type === 'artifact')
+    .sort((a, b) => scoreNode(b, connectedToStage) - scoreNode(a, connectedToStage))
+    .slice(0, artifactCount);
+
+  const chosen = [...places, ...characters, ...artifacts];
+  const chosenIds = new Set(chosen.map(n => n.id));
+  const edges = allEdges
+    .filter(e => chosenIds.has(e.from_id) && chosenIds.has(e.to_id))
+    .map(e => ({
+      ...e,
+      fromName: nodeById.get(e.from_id)?.name || '',
+      toName: nodeById.get(e.to_id)?.name || '',
+    }));
+  const constraints = db.prepare('SELECT * FROM imagination_constraints').all()
+    .filter(c => chosenIds.has(c.target_id))
+    .map(c => ({ ...c, targetName: nodeById.get(c.target_id)?.name || '' }));
+
+  return {
+    nodes: chosen,
+    edges,
+    constraints,
+    totalNodes: allNodes.length,
+    truncated: chosen.length < allNodes.length,
+  };
+}
+
 /** Render a selected imagination context in AISF pipe notation (display only). */
 export function renderImaginationRecord(selection) {
   if (!selection?.nodes?.length) return '(The imagination world is currently empty.)';
@@ -340,8 +485,19 @@ const AISF_INSTRUCTIONS = [
   'Do not invent connections between unrelated dreams unless the dream itself or a natural creative echo suggests it.',
 ].join('\n');
 
+const AISF_REMIX_INSTRUCTIONS = [
+  'The record above is DISPLAYED using pipes, like: - Vesper Caldera | runs | Unicorn Warehouse Market',
+  'You do NOT write changes that way.',
+  'The world cast, places, and artifacts are CURATED. Do NOT invent or CREATE new nodes.',
+  'Instead, remix and deepen the existing places, characters, and artifacts using ONLY these forms (one per line, no prose):',
+  '  DESCRIBE(<existing target>, <new vivid detail, twist, or role from this dream>)',
+  '  RELATE(<existing subject>, <relation>, <existing object>)',
+  '  CONSTRAIN(<existing target>, <rule>, <value>)',
+  '  NAME(<existing target>, <alias>)',
+].join('\n');
+
 /** Extend Steve's imagination world from one dream using the AISF grammar. */
-export async function extendImaginationFromDream(dream, config = getOpenAiConfig(), { dataDir = DATA_DIR, db = getDb() } = {}) {
+export async function extendImaginationFromDream(dream, config = getOpenAiConfig(), { dataDir = DATA_DIR, db = getDb(), allowCreate = false } = {}) {
   if (!config) throw new Error('Configure Steve’s GPT connection before updating imagination.');
   ensureImaginationTables(db);
   const context = selectImaginationContext({ tokenBudget: Infinity, db });
@@ -353,7 +509,7 @@ export async function extendImaginationFromDream(dream, config = getOpenAiConfig
         content: [
           'You are maintaining Steve’s persistent Imagination world from his dreams.',
           'This world is fictional dream-space, separate from real-world facts.',
-          AISF_INSTRUCTIONS,
+          allowCreate ? AISF_INSTRUCTIONS : AISF_REMIX_INSTRUCTIONS,
         ].join('\n\n'),
       },
       {
@@ -365,7 +521,9 @@ export async function extendImaginationFromDream(dream, config = getOpenAiConfig
           `NEW DREAM (#${dream.id}${dream.title ? ` — ${dream.title}` : ''}):`,
           dream.summary,
           '',
-          'Emit AISF mutations to add new places, inhabitants, artifacts, events, dream-rules, or connections from this dream:',
+          allowCreate
+            ? 'Emit AISF mutations to add new places, inhabitants, artifacts, events, dream-rules, or connections from this dream:'
+            : 'Emit AISF mutations (RELATE, DESCRIBE, CONSTRAIN, NAME) to remix existing places, characters, and artifacts for this dream:',
         ].join('\n'),
       },
     ],
@@ -373,7 +531,7 @@ export async function extendImaginationFromDream(dream, config = getOpenAiConfig
   }, config);
 
   const raw = String(completion.content || '');
-  const result = applyAisfMutations(raw, { sourceDreamId: dream.id ?? null, db });
+  const result = applyAisfMutations(raw, { sourceDreamId: dream.id ?? null, db, allowCreate });
   appendLog(dataDir, {
     timestamp: new Date().toISOString(),
     kind: 'dream_extend',
@@ -407,7 +565,7 @@ export async function seedImaginationFromDreams({ dataDir = DATA_DIR, db = getDb
   let totalRejected = 0;
   try {
     for (const dream of dreams) {
-      const res = await extendImaginationFromDream(dream, config, { dataDir, db });
+      const res = await extendImaginationFromDream(dream, config, { dataDir, db, allowCreate: true });
       totalApplied += res.applied.length;
       totalRejected += res.rejected.length;
     }
@@ -482,12 +640,30 @@ export async function paintImaginationAnchor(nodeId, { dataDir = DATA_DIR, db = 
 /** Return the full imagination graph + recent verbatim log tail for the cockpit/API. */
 export function getImaginationSnapshot({ dataDir = DATA_DIR, db = getDb(), tokenBudget = 900 } = {}) {
   ensureImaginationTables(db);
+  const dreamLinks = new Map();
+  for (const row of db.prepare('SELECT dream_id, node_id, role FROM imagination_dream_nodes ORDER BY dream_id ASC').all()) {
+    if (!dreamLinks.has(row.node_id)) dreamLinks.set(row.node_id, []);
+    dreamLinks.get(row.node_id).push({ dreamId: row.dream_id, role: row.role });
+  }
   const nodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id ASC').all().map(row => {
     let aliases = [];
     try { aliases = JSON.parse(row.aliases_json || '[]'); } catch { aliases = []; }
     const hasFile = dataDir ? fs.existsSync(anchorImagePath(row.id, dataDir)) : false;
     const anchorUrl = row.anchor_image || (hasFile ? `/api/imagination/anchors/${row.id}` : '');
-    return { id: row.id, type: row.type, name: row.name, details: row.details || '', anchorUrl, aliases, sourceDreamId: row.source_dream_id, createdAt: row.created_at };
+    const roles = dreamLinks.get(row.id) || [];
+    const dreamIds = [...new Set(roles.map(r => r.dreamId))];
+    return {
+      id: row.id,
+      type: row.type,
+      name: row.name,
+      details: row.details || '',
+      anchorUrl,
+      aliases,
+      sourceDreamId: row.source_dream_id,
+      dreamIds,
+      dreamRoles: roles,
+      createdAt: row.created_at,
+    };
   });
   const edges = db.prepare('SELECT * FROM imagination_edges ORDER BY id ASC').all().map(row => ({
     id: row.id, from: row.from_id, relation: row.relation, to: row.to_id, sourceDreamId: row.source_dream_id, createdAt: row.created_at,

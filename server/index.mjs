@@ -507,6 +507,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/assets/Steve.vrm') {
     return serveFile(res, ROOT_DIR, 'Steve.vrm');
   }
+  if (req.method === 'GET' && pathname === '/assets/girl.vrm') {
+    return serveFile(res, ROOT_DIR, 'girl.vrm');
+  }
   if (req.method === 'GET' && pathname.startsWith('/outfits/')) {
     return serveFile(res, OUTFITS_DIR, pathname.slice('/outfits/'.length));
   }
@@ -1334,6 +1337,24 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'set_stage') {
       updateStageSettings(msg.patch);
+      return;
+    }
+    if (msg.type === 'cast_stage') {
+      const actorId = typeof msg.actorId === 'string' && msg.actorId.trim() ? msg.actorId.trim() : 'guest';
+      const action = msg.action;
+      if (action === 'spawn') {
+        broadcast({
+          type: 'cast_avatar',
+          actorId,
+          url: msg.url || '/assets/girl.vrm',
+          position: msg.position || null,
+          style: msg.style || null,
+        });
+      } else if (action === 'style') {
+        broadcast({ type: 'cast_style', actorId, style: msg.style || {} });
+      } else if (action === 'clear') {
+        broadcast({ type: 'cast_avatar', actorId, url: null });
+      }
       return;
     }
     if (msg.type === 'guest_stage') {

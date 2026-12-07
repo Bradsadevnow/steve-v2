@@ -14,6 +14,7 @@ import {
   paintImaginationAnchor,
   parseAisfLines,
   renderImaginationRecord,
+  sampleDreamScenePacket,
   seedImaginationFromDreams,
   selectImaginationContext,
 } from '../server/imagination.mjs';
@@ -146,5 +147,63 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
   } finally {
     globalThis.fetch = origFetch;
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sourceDreamId stays immutable while imagination_dream_nodes tracks many-to-many dream links and backfills', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    applyAisfMutations([
+      'CREATE(place, Glass Harbor)',
+      'CREATE(character, Captain Mochi)',
+      'RELATE(Captain Mochi, sails_in, Glass Harbor)',
+    ].join('\n'), { sourceDreamId: 1, db });
+
+    // Dream 2 reuses Glass Harbor and extends it with DESCRIBE + CONSTRAIN + a new artifact.
+    applyAisfMutations([
+      'CREATE(place, Glass Harbor)',
+      'DESCRIBE(Glass Harbor, Lanterns glow beneath the tide)',
+      'CONSTRAIN(Glass Harbor, weather, always misty)',
+      'CREATE(artifact, Compass of Echoes)',
+      'RELATE(Compass of Echoes, hidden_at, Glass Harbor)',
+    ].join('\n'), { sourceDreamId: 2, db });
+
+    const snap = getImaginationSnapshot({ dataDir: '', db });
+    const harbor = snap.nodes.find(n => n.name === 'Glass Harbor');
+    assert.equal(harbor.sourceDreamId, 1, 'original provenance stays immutable');
+    assert.deepEqual(harbor.dreamIds, [1, 2], 'many-to-many dreamIds include both introducing and extending dreams');
+    assert.ok(harbor.dreamRoles.some(r => r.dreamId === 1 && r.role === 'introduced'));
+    assert.ok(harbor.dreamRoles.some(r => r.dreamId === 2 && r.role === 'extended'));
+
+    // Simulate legacy DB rows with no imagination_dream_nodes rows and verify backfill.
+    db.exec('DELETE FROM imagination_dream_nodes');
+    const backfilled = getImaginationSnapshot({ dataDir: '', db });
+    const harborAfter = backfilled.nodes.find(n => n.name === 'Glass Harbor');
+    assert.deepEqual(harborAfter.dreamIds, [1, 2], 'backfill recovers both introduced and edge/constraint dream links');
+
+    // Locked remix mode rejects new CREATEs while allowing RELATE/DESCRIBE on existing nodes.
+    const remix = applyAisfMutations([
+      'CREATE(place, Stray New Room)',
+      'DESCRIBE(Glass Harbor, Fluorescents hum over the pier)',
+      'RELATE(Captain Mochi, inspects, Compass of Echoes)',
+    ].join('\n'), { sourceDreamId: 3, db, allowCreate: false });
+    assert.equal(remix.rejected.some(r => r.reason === 'create_locked'), true);
+    assert.equal(remix.applied.length, 2);
+
+    // Scene packet sampler picks 1 place, 2 characters, 2 artifacts anchored to queryText.
+    applyAisfMutations([
+      'CREATE(place, Dreamwell Sleep Pod Bay)',
+      'DESCRIBE(Dreamwell Sleep Pod Bay, Quiet blue-lit sleep bay)',
+      'CREATE(character, Lumen Hush)',
+      'RELATE(Lumen Hush, leads, Dreamwell Sleep Pod Bay)',
+      'CREATE(artifact, Dreamwell Neural Pod)',
+      'RELATE(Dreamwell Neural Pod, installed_in, Dreamwell Sleep Pod Bay)',
+    ].join('\n'), { sourceDreamId: 4, db });
+    const packet = sampleDreamScenePacket({ db, queryText: 'we talked about sleep pods and dreamwell' });
+    assert.equal(packet.nodes.filter(n => n.type === 'place').length, 1);
+    assert.equal(packet.nodes.some(n => n.name === 'Dreamwell Sleep Pod Bay'), true);
+    assert.equal(packet.nodes.some(n => n.name === 'Dreamwell Neural Pod'), true);
+  } finally {
+    db.close();
   }
 });

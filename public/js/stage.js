@@ -396,16 +396,29 @@ function connectWebSocket() {
       renderStageMovement();
       // A stage with the voice off can't hear sentences, so it times them by estimate.
       const anchored = msg.anchor === 'voice' && !voice.enabled ? { ...msg, anchor: 'estimate' } : msg;
-      runtime.timeline.play(anchored, performance.now(), msg.turnId && msg.turnId === heardTurn ? heardSentences : undefined);
+      runtime.playPerformance(anchored, performance.now(), msg.turnId && msg.turnId === heardTurn ? heardSentences : undefined);
       if (msg.turnId && msg.turnId === voiceFinishedTurn && !voice.sounding) runtime.timeline.abandon(msg.turnId);
       return;
     }
     if (msg.type === 'performance_stop') {
-      runtime.timeline.stop(msg.id);
+      runtime.stopPerformance(msg.id);
       if (movementPerformance?.id === msg.id) {
         movementPerformance = null;
         renderStageMovement();
       }
+      return;
+    }
+    if (msg.type === 'cast_avatar' && avatarLoaded) {
+      if (msg.url) {
+        void runtime.loadActor(msg.actorId, msg.url, { position: msg.position || null, style: msg.style || null })
+          .catch(err => setStatus(err.message, 'error', false));
+      } else {
+        runtime.unloadActor(msg.actorId);
+      }
+      return;
+    }
+    if (msg.type === 'cast_style' && avatarLoaded) {
+      runtime.styleActor(msg.actorId, msg.style || {});
       return;
     }
     if (msg.type === 'guest_avatar' && avatarLoaded) {
@@ -425,10 +438,12 @@ function connectWebSocket() {
       return;
     }
     if (msg.type === 'stage_voice_audio') {
+      runtime.activeVoiceActor = msg.actor || 'steve';
       voice.enqueue(msg.url);
       return;
     }
     if (msg.type === 'voice_chunk') {
+      runtime.activeVoiceActor = msg.actor || 'steve';
       voice.streamChunk(msg);
       return;
     }

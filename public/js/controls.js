@@ -201,10 +201,156 @@ const reactionsPanel = document.getElementById('reactions-panel');
 const nerdstatsPanel = document.getElementById('nerdstats-panel');
 const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
+const dreamsImaginationPanel = document.getElementById('dreams-imagination-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
-const dreams = new DreamControls(document);
-const imagination = new ImaginationPanel(document);
+const dreams = new DreamControls(document, {
+  onSelectDream: dream => {
+    imagination.setDreamFilter(dream?.id ?? null, dream?.title ?? '');
+    if (imaginationDreamClearBtn) imaginationDreamClearBtn.hidden = !dream;
+    renderImaginationDreamList();
+    renderImaginationDreamAssets();
+  },
+});
+const imaginationSideDreamsBtn = document.getElementById('imagination-side-dreams');
+const imaginationSideInspectorBtn = document.getElementById('imagination-side-inspector');
+const imaginationDreamDrawer = document.getElementById('imagination-dream-drawer');
+const imaginationInspector = document.getElementById('imagination-inspector');
+const imaginationDreamList = document.getElementById('imagination-dream-list');
+const imaginationDreamClearBtn = document.getElementById('imagination-dream-clear');
+const imaginationDreamAssetsWrap = document.getElementById('imagination-dream-assets-wrap');
+const imaginationDreamAssetsCount = document.getElementById('imagination-dream-assets-count');
+const imaginationDreamAssets = document.getElementById('imagination-dream-assets');
+let imaginationSidebarMode = 'dreams';
+
+function setImaginationSidebar(mode) {
+  imaginationSidebarMode = mode === 'inspector' ? 'inspector' : 'dreams';
+  if (imaginationDreamDrawer) imaginationDreamDrawer.hidden = imaginationSidebarMode !== 'dreams';
+  if (imaginationInspector) imaginationInspector.hidden = imaginationSidebarMode !== 'inspector';
+  imaginationSideDreamsBtn?.classList.toggle('active', imaginationSidebarMode === 'dreams');
+  imaginationSideDreamsBtn?.setAttribute('aria-pressed', String(imaginationSidebarMode === 'dreams'));
+  imaginationSideInspectorBtn?.classList.toggle('active', imaginationSidebarMode === 'inspector');
+  imaginationSideInspectorBtn?.setAttribute('aria-pressed', String(imaginationSidebarMode === 'inspector'));
+}
+
+imaginationSideDreamsBtn?.addEventListener('click', () => setImaginationSidebar('dreams'));
+imaginationSideInspectorBtn?.addEventListener('click', () => setImaginationSidebar('inspector'));
+
+const imagination = new ImaginationPanel(document, {
+  onSelectNode: () => setImaginationSidebar('inspector'),
+});
+
+function renderImaginationDreamList() {
+  if (!imaginationDreamList) return;
+  const list = dreams.state?.dreams || [];
+  imaginationDreamList.innerHTML = '';
+  for (const dream of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dream-choice';
+    const active = imagination.activeDreamId === dream.id;
+    btn.setAttribute('aria-pressed', String(active));
+    const title = document.createElement('strong');
+    title.textContent = dream.title || `Dream #${dream.id}`;
+    const meta = document.createElement('span');
+    meta.className = 'subtext';
+    meta.textContent = new Date(dream.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
+    btn.append(title, meta);
+    btn.addEventListener('click', () => {
+      imagination.setDreamFilter(dream.id, dream.title || '');
+      dreams.dreamId = dream.id;
+      if (dreams.state) dreams.render();
+      if (imaginationDreamClearBtn) imaginationDreamClearBtn.hidden = false;
+      renderImaginationDreamList();
+      renderImaginationDreamAssets();
+    });
+    imaginationDreamList.append(btn);
+  }
+  renderImaginationDreamAssets();
+}
+
+function renderImaginationDreamAssets() {
+  if (!imaginationDreamAssetsWrap || !imaginationDreamAssets) return;
+  const dreamId = imagination.activeDreamId;
+  if (dreamId == null) {
+    imaginationDreamAssetsWrap.hidden = true;
+    imaginationDreamAssets.innerHTML = '';
+    return;
+  }
+  const nodes = (imagination.data?.nodes || []).filter(
+    n => (n.dreamIds || []).includes(dreamId) || n.sourceDreamId === dreamId,
+  );
+  imaginationDreamAssetsWrap.hidden = false;
+  if (imaginationDreamAssetsCount) {
+    imaginationDreamAssetsCount.textContent = `(${nodes.length})`;
+  }
+  imaginationDreamAssets.innerHTML = '';
+  if (!nodes.length) {
+    const empty = document.createElement('p');
+    empty.className = 'subtext';
+    empty.textContent = 'No imagination nodes linked to this dream yet.';
+    imaginationDreamAssets.append(empty);
+    return;
+  }
+  const groups = [
+    { type: 'place', label: 'Places' },
+    { type: 'character', label: 'Characters' },
+    { type: 'artifact', label: 'Artifacts' },
+  ];
+  const knownTypes = new Set(groups.map(g => g.type));
+  const extraTypes = [...new Set(nodes.map(n => n.type).filter(t => t && !knownTypes.has(t)))];
+  for (const t of extraTypes) groups.push({ type: t, label: t });
+
+  for (const group of groups) {
+    const groupNodes = nodes.filter(n => n.type === group.type);
+    if (!groupNodes.length) continue;
+    const heading = document.createElement('div');
+    heading.className = 'imagination-asset-group-title';
+    heading.textContent = `${group.label} (${groupNodes.length})`;
+    imaginationDreamAssets.append(heading);
+    for (const node of groupNodes) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'imagination-asset-row';
+      item.dataset.type = node.type;
+      if (node.anchorUrl) {
+        const thumb = document.createElement('img');
+        thumb.src = node.anchorUrl;
+        thumb.alt = '';
+        thumb.className = 'imagination-asset-thumb';
+        item.append(thumb);
+      } else {
+        const dot = document.createElement('span');
+        dot.className = 'imagination-asset-dot';
+        dot.dataset.type = node.type;
+        item.append(dot);
+      }
+      const text = document.createElement('div');
+      text.className = 'imagination-asset-text';
+      const name = document.createElement('strong');
+      name.textContent = node.name;
+      const roleInfo = (node.dreamRoles || []).find(r => r.dreamId === dreamId)?.role;
+      if (roleInfo) {
+        const meta = document.createElement('span');
+        meta.className = 'subtext';
+        meta.textContent = roleInfo;
+        text.append(name, meta);
+      } else {
+        text.append(name);
+      }
+      item.append(text);
+      item.addEventListener('click', () => imagination.selectNode(node.id));
+      imaginationDreamAssets.append(item);
+    }
+  }
+}
+
+imaginationDreamClearBtn?.addEventListener('click', () => {
+  imagination.setDreamFilter(null);
+  if (imaginationDreamClearBtn) imaginationDreamClearBtn.hidden = true;
+  renderImaginationDreamList();
+  renderImaginationDreamAssets();
+});
 const tools = new ToolsPanel(document, {
   onUpdate: () => { if (currentBrain) renderChat(currentBrain.stmTurns || []); },
 });
@@ -286,25 +432,35 @@ const diagnosticsSettings = document.getElementById('settings-diagnostics');
 const poseSettings = document.getElementById('pose-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
 const memorySubviewButtons = document.querySelectorAll('[data-memory-subview]');
+const dreamsSubviewButtons = document.querySelectorAll('[data-dreams-subview]');
 let memorySubview = 'memory';
+let dreamsSubview = 'dreams';
 
 function applyMemorySubview() {
-  const inMemoryDreams = workspace.dataset.view === 'memory-dreams';
-  memoryPanel.hidden = !inMemoryDreams || memorySubview !== 'memory';
-  identityPanel.hidden = !inMemoryDreams || memorySubview !== 'identity';
-  dreamsPanel.hidden = !inMemoryDreams || memorySubview !== 'dreams';
+  const inMemory = workspace.dataset.view === 'memory-dreams';
+  memoryPanel.hidden = !inMemory || memorySubview !== 'memory';
+  identityPanel.hidden = !inMemory || memorySubview !== 'identity';
   for (const btn of memorySubviewButtons) {
     const active = btn.dataset.memorySubview === memorySubview;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   }
-  identity.setVisible(inMemoryDreams && memorySubview === 'identity');
-  memoryConversations.setVisible(inMemoryDreams && memorySubview === 'memory');
-  consolidation.setVisible(inMemoryDreams && (memorySubview === 'memory' || memorySubview === 'identity'));
-  snapshots.setVisible(inMemoryDreams && memorySubview === 'memory');
-  memoryGraph.setVisible(inMemoryDreams && memorySubview === 'memory');
-  if (inMemoryDreams && memorySubview === 'memory') reloadMemory();
-  if (inMemoryDreams && memorySubview === 'dreams') dreams.load();
+  identity.setVisible(inMemory && memorySubview === 'identity');
+  memoryConversations.setVisible(inMemory && memorySubview === 'memory');
+  consolidation.setVisible(inMemory && (memorySubview === 'memory' || memorySubview === 'identity'));
+  snapshots.setVisible(inMemory && memorySubview === 'memory');
+  memoryGraph.setVisible(inMemory && memorySubview === 'memory');
+  if (inMemory && memorySubview === 'memory') reloadMemory();
+}
+
+function applyDreamsSubview() {
+  const inDreams = workspace.dataset.view === 'imagination';
+  dreamsPanel.hidden = !inDreams;
+  imaginationPanel.hidden = !inDreams;
+  imagination.setVisible(inDreams);
+  if (inDreams) {
+    void dreams.load().then(() => renderImaginationDreamList());
+  }
 }
 
 for (const btn of memorySubviewButtons) {
@@ -314,11 +470,21 @@ for (const btn of memorySubviewButtons) {
   });
 }
 
+for (const btn of dreamsSubviewButtons) {
+  btn.addEventListener('click', () => {
+    dreamsSubview = btn.dataset.dreamsSubview;
+    applyDreamsSubview();
+  });
+}
+
 function showView(requestedView) {
   let view = requestedView;
-  if (view === 'memory' || view === 'identity' || view === 'dreams') {
+  if (view === 'memory' || view === 'identity') {
     memorySubview = view;
     view = 'memory-dreams';
+  } else if (view === 'dreams' || view === 'imagination') {
+    dreamsSubview = view;
+    view = 'imagination';
   } else if (view === 'behavior') {
     view = 'nerdstats';
   } else if (view === 'stage') {
@@ -331,8 +497,7 @@ function showView(requestedView) {
   workspace.dataset.view = view;
   conversation.hidden = view !== 'chat';
   memoryDreamsPanel.hidden = view !== 'memory-dreams';
-  imaginationPanel.hidden = view !== 'imagination';
-  imagination.setVisible(view === 'imagination');
+  if (dreamsImaginationPanel) dreamsImaginationPanel.hidden = view !== 'imagination';
   reactionsPanel.hidden = view !== 'reactions';
   nerdstatsPanel.hidden = view !== 'nerdstats';
   behavior.setVisible(view === 'nerdstats');
@@ -340,6 +505,7 @@ function showView(requestedView) {
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
   applyMemorySubview();
+  applyDreamsSubview();
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
     // A newly picked tab bounces and throws a few stars.
@@ -1525,32 +1691,53 @@ window.addEventListener('keydown', (event) => {
 });
 
 const castSteveBtn = document.getElementById('cast-steve');
-const castCarolBtn = document.getElementById('cast-carol');
-const castCarolClearBtn = document.getElementById('cast-carol-clear');
-let carolOnStage = false;
+const castRoster = [
+  {
+    id: 'girl',
+    label: 'Girl',
+    url: '/assets/girl.vrm',
+    position: null,
+    btn: document.getElementById('cast-girl'),
+    clearBtn: document.getElementById('cast-girl-clear'),
+    onStage: false,
+  },
+  {
+    id: 'carol',
+    label: 'Carol',
+    url: '/outfits/Carol_from_Payroll.vrm',
+    position: null,
+    btn: document.getElementById('cast-carol'),
+    clearBtn: document.getElementById('cast-carol-clear'),
+    onStage: false,
+  },
+];
 
 function syncCastBar(activeActor) {
   performanceControls.setActor(activeActor);
   castSteveBtn?.classList.toggle('active', activeActor === 'steve');
   castSteveBtn?.setAttribute('aria-pressed', String(activeActor === 'steve'));
-  castCarolBtn?.classList.toggle('active', activeActor === 'guest');
-  castCarolBtn?.setAttribute('aria-pressed', String(activeActor === 'guest'));
-  if (castCarolBtn) castCarolBtn.textContent = carolOnStage ? 'Carol' : '+ Carol';
-  if (castCarolClearBtn) castCarolClearBtn.hidden = !carolOnStage;
+  for (const member of castRoster) {
+    member.btn?.classList.toggle('active', activeActor === member.id);
+    member.btn?.setAttribute('aria-pressed', String(activeActor === member.id));
+    if (member.btn) member.btn.textContent = member.onStage ? member.label : `+ ${member.label}`;
+    if (member.clearBtn) member.clearBtn.hidden = !member.onStage;
+  }
 }
 
 castSteveBtn?.addEventListener('click', () => syncCastBar('steve'));
-castCarolBtn?.addEventListener('click', () => {
-  if (!carolOnStage) {
-    sendWs({ type: 'guest_stage', action: 'spawn', url: '/outfits/Carol_from_Payroll.vrm', style: null });
-    carolOnStage = true;
-  }
-  syncCastBar('guest');
-});
-castCarolClearBtn?.addEventListener('click', () => {
-  sendWs({ type: 'guest_stage', action: 'clear' });
-  carolOnStage = false;
-  syncCastBar('steve');
-});
+for (const member of castRoster) {
+  member.btn?.addEventListener('click', () => {
+    if (!member.onStage) {
+      sendWs({ type: 'cast_stage', action: 'spawn', actorId: member.id, url: member.url, position: member.position, style: null });
+      member.onStage = true;
+    }
+    syncCastBar(member.id);
+  });
+  member.clearBtn?.addEventListener('click', () => {
+    sendWs({ type: 'cast_stage', action: 'clear', actorId: member.id });
+    member.onStage = false;
+    syncCastBar('steve');
+  });
+}
 
 connectWebSocket();

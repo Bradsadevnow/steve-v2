@@ -69,8 +69,10 @@ function dampFactor(dt, durationMs) {
 
 export class SteveStageRuntime {
   constructor(canvas, reportCue = () => {}) {
+    this.reportCue = reportCue;
     this.timeline = new CueTimeline(reportCue);
-    this.guest = null;
+    this.actors = new Map();
+    this.activeVoiceActor = 'steve';
     this.speaking = new SpeakingMotion();
     this.cueFrame = this.timeline.frame;
     this.mood = {
@@ -315,11 +317,23 @@ export class SteveStageRuntime {
     return vrm;
   }
 
-  async loadGuest(url = '/outfits/Steve_Crimson_Boss.vrm', style = null) {
-    this.unloadGuest();
+  get guest() {
+    return this.actors.get('guest') ?? this.actors.values().next().value ?? null;
+  }
+
+  getActor(actorId = 'steve') {
+    if (!actorId || actorId === 'steve') {
+      return this.vrm ? { id: 'steve', vrm: this.vrm, timeline: this.timeline, speaking: this.speaking } : null;
+    }
+    return this.actors.get(actorId) ?? null;
+  }
+
+  async loadActor(actorId, url = '/assets/girl.vrm', { position = null, style = null } = {}) {
+    const id = actorId || 'guest';
+    this.unloadActor(id);
     const gltf = await this.loader.loadAsync(url);
     const vrm = gltf.userData.vrm;
-    if (!vrm) throw new Error('Failed to parse guest VRM.');
+    if (!vrm) throw new Error(`Failed to parse VRM for actor '${id}'.`);
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
@@ -334,7 +348,9 @@ export class SteveStageRuntime {
         }
       }
     });
-    vrm.scene.position.set(0.55, 0, 0);
+    const defaultX = this.actors.size === 0 ? 0.55 : -0.7;
+    const pos = position || { x: defaultX, y: 0, z: 0 };
+    vrm.scene.position.set(pos.x ?? defaultX, pos.y ?? 0, pos.z ?? 0);
     this.scene.add(vrm.scene);
 
     const restQuats = {};
@@ -346,22 +362,29 @@ export class SteveStageRuntime {
         restScales[name] = node.scale.clone();
       }
     }
-    this.guest = {
+    const actor = {
+      id,
       vrm,
       url,
+      customPosition: Boolean(position),
       restQuats,
       restScales,
       materials,
       attachments: [],
-      timeline: new CueTimeline(() => {}),
+      timeline: new CueTimeline(this.reportCue),
+      speaking: new SpeakingMotion(),
+      voiceWeights: Object.fromEntries(MOUTH_SHAPES.map(k => [k, 0])),
+      voiceBlend: 0,
     };
-    if (style) this.styleGuest(style);
+    this.actors.set(id, actor);
+    if (style) this.styleActor(id, style);
     return vrm;
   }
 
-  styleGuest(style = {}) {
-    if (!this.guest?.vrm) return;
-    const { vrm, restScales, materials, attachments } = this.guest;
+  styleActor(actorId, style = {}) {
+    const actor = this.actors.get(actorId);
+    if (!actor?.vrm) return;
+    const { vrm, restScales, materials, attachments } = actor;
     // Clear previous bone attachments
     for (const att of attachments) att.parent?.remove(att);
     attachments.length = 0;
@@ -417,15 +440,59 @@ export class SteveStageRuntime {
     }
   }
 
-  unloadGuest() {
-    if (!this.guest) return;
-    this.scene.remove(this.guest.vrm.scene);
-    this.guest = null;
+  unloadActor(actorId) {
+    const actor = this.actors.get(actorId);
+    if (!actor) return;
+    this.scene.remove(actor.vrm.scene);
+    this.actors.delete(actorId);
   }
 
-  updateGuest(now, dt) {
-    if (!this.guest?.vrm) return;
-    const { vrm, restQuats, timeline } = this.guest;
+  async loadGuest(url = '/outfits/Steve_Crimson_Boss.vrm', style = null) {
+    return this.loadActor('guest', url, { style });
+  }
+
+  styleGuest(style = {}) {
+    return this.styleActor('guest', style);
+  }
+
+  unloadGuest() {
+    this.unloadActor('guest');
+  }
+
+  playPerformance(msg, now, heardSentences) {
+    const byActor = new Map();
+    const defaultActor = msg.actor || 'steve';
+    for (const cue of msg.cues || []) {
+      const actorId = cue.actor || defaultActor;
+      if (!byActor.has(actorId)) byActor.set(actorId, []);
+      byActor.get(actorId).push(cue);
+    }
+    for (const [actorId, cues] of byActor) {
+      const actor = this.getActor(actorId);
+      actor?.timeline.play({ ...msg, cues }, now, msg.turnId ? heardSentences : undefined);
+    }
+  }
+
+  stopPerformance(id) {
+    this.timeline.stop(id);
+    for (const actor of this.actors.values()) actor.timeline.stop(id);
+  }
+
+  updateActors(now, dt) {
+    const list = [...this.actors.values()];
+    const count = list.length;
+    list.forEach((actor, idx) => {
+      if (!actor.customPosition) {
+        const targetX = count === 1 ? 0.55 : (idx % 2 === 0 ? -0.7 : 0.7) * (1 + Math.floor(idx / 2) * 0.45);
+        actor.vrm.scene.position.x = THREE.MathUtils.lerp(actor.vrm.scene.position.x, targetX, dampFactor(dt, 180));
+      }
+      this.updateActor(actor, now, dt);
+    });
+  }
+
+  updateActor(actor, now, dt) {
+    if (!actor?.vrm) return;
+    const { vrm, restQuats, timeline } = actor;
     const frame = timeline.sample(now);
     const humanoid = vrm.humanoid;
     if (humanoid) {
@@ -464,8 +531,18 @@ export class SteveStageRuntime {
         }
       }
       for (const [k, v] of Object.entries(vals)) em.setValue(k, Math.min(1, Math.max(0, v)));
+
+      const mouth = this.activeVoiceActor === actor.id ? this.readVoiceMouth?.() : null;
+      const mouthAlpha = dampFactor(dt, 100);
+      actor.voiceBlend = THREE.MathUtils.lerp(actor.voiceBlend, mouth ? 1 : 0, mouthAlpha);
+      for (const shape of MOUTH_SHAPES) {
+        const target = mouth ? (mouth[shape] ?? 0) : 0;
+        actor.voiceWeights[shape] = THREE.MathUtils.lerp(actor.voiceWeights[shape], target, mouthAlpha);
+        em.setValue(shape, Math.min(1, Math.max(0, actor.voiceWeights[shape] * actor.voiceBlend)));
+      }
     }
     vrm.update(dt);
+    timeline.afterRender();
   }
 
   setCatalog(poses, applyCurrent = true) {
@@ -810,7 +887,7 @@ export class SteveStageRuntime {
     const targetExp = poseDef.expressions || {};
     const alpha = dampFactor(dt, poseDef.transitionMs || 260);
     const motion = poseDef.motion || {};
-    const mouth = this.readVoiceMouth?.();
+    const mouth = this.activeVoiceActor === 'steve' ? this.readVoiceMouth?.() : null;
     const mouthAlpha = dampFactor(dt, 100);
     this.voiceBlend = THREE.MathUtils.lerp(this.voiceBlend, mouth ? 1 : 0, mouthAlpha);
     const glowing = this.afterglow && this.speaking.isActive(performance.now());
@@ -1155,9 +1232,10 @@ export class SteveStageRuntime {
       const poseDef = this.poses[this.activePoseId] || this.poses.neutral || {};
 
       if (this.vrm) {
+        const targetSteveX = this.actors.size === 1 ? -0.45 : 0;
         this.vrm.scene.position.x = THREE.MathUtils.lerp(
           this.vrm.scene.position.x,
-          this.guest ? -0.45 : 0,
+          targetSteveX,
           dampFactor(dt, 180),
         );
         this.removeMotionOverlays();
@@ -1194,7 +1272,7 @@ export class SteveStageRuntime {
         this.vrm.update(dt);
         this.updateMorphs(dt, poseDef);
       }
-      this.updateGuest(now, dt);
+      this.updateActors(now, dt);
 
       // Sparkles come off his words in time with how open his mouth is.
       const mouthOpen = this.voiceBlend * Math.max(0, ...Object.values(this.voiceWeights));

@@ -6,15 +6,13 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 
 | Tab | What you can do |
 | --- | --- |
-| **Chat** | Talk to Steve, draw a starter, check his mood, and leave rehearsal notes. |
-| **Starters** | Choose a format, pick topics or draw order, edit cards, and look up recent questions. |
-| **Reactions** | Test an expression, build a sequence, and see what the stage played. |
-| **Memory** | Browse the memory sky, review suggestions and links, run consolidation, and manage snapshots. |
-| **Identity** | Read Steve’s pinned and learned notes, and approve or dismiss proposed identity changes. |
-| **Dreams** | Read his dreams, make and play Dream Theater shows, redo pictures or actions. |
-| **Behavior** | Inspect turns, compare reactions across activities, and review feedback and timing. |
-| **Tools** | See whether Steve's tools are on, freeze them, drive his cockpit music deck, read the boundary attestation, and inspect or undo tool receipts. |
-| **Settings** | Set up the model, choose stage options and the Sparkle level, and open diagnostics. |
+| **Chat** | Talk to Steve, draw a starter, check his 6 color-coded mood bars, drive his YouTube Music Deck, and leave rehearsal notes. |
+| **Starters** | Choose a format (**Ask a question**, **Defend a position**, or **Card round**), pick topics or draw order, edit cards, and look up recent questions. |
+| **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
+| **Memory** | Browse the memory sky, review suggestions and links, approve **Identity** notes, run consolidation, and manage snapshots. |
+| **Dreams & Imagination** | Explore Steve’s **Imagination** constellation/tree with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below. |
+| **NerdStats** | Inspect turns, behavior heatmaps, mood/playback trends, and tool receipts/attestation. |
+| **Settings** | Set Sparkle level, model, voice, diagnostics, and live 6-emotion readouts. |
 
 ## Chat and model behavior
 
@@ -49,7 +47,12 @@ Type a message or dictate one and start talking. After a starter, your next mess
 - **Starter controls** keeps the last draw, **Repeat opener**, and **Reset deck**. **Draw next** advances the deck.
 - The deck editor supports adding, changing, disabling, and deleting premises. The deck uses the version it started with until reset.
 
-The same activity identifiers follow a turn into receipts, archived exchanges, and memory sources. The activity registry gives new activities a place to define their own start behavior and actions. [Activity registry](server/activity-registry.mjs) · [Question deck](server/starter-deck.mjs) · [Premise deck](server/premise-deck.mjs) · [Activity records](notes/activities.md)
+### Card Round
+
+- Uses **369 black fill-in-the-blank prompts** and **358 white answer cards** ([card round deck](server/card-round-deck.mjs)).
+- Clicking **Draw** deals 1 Black prompt and 4 random White cards as Steve’s hand; Steve delivers a joke by picking a card from his hand or riffing a sharper punchline in character.
+
+The same activity identifiers follow a turn into receipts, archived exchanges, and memory sources. The activity registry gives new activities a place to define their own start behavior and actions. [Activity registry](server/activity-registry.mjs) · [Question deck](server/starter-deck.mjs) · [Premise deck](server/premise-deck.mjs) · [Card round deck](server/card-round-deck.mjs) · [Activity records](notes/activities.md)
 
 ## Reaction, mood, and expression
 
@@ -57,7 +60,7 @@ The same activity identifiers follow a turn into receipts, archived exchanges, a
 | --- | --- |
 | **Appraisal** | How Steve reads the current moment. The OpenAI appraisal asks for a primary reaction, a distinct secondary reaction, and two search phrases before composition. |
 | **Appraisal intensity** | How strong the primary reaction feels on a 1–5 scale. |
-| **Affect** | The persistent values for Valence, Arousal, and Irritation. They carry forward, drift toward their baseline, and take bounded changes when a turn commits. |
+| **Affect** | Six independent persistent parameters (`0..1`): **Joy**, **Sadness**, **Anger**, **Anxiety**, **Excitement**, and **Curiosity**. They carry forward, drift toward baseline, and take bounded shifts when a turn commits. |
 | **Expression cue** | A physical gesture or facial beat that can play over the base pose. Its intensity is set separately from appraisal intensity. |
 
 - **Eight live reaction families.** Happy, Amused, Surprised, Curious, Confused, Annoyed, Nervous, and Sad. The primary reaction contributes to affect and informs the reply. The secondary reaction widens recall.
@@ -77,9 +80,9 @@ See [appraisal](server/appraisal.mjs), the [reaction registry and scheduler](ser
 - **Base poses.** Nine presets include Neutral, Happy, Thinking, Confused, Scared, Excited, Speaking, Laughing, and Annoyed. Timed impulse poses can return to the previous or sticky pose.
 - **VRMA and procedural motion.** Matching VRMA clips crossfade on the stage. Poses without an authored clip use procedural posture and motion. Speaking, Laughing, and Excited clips ship with the project.
 - **Stage composition.** Choose face, bust, waist, or full-body framing. Switch backgrounds, including keyed colors or transparent, and toggle captions, the chat overlay, blinking, idle motion, or VFX.
-- **Mood shapes the idle.** Valence changes resting chest posture and adds a slight smile at higher values. Arousal changes the pace and size of procedural movement. Irritation reduces idle eye drift and adds brow and shoulder tension. The cockpit meters explain these effects when hovered or focused.
-- **Listening beat.** With Idle Motion enabled, Steve leans in and steadies his gaze once a reply takes longer than 700 ms. He eases back out as speech starts, the turn ends, or you take manual control.
-- **Mood Demo.** Press **M** on the stage to open sliders and preview the neutral idle. **Reset baseline** restores the preview defaults. **Return to live** or **Esc** restores the latest live state. The demo affects only that stage tab.
+- **Mood shapes idle motion, face, pupils, and Whimsy.** **Joy** opens posture and brightens Whimsy chimes; **Sadness** lowers gaze and thins Whimsy arrangement; **Anger** braces shoulders, furrows brows (`Fcl_BRW_Angry`, `Fcl_EYE_Angry`, narrowed `Fcl_EYE_Close`), and adds harmonic edge; **Anxiety** adds micro-fidgets and harmonic mutation; **Excitement** leans forward and lifts Whimsy tempo; **Curiosity** tilts the head and dilates iris/pupils (`Fcl_EYE_Spread`).
+- **Mood Demo.** Click **Mood demo on stage** in the **Stage** tab (or press **M** on `/stage`) to open the 6 color-coded preview sliders on `/stage`. **Neutral preview** resets the preview sliders to baseline; **Return to live** or **Esc** restores the latest live state without touching saved affect or memory.
+- **Whimsy bed music.** Auto-starts on `/stage` (unlocked on first click or via the bottom-left `#whimsy-badge`), ducks automatically when Steve speaks, auto-scores Dream Theater, and can be muted/unmuted or stopped from **Stage**.
 - **Several stages.** Any number of stage tabs can be open. The one playing Steve’s voice follows the real audio; the others time gestures by estimate. A hidden tab keeps sampling its timeline.
 - **Stream Deck hooks.** The Windows launcher opens the cockpit and stage. Local actions can select a camera, trigger a cue, toggle microphone input, or record an appraisal rating. The repo includes Stage and Push to Talk artwork. Physical button assignments belong to the operator’s Stream Deck profile.
 
@@ -109,7 +112,7 @@ See [cockpit sparkle](public/js/sparkle.js) and [stage effects](public/js/vfx-la
 - **Episodes come from real turns.** Use **Keep an episode** in a committed turn’s details to write a short summary worth recalling. It keeps the underlying turn and activity references. If its only source is binned, it becomes ineligible for recall.
 - **Search the library.** Filter by keyword, day, reaction, activity, or record type. Open a saved fact or episode to see its sources and recent recall.
 - **Local meaning search.** SQLite holds the library. The optional local MiniLM embedding model and sqlite-vec add semantic similarity. Keyword recall works when the index is missing or unavailable. The turn trace shows which retrieval path was used.
-- **Two angles on recall.** The system reserves up to seven places for primary-reaction memories and three for secondary-reaction memories. A relevant untagged fact can fill available context space on the primary side. Relevance gates the results, recall prefers different source exchanges, and recently used memories lose some ranking weight. Selected snippets share an estimated 600-token budget.
+- **Emotional memory context & mood-congruent recall.** New facts record an `affect_json` snapshot (preferring the `affect_events` state from their `sourceTurnIds`), and `searchMemories()` adds bounded `emotionSimilarity` as a tie-breaker alongside semantic and keyword relevance without hiding facts from other moods.
 - **Consolidation.** **Memory → ✦ Consolidate**, or automatically after every 5 reviewed conversations. Each run first takes a snapshot of Steve’s memory (no snapshot, no run), then: searches older conversations for memories about Steve himself, suggests links between new memories, writes one dream from the new conversations and linked memories, and proposes identity notes. Everything except the dream waits for review.
 - **Snapshots.** The Snapshots card lists saved copies of memory, identity and dreams. Restoring one rolls everything back to that moment.
 - **Identity page.** Identity has its own tab: pinned notes, learned notes in two sections (“Who you talk with” and “Who you are”), and the waiting proposal to approve or dismiss.
@@ -166,7 +169,7 @@ See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-bou
 
 ## Running and testing
 
-Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (150 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
+Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (171 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, imagination, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
 
 For a fresh install with semantic recall, download and cache the embedding model once from the repo root. Restart Steve afterward if he’s already running.
 

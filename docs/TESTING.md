@@ -5,8 +5,8 @@ Use Node.js 24 and install the locked dependencies with `npm ci`. Run `npm test`
 | Change | Focused check | What still needs a live check |
 | --- | --- | --- |
 | Chat or turn contracts | `node --test tests/chat-integration.test.mjs tests/streaming.test.mjs` | Provider account access and model output quality |
-| Memory or Dream Theater | `node --test tests/governance-guards.test.mjs tests/dream-show.test.mjs` | Live image quality, actual narration, and stage playback |
-| Voice, cues, or stage controls | `node --test tests/voice.test.mjs tests/openai-voice.test.mjs tests/performance.test.mjs tests/cockpit.test.mjs` | GPU startup, sound, lip sync, and visual timing in a browser |
+| Memory, imagination, or Dream Theater | `node --test tests/governance-guards.test.mjs tests/imagination.test.mjs tests/dream-show.test.mjs` | Live image quality, actual narration, and stage playback |
+| Voice, cues, Whimsy, or stage controls | `node --test tests/voice.test.mjs tests/openai-voice.test.mjs tests/performance.test.mjs tests/cockpit.test.mjs tests/whimsy.test.mjs tests/tools-runtime.test.mjs` | GPU startup, sound, lip sync, Web Audio unlock, and visual timing in a browser |
 | Agent documentation | `python3 tools/check_docs.py` and `git diff --check` | Whether each claim accurately reflects its source |
 
 Tests that need app state use temporary workspaces. Keep provider fakes and synthetic fixtures out of Steve's actual `data/`. For provider checks, use a synthetic prompt and report precisely which API path ran. See [local-data rules](../AGENTS.md#house-rules) and [security boundaries](SECURITY.md).

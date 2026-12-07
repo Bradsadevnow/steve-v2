@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { BLACK_CARDS, WHITE_CARDS } from './card-round-deck.mjs';
 import { getDefaultPremiseCards, getPremiseDeckConfig, premiseId } from './premise-deck.mjs';
 import { starterDeck } from './starter-deck.mjs';
 
@@ -89,3 +90,62 @@ const positionDeck = {
   },
 };
 registerActivity(positionDeck);
+
+function dealWhiteHand(count = 4) {
+  const pool = WHITE_CARDS.slice();
+  const hand = [];
+  while (hand.length < count && pool.length) {
+    const idx = crypto.randomInt(pool.length);
+    hand.push(pool.splice(idx, 1)[0].text);
+  }
+  return hand;
+}
+
+const cardRound = {
+  id: 'card_round',
+  label: 'Card Round',
+  version: 1,
+  starterOnly: true,
+  openingPrompt: (context) => context.data?.prompt_id
+    ? `New Card Round prompt: "${context.data.prompt}"\nYour dealt white cards:\n${(context.data.hand || []).map((c, i) => `${i + 1}. ${c}`).join('\n')}\nPlay the funniest card from your hand—or improvise a sharper answer of your own—and deliver the completed joke in your own voice, then dare them to top it.`
+    : null,
+  start: ({ payload }) => {
+    const setup = {
+      context: {
+        summary: 'Ready for a Card Round.',
+        objective: 'Fill in the blank with the funniest card from your hand—or riff a better one—and sell the bit.',
+        rules: [],
+        data: { remaining_count: BLACK_CARDS.length },
+      },
+      state: { remaining: BLACK_CARDS.map((_, i) => i) },
+    };
+    return payload?.draw === true ? cardRound.actions.draw.apply(setup) : setup;
+  },
+  actions: {
+    draw: {
+      label: 'Draw card round',
+      apply: ({ state }) => {
+        let remaining = Array.isArray(state.remaining) && state.remaining.length
+          ? state.remaining
+          : BLACK_CARDS.map((_, i) => i);
+        const pick = crypto.randomInt(remaining.length);
+        const card = BLACK_CARDS[remaining[pick]];
+        const hand = dealWhiteHand(4);
+        const nextRemaining = remaining.filter((_, i) => i !== pick);
+        return {
+          context: {
+            summary: `${card.text}\nHand: ${hand.join(' | ')}`,
+            objective: 'Deliver the funniest fill-in from your dealt hand (or riff a sharper one), then challenge the user to beat it.',
+            rules: [
+              'Pick one of your dealt white cards or invent a punchier answer in character—never explain the rules, just land the joke.',
+              'Keep it snappy, conversational, and reactive to whatever they throw back next.',
+            ],
+            data: { prompt_id: card.id, prompt: card.text, hand, remaining_count: nextRemaining.length },
+          },
+          state: { remaining: nextRemaining },
+        };
+      },
+    },
+  },
+};
+registerActivity(cardRound);

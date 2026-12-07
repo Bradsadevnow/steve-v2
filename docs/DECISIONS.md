@@ -25,3 +25,19 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** Use one agent entry point, a rewritten current handoff, numbered decisions, stable roadmap IDs, a documentation map with update triggers, and a local checker. Preserve the original notes and link to them where they support a claim.
 
 **Consequence.** Current architecture can change as the code changes. Earlier notes retain the date and context of their claims. The [documentation map](README.md) defines the files maintained in this fork.
+
+## D-004 Expand persistent affect to 6 independent emotive parameters (2026-12-06, status: accepted)
+
+**Context.** The 3-axis model (`valence`, `arousal`, `irritation`) collapsed distinct reactions (`curious`, `confused`, `nervous`) onto `arousal` and could not represent mixed emotions cleanly.
+
+**Decision.** Replace the 3 axes with 6 independent `[0, 1]` parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across `server/affect.mjs`, `reactions.mjs`, `appraisal.mjs`, `turn.mjs`, `ltm_facts.affect_json` (capturing source-turn `affect_events`), bounded mood-congruent recall ranking, 6-emotion UI meters/sliders, idle/facial/pupil motion, and read-only Whimsy modulation.
+
+**Consequence.** Reaction families map cleanly without overriding semantic recall; legacy `ltm_facts` rows without `affect_json` receive `0` emotional bonus.
+
+## D-005 Consolidate live stage, Whimsy, and Move library onto Stage tab (2026-12-06, status: accepted)
+
+**Context.** Stage appearance settings lived in **Settings**, Whimsy bed music lived in Chat’s sidebar, and the Move library split into a side preview card.
+
+**Decision.** Rename **Reactions** to **Stage** (preserving `data-view="reactions"`), move stage controls and Whimsy bed music there, fold Move library controls into an inline **Selected Move Dock**, and trigger the `/stage` Mood demo dialog from the **Stage** header.
+
+**Consequence.** Live show controls sit in one place while keeping Chat focused on conversation and the YouTube Music Deck.

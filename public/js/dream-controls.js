@@ -18,8 +18,9 @@ function pendingPictures(show) {
 // Steve's dreams, read-only, each with the shows he performs from it. Dreams come one per consolidation run
 // (older ones came from single saved conversations); every consolidation dream gets a show made automatically.
 export class DreamControls {
-  constructor(document) {
+  constructor(document, { onSelectDream } = {}) {
     this.document = document;
+    this.onSelectDream = onSelectDream || null;
     const get = id => document.getElementById(`dream-${id}`);
     this.panel = document.getElementById('dreams-panel');
     this.status = get('status');
@@ -165,6 +166,7 @@ export class DreamControls {
         const button = this.button('', () => {
           this.dreamId = dream.id;
           this.render();
+          this.onSelectDream?.(dream);
         }, 'dream-choice');
         button.dataset.dreamId = String(dream.id);
         button.setAttribute('aria-controls', 'dream-selected dream-theater');

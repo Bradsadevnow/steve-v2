@@ -1,3 +1,9 @@
+const ACTOR_LABELS = { steve: 'Steve', girl: 'Girl', carol: 'Carol', guest: 'Carol' };
+const ACTOR_CYCLE = ['steve', 'girl', 'carol'];
+function actorLabel(actorId) {
+  return ACTOR_LABELS[actorId] || actorId || 'Steve';
+}
+
 const STATUS_LABELS = {
   queued: 'Queued', playing: 'Playing', played: 'Played', interrupted: 'Interrupted', skipped: 'Skipped',
 };
@@ -27,7 +33,9 @@ export class PerformanceControls {
     const get = id => document.getElementById(id);
     this.family = get('reaction-family');
     this.bodyPart = get('cue-body-part');
+    this.bodyPills = get('cue-body-pills');
     this.selectedActor = 'steve';
+    this.actorCapabilities = new Map();
     this.cueName = get('cue-name');
     this.cueDetail = get('cue-detail');
     this.cueList = get('reaction-cues');
@@ -85,7 +93,33 @@ export class PerformanceControls {
     const independent = catalog.cues.some(cue => cue.independent) ? [{ id: 'independent', label: 'Independent moves' }] : [];
     this.setOptions(this.family, [{ id: '*', label: 'All reactions' }, ...independent, ...catalog.families], '*');
     this.setOptions(this.bodyPart, [{ id: '*', label: 'All body parts' }, ...this.bodyParts], '*');
+    this.renderBodyPills();
     this.renderCues();
+  }
+
+  setActorCapabilities(actorId, capabilities = null) {
+    if (!capabilities) this.actorCapabilities.delete(actorId);
+    else this.actorCapabilities.set(actorId, capabilities);
+    if (this.selectedActor === actorId) this.renderCues();
+  }
+
+  renderBodyPills() {
+    if (!this.bodyPills) return;
+    const isCustomActor = this.actorCapabilities.has(this.selectedActor);
+    this.bodyPills.hidden = isCustomActor;
+    if (isCustomActor) return;
+    this.bodyPills.innerHTML = '';
+    const items = [{ id: '*', label: 'All' }, ...(this.bodyParts || [])];
+    const current = this.bodyPart.value || '*';
+    for (const item of items) {
+      const pill = this.button(item.label, `cue-body-pill${current === item.id ? ' active' : ''}`, () => {
+        this.bodyPart.value = item.id;
+        this.renderBodyPills();
+        this.renderCues();
+      });
+      pill.setAttribute('aria-pressed', String(current === item.id));
+      this.bodyPills.append(pill);
+    }
   }
 
   setOptions(select, items, fallback) {
@@ -101,6 +135,41 @@ export class PerformanceControls {
   }
 
   renderCues() {
+    const customCaps = this.actorCapabilities.get(this.selectedActor);
+    this.renderBodyPills();
+    if (customCaps) {
+      const selected = customCaps.find(c => c.id === this.selected?.id) ?? customCaps[0];
+      if (this.selected !== selected) this.selectCue(selected);
+      this.cueList.innerHTML = '';
+      const group = this.document.createElement('section');
+      const heading = this.document.createElement('h3');
+      heading.className = 'reaction-group-title';
+      heading.textContent = `${actorLabel(this.selectedActor)} actions`;
+      const row = this.document.createElement('div');
+      row.className = 'reaction-move-list';
+      for (const cue of customCaps) {
+        const button = this.button(cue.label, 'reaction-move', () => {
+          if (this.selected !== cue) this.selectCue(cue);
+          this.renderButtons();
+        });
+        button.dataset.cue = cue.id;
+        button.dataset.lane = cue.lane || 'body';
+        button.title = `${cue.description || cue.label} · Double-click or drag to add`;
+        button.addEventListener('dblclick', () => {
+          const move = this.readCue(cue);
+          if (move) this.addCue(move);
+        });
+        this.makeDraggable(button, () => {
+          const move = this.readCue(cue);
+          return move && { move, offsetMs: 0 };
+        });
+        row.append(button);
+      }
+      group.append(heading, row);
+      this.cueList.append(group);
+      this.renderButtons();
+      return;
+    }
     const family = this.catalog.families.find(item => item.id === this.family.value);
     const part = this.bodyParts.find(item => item.id === this.bodyPart.value);
     const cues = this.catalog.cues.filter(cue => (this.family.value !== 'independent' || cue.independent)
@@ -124,7 +193,11 @@ export class PerformanceControls {
         });
         button.dataset.cue = cue.id;
         button.dataset.lane = cue.lane;
-        button.title = cue.description || cue.label;
+        button.title = `${cue.description || cue.label} · Double-click or drag to add`;
+        button.addEventListener('dblclick', () => {
+          const move = this.readCue(cue);
+          if (move) this.addCue(move);
+        });
         this.makeDraggable(button, () => {
           const move = this.readCue(cue);
           return move && { move, offsetMs: 0 };
@@ -161,7 +234,8 @@ export class PerformanceControls {
   }
 
   setActor(actor) {
-    this.selectedActor = actor === 'guest' ? 'guest' : 'steve';
+    this.selectedActor = actor || 'steve';
+    this.renderCues();
   }
 
   readCue(move = this.selected) {
@@ -324,10 +398,17 @@ export class PerformanceControls {
     const item = this.el('li', 'cue-timeline-row');
     item.dataset.lane = cue.lane;
     item.dataset.actor = cue.actor || 'steve';
-    const actorName = cue.actor === 'guest' ? 'Carol' : 'Steve';
+    const actorId = cue.actor || 'steve';
+    const actorName = actorLabel(actorId);
     const label = this.el('div', 'cue-timeline-label');
     const titleRow = this.el('div', 'cue-label-head');
-    titleRow.append(this.el('strong', '', cue.label), this.el('span', 'cue-actor-badge', actorName));
+    const actorBtn = this.button(actorName, 'cue-actor-badge', () => {
+      const nextIdx = (ACTOR_CYCLE.indexOf(actorId) + 1) % ACTOR_CYCLE.length;
+      const nextActor = ACTOR_CYCLE[nextIdx];
+      this.setQueue(this.queue.map((item, i) => (i === index ? { ...item, actor: nextActor } : item)));
+    });
+    actorBtn.title = 'Click to switch actor';
+    titleRow.append(this.el('strong', '', cue.label), actorBtn);
     label.append(titleRow, this.el('span', 'subtext',
       `${Math.round(cue.intensity * 100)}%${cue.holdMs === undefined ? '' : ` · ${seconds(cue.holdMs)} s hold`}`));
     const track = this.el('div', 'cue-track');
@@ -388,6 +469,9 @@ export class PerformanceControls {
       button.setAttribute('aria-pressed', String(selected));
       button.classList.toggle('active', selected);
     }
+    const who = actorLabel(this.selectedActor);
+    this.testButton.textContent = `Try (${who})`;
+    this.addButton.textContent = `Add (${who})`;
     this.testButton.disabled = !this.selected || !this.state.stageReady;
     this.addButton.disabled = !this.selected || this.queue.length >= QUEUE_LIMIT;
     this.playButton.disabled = !this.queue.length || !this.state.stageReady;

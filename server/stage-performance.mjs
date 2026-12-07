@@ -55,12 +55,19 @@ export function createStagePerformance({ getStages, publish, onPlayback, voiceSt
     const anchored = starts.length > 0 && requested.some(cue => cue.sentence !== undefined);
     const mapAnchor = list => list.map(({ sentence, actor: _actor, ...cue }) =>
       anchored && sentence !== undefined ? { ...cue, sentence: Math.min(sentence, starts.length) } : cue);
-    const steveReq = requested.filter(c => !c.actor || c.actor === 'steve');
-    const guestReq = requested.filter(c => c.actor === 'guest');
-    // Schedule each actor independently so Steve and Guest never block each other's body-part lanes.
-    const steveCues = steveReq.length ? scheduleCues(mapAnchor(steveReq)).map(c => ({ ...c, actor: 'steve' })) : [];
-    const guestCues = guestReq.length ? scheduleCues(mapAnchor(guestReq)).map(c => ({ ...c, actor: 'guest' })) : [];
-    const cues = [...steveCues, ...guestCues];
+    const byActor = new Map();
+    for (const cue of requested) {
+      const actor = cue.actor || 'steve';
+      if (!byActor.has(actor)) byActor.set(actor, []);
+      byActor.get(actor).push(cue);
+    }
+    // Schedule each actor independently so cast members never block each other's body-part lanes.
+    const cues = [];
+    for (const [actor, reqs] of byActor) {
+      for (const scheduled of scheduleCues(mapAnchor(reqs))) {
+        cues.push({ ...scheduled, actor });
+      }
+    }
     const stages = getStages();
     if (!stages.length) throw new Error('Open Steve’s stage to test cues.');
     stop('Replaced by another performance', false);
@@ -88,13 +95,10 @@ export function createStagePerformance({ getStages, publish, onPlayback, voiceSt
     recordPlayback(active);
     // Only the stage playing Steve's voice can hear his sentences. Every other stage times them by estimate.
     for (const stage of stages) {
-      if (steveCues.length) {
-        send([stage], { type: 'performance_play', id, cues: steveCues, ...(anchored && {
+      if (cues.length) {
+        send([stage], { type: 'performance_play', id, cues, ...(anchored && {
           anchor: voice && stage === voiceStage() ? 'voice' : 'estimate', turnId: trace?.id ?? null, sentenceStartsMs: starts,
         }) });
-      }
-      if (guestCues.length) {
-        send([stage], { type: 'guest_performance', id: `${id}-guest`, cues: guestCues });
       }
     }
     notify();
