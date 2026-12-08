@@ -125,3 +125,12 @@ export function emotionSimilarity(a, b) {
   if (!hasAny) return 0;
   return round2(clamp(1 - Math.sqrt(sumSq) / MOOD_FAR, 0, 1));
 }
+
+// What Steve felt in a mood: up to two emotions clearly above his resting level, strongest first.
+// Null for a resting mood or no mood at all.
+export function feelingOf(state) {
+  if (!state || typeof state !== 'object') return null;
+  const lifted = EMOTION_KEYS.map(key => [key, Number(state[key]) - AFFECT_BASELINE[key]])
+    .filter(([, rise]) => Number.isFinite(rise) && rise >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  return lifted.length ? lifted.map(([key]) => key).join(', ') : null;
+}

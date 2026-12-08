@@ -4,12 +4,13 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-08. Checkout `main` at current HEAD (`bfd850b` + Session 12 Dream Theater & docs updates).
+Last updated: 2026-12-08. Checkout `main` at `4f9ba29` plus Session 13's uncommitted mood-tinted recall.
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
+| `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13) | 200/200 passed after mood-tinted recall. On a read-only copy of the real database (4 memories), the space memory (saved curious/joyful) scored ×1.86 with a giddy mood and ×1 with a sad one. No live chat turn was run. |
 | `node --test tests/*.test.mjs`, Node 24, `afdc0a8`, 2026-12-07 (Session 11) | 195/195 passed after imagination sheets, flesh-out, anchor art and the refused-anchor fallback. |
 | Brad's runs on real data, 2026-12-07 | **Flesh out sheets**: 55/55, no failures (snapshot `2026-12-07T23-19-28-680Z-before-imagination-flesh-out`). **Paint all missing anchors**: 54/55, then Everair AirLink Counter painted after the plain-rewrite fallback. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 (Session 8) | 173/173 passed after the memory mood-stamp and mood-similarity fix. The two new tests fail on the previous code. |
@@ -28,6 +29,12 @@ Next planned (Brad, Session 11): use the anchors as reference images for Dream T
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 13: 2026-12-08: Mood tints all of recall
+
+- **Brad's request:** Steve's emotional state should influence the whole recall, not run as separate feeling searches ([D-006](DECISIONS.md)).
+- **Built:** `searchMemories` is one topic search; mood multiplies the score (`moodTint`, `moodMatch` in `memory-recall.mjs`, `MOOD_TILT` 1, `STRONG_MOOD` 0.5, salience +15%). Slots 8 + 2 linked (was 5 + 5 + 3 + 3). The query adds the last 400 characters of Steve's previous reply (`RECALL_REPLY_CHARS` in `turn.mjs`); the appraisal's `situation` joins its keywords. `feelingOf` moved to `affect.mjs`; the prompt groups by About them / About you, best first, each with "you felt …" (`PROMPT_LAYOUT_VERSION` 21). The recall trace records `mood`; the turn drawer and NerdStats show the tint and each memory's mood match.
+- **Not done:** tuning the tilt on real turns; Steve has only 4 memories since the reset.
 
 ### Session 12: 2026-12-08: Blender 3D sets & props, Stage launcher, Steve stage verbs, and anchor-grounded Dream Theater
 
@@ -87,11 +94,3 @@ Implemented Step 4 from [steve-tools.md](../notes/steve-tools.md). Added a cockp
 ### Session 4: 2026-12-05: Add an onstage listening beat
 
 P2-01 adds a transient lean and steadier gaze to the idle motion after 700 ms of waiting. It follows the reply lifecycle and yields to manual control. Verified the movement with the real avatar and a synthetic delayed reply in the browser. Production dialogue and memory were outside the test fixture.
-
-### Session 3: 2026-12-05: Keep provider errors in the turn trace
-
-Initial reply-model failures now leave a failed attempt instead of an assistant message. The cockpit offers **Retry reply**, and the retry keeps the original turn and stimulus IDs. Isolated tests reproduced the erroneous commit before the change and verified one successful commit after retry, with no provider error in the next prompt. The full suite passed.
-
-### Session 2: 2026-12-05: Voice controls, playback receipts, and recall rehearsal
-
-Dream Theater uses local engine readiness to disable recording controls and keeps saved narration playable. The stage and server distinguish completed phrases from interruptions, and full Turn Details shows the recorded statuses. Added the synthetic recall rehearsal and ran three live rounds. The results gave no reason to change recall weights or prompts for these cases.

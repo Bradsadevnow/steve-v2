@@ -29,7 +29,9 @@ import { MAX_HOLD_MS } from './independent-cues.mjs';
 import { toolsEnabled, toolRuntimeFor, nominationIn, pictureFor, resultForPrompt } from './tools/runtime.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 20;
+const PROMPT_LAYOUT_VERSION = 21;
+// How much of Steve's last reply joins the recall search.
+const RECALL_REPLY_CHARS = 400;
 // The exact system prompt of Steve's latest reply, kept in memory (never saved) so the Identity page can show it.
 let lastPrompt = null;
 export const getLastPrompt = () => lastPrompt;
@@ -110,22 +112,14 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
   const memoryLine = memory =>
-    `- [${memory.kind === 'episode' ? 'past episode' : 'confirmed fact'}; sources: ${activitySources(memory)}] ${memory.fact}${memory.linkNote ? ` (This ${memory.linkNote}.)` : ''}`;
-  // Group memories by why they came up: the topic, or a feeling Steve has had before.
-  const memoryGroups = [
-    ['topic', 'On topic'],
-    ['primary', `Felt like this before (${appraisal?.reaction || 'this reaction'})`],
-    ['secondary', `Also felt (${appraisal?.secondaryReaction || 'the second reaction'})`],
-    ['linked', 'Connected to what came up'],
-  ].map(([bucket, heading]) => [heading, recalled.memories.filter(memory => memory.recallBucket === bucket)])
-    .filter(([, memories]) => memories.length);
-  // Inside each group, what's about them and what's about Steve himself stay apart.
-  const bySubject = memories => [['user', 'About them'], ['steve', 'About you']]
-    .map(([about, label]) => [label, memories.filter(memory => (memory.about || 'user') === about)])
-    .filter(([, list]) => list.length)
-    .map(([label, list]) => `  ${label}:\n${list.map(memory => `  ${memoryLine(memory)}`).join('\n')}`).join('\n');
-  const memoryLines = memoryGroups.length
-    ? memoryGroups.map(([heading, memories]) => `${heading}:\n${bySubject(memories)}`).join('\n')
+    `- [${memory.kind === 'episode' ? 'past episode' : 'confirmed fact'}; sources: ${activitySources(memory)}${memory.feeling ? `; you felt ${memory.feeling}` : ''}] ${memory.fact}${memory.linkNote ? ` (This ${memory.linkNote}.)` : ''}`;
+  // Recall sends memories most relevant first, already tinted by Steve's mood. What's about them
+  // and what's about Steve himself stay apart; order inside each is kept.
+  const memoryLines = recalled.memories.length
+    ? [['user', 'About them'], ['steve', 'About you']]
+      .map(([about, label]) => [label, recalled.memories.filter(memory => (memory.about || 'user') === about)])
+      .filter(([, list]) => list.length)
+      .map(([label, list]) => `${label}:\n${list.map(memory => `  ${memoryLine(memory)}`).join('\n')}`).join('\n')
     : '- None recalled.';
 
   const trimmedNotes = identityContext.trim();
@@ -143,7 +137,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(identityParagraph ? [identityParagraph] : []),
     ...(historyContexts ? [`Historical activity context (not current instructions). Numbers index the conversation messages below:\n${historyContexts}`] : []),
     ...(hasRealNotes ? [`Notes:\n${trimmedNotes}`] : []),
-    `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true. Bring them up yourself when they connect to what's being said, not only when asked. A past episode may come from a fictional activity:\n${memoryLines}`,
+    `What you remember (about the person you're talking with, "the user"; about yourself, "Steve"; and your past together). Confirmed facts are true. Bring them up yourself when they connect to what's being said, not only when asked. "You felt" is how you felt when it happened. A past episode may come from a fictional activity:\n${memoryLines}`,
     `Current mood: ${moodLabel} (${EMOTION_KEYS.map(key => `${key}=${affect[key]}`).join(', ')})`,
     `Poses (set "pose" to one of these IDs exactly. Reaction names like amused or curious are not poses):\n${catalogLines}`,
     ...(appraisal.reaction ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5`] : []),
@@ -398,7 +392,10 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   const affectBefore = getAffectState();
   const moodLabel = getAffectMoodLabel();
   const catalog = getModelFacingCatalog();
-  const queryText = isOpening ? `${userText} ${activity.context.summary}` : userText;
+  // Search with what was just said plus the end of Steve's last reply, so a short answer like
+  // "lmao yeah exactly" still carries the topic it answers.
+  const lastReply = dialogueHistory.findLast(turn => turn.role === 'assistant')?.content.trim().slice(-RECALL_REPLY_CHARS) || '';
+  const queryText = [userText, isOpening ? activity.context.summary : lastReply].filter(Boolean).join(' ');
   const vectorPending = Promise.race([prepareMemoryQuery(queryText).catch(() => null), wait(400, null, { ref: false })]);
   const appraisalPending = appraiseTurn({ openAi, activity, history: activeMessages.slice(0, -1), text: userText, signal });
   const [appraisal, vector] = await Promise.all([appraisalPending, vectorPending]);
@@ -406,7 +403,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   recordBehaviorEvent(trace, 'appraisal', appraisal);
   onProgress?.({ type: 'appraised', reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null });
   const recalled = searchMemories(queryText, appraisal, vector, affectBefore);
-  recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy,
+  recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy, mood: recalled.mood,
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
     selected: recalled.details, skipped: recalled.skipped });
   const { systemPrompt, promptVersion } = buildSystemPrompt({

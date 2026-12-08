@@ -7,7 +7,7 @@
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
 import { DATA_DIR, getAffectStateForTurns, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
-import { AFFECT_BASELINE, EMOTION_KEYS } from './affect.mjs';
+import { feelingOf } from './affect.mjs';
 import { prepareMemoryQuery, searchMemories } from './memory-recall.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
 import { listMemoryLinks, suggestMemoryLinks, unlinkedMemoryIds } from './memory-links.mjs';
@@ -228,13 +228,8 @@ export function conversationExcerpt(d, id) {
   return { conversation: id, ...(card && { card }), lines, turnIds: turns.map(turn => turn.id) };
 }
 
-// What Steve felt when a memory was saved: up to two emotions clearly above his resting level.
-export function feelingOf(state) {
-  if (!state || typeof state !== 'object') return null;
-  const lifted = EMOTION_KEYS.map(key => [key, Number(state[key]) - AFFECT_BASELINE[key]])
-    .filter(([, rise]) => Number.isFinite(rise) && rise >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 2);
-  return lifted.length ? lifted.map(([key]) => key).join(', ') : null;
-}
+// What Steve felt when a memory was saved lives in affect.mjs now, shared with recall.
+export { feelingOf };
 
 const DREAM_CALLBACKS = 4;
 const parseList = raw => [].concat(parse(raw, []) ?? []).map(Number);

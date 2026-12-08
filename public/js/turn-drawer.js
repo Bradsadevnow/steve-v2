@@ -213,8 +213,10 @@ export class TurnDrawer {
     if (turn?.activity_label) this.body.append(this.el('p', `Activity on this turn · ${turn.activity_label}`, 'subtext'));
     this.body.append(this.el('p', `${recall.selected.length} ${recall.selected.length === 1 ? 'memory' : 'memories'} sent to Steve`, 'recall-sent'));
 
+    // Newer turns recall in one mood-tinted search; older ones had separate feeling passes.
+    const tinted = Boolean(recall.mood);
     const passes = [
-      ['topic', 'On topic · words and meaning'],
+      ['topic', tinted ? 'Most relevant · topic, tinted by mood' : 'On topic · words and meaning'],
       ['primary', `Main feeling · ${title(recall.primaryReaction) || '—'}`],
       ['secondary', `Second feeling · ${title(recall.secondaryReaction) || '—'}`],
       ['linked', 'Connected · approved links'],
@@ -222,7 +224,7 @@ export class TurnDrawer {
       ['cross', 'Cross-emotion · strong match'],
       ['context', 'Context · untagged'],
     ];
-    const always = new Set(['topic', 'primary', 'secondary']);
+    const always = new Set(tinted ? ['topic'] : ['topic', 'primary', 'secondary']);
     for (const [bucket, heading] of passes) {
       const items = recall.selected.filter(item => item.bucket === bucket);
       if (!items.length && !always.has(bucket)) continue;
@@ -246,6 +248,11 @@ export class TurnDrawer {
     interpretation.append(read);
     if (appraisal?.situation) interpretation.append(this.el('p', appraisal.situation, 'subtext'));
     if (recall.keywords?.length) interpretation.append(this.el('p', `Search phrases · ${recall.keywords.join(' / ')}`, 'subtext'));
+    if (tinted) {
+      interpretation.append(this.el('p', recall.mood.tilt > 0
+        ? `Mood tint · ${recall.mood.feeling || 'off resting'} · ${Math.round(recall.mood.intensity * 100)}% moved, a matching memory counts up to ×${(1 + recall.mood.tilt).toFixed(2)}`
+        : 'Mood tint · resting, topic decides', 'subtext'));
+    }
     interpretation.append(this.el('p', `${recall.candidates} considered · ${recall.strategy === 'hybrid' ? 'meaning + words' : 'words only'}`, 'subtext'));
     this.body.append(interpretation);
 
@@ -263,8 +270,10 @@ export class TurnDrawer {
     const why = [
       item.matchedWords?.length ? `matched “${item.matchedWords.join('”, “')}”` : null,
       item.similarity == null ? null : `${Math.round(item.similarity * 100)}% similar in meaning`,
+      item.feeling ? `felt ${item.feeling}` : null,
+      Number.isFinite(item.moodMatch) && item.moodMatch > 0 ? `${Math.round(item.moodMatch * 100)}% mood match` : null,
       item.recentlyUsed ? 'used recently' : null,
-      item.reactions?.length ? `tagged ${item.reactions.map(title).join(', ')}` : 'untagged',
+      Number.isFinite(item.moodMatch) ? null : item.reactions?.length ? `tagged ${item.reactions.map(title).join(', ')}` : 'untagged',
       Number.isFinite(item.score) ? `score ${item.score}` : null,
     ].filter(Boolean).join(' · ');
     if (item.linkNote) card.append(this.el('p', `This ${item.linkNote}`, 'recall-link-note'));

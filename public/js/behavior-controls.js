@@ -658,10 +658,12 @@ export class BehaviorControls {
         `${recall.candidates} relevant · ${recall.selected.filter(item => item.injected !== false).length} sent to composition`,
         recall.keywords?.length ? `Search phrases · ${recall.keywords.join(' / ')}` : null,
         recall.strategy === 'hybrid' ? 'Search used meaning and words.' : null,
+        recall.mood ? `Mood tint · ${recall.mood.tilt > 0 ? `up to ×${(1 + recall.mood.tilt).toFixed(2)}${recall.mood.feeling ? ` (${recall.mood.feeling})` : ''}` : 'resting'}` : null,
         ...recall.selected.map(item => {
           const reaction = item.bucket === 'primary' ? recall.primaryReaction : item.bucket === 'secondary' ? recall.secondaryReaction : null;
           return [`${title(item.kind)} #${item.id}`, reaction ? `${item.bucket === 'primary' ? 'Main feeling' : 'Second feeling'} · ${title(reaction)}` : item.bucket === 'topic' ? 'On topic' : item.bucket === 'cross' ? 'Cross-emotion match' : item.bucket ? 'Context match' : null,
             `${item.matches + (item.keywordMatches || 0)} word matches`, item.similarity == null ? null : `${Math.round(item.similarity * 100)}% semantic similarity`,
+            item.moodMatch > 0 ? `${Math.round(item.moodMatch * 100)}% mood match` : null,
           ].filter(Boolean).join(' · ') + (item.text ? `\n${item.text}` : '');
         }),
       ].filter(Boolean));

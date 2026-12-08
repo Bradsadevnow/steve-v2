@@ -41,3 +41,11 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** Rename **Reactions** to **Stage** (preserving `data-view="reactions"`), move stage controls and Whimsy bed music there, fold Move library controls into an inline **Selected Move Dock**, and trigger the `/stage` Mood demo dialog from the **Stage** header.
 
 **Consequence.** Live show controls sit in one place while keeping Chat focused on conversation and the YouTube Music Deck.
+
+## D-006 Mood tints all recall instead of running separate feeling searches (2026-12-08, status: accepted)
+
+**Context.** Recall ran a topic search plus two searches that matched the appraisal's reaction labels, so feeling was a separate lane of up to 8 memories that needed no topic at all, and Steve's own 6-emotion mood only nudged ties. Brad wanted his emotional state to shape the whole recall.
+
+**Decision.** One search in `server/memory-recall.mjs`: only memories with a topic match are candidates; their topic score is multiplied by how closely the memory's lean from resting matches Steve's lean now, scaled by how far he is from resting (up to ×2 when strongly moved, ×1 at rest), with a small bonus for memories saved in a big feeling. Up to 8 by score plus 2 by approved links. The search text adds the end of Steve's last reply; the appraisal's situation joins its search phrases. Each recalled memory tells the model how Steve felt then.
+
+**Consequence.** Mood can no longer bring up an unrelated memory, and the appraisal's reactions drive only the stage reaction and affect. Dreams' callback search gets the tint automatically from the dreamed turns' mood. Older turn traces keep their feeling buckets in the cockpit. `MOOD_TILT` and `STRONG_MOOD` are the tuning knobs.

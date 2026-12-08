@@ -413,33 +413,34 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.equal(duplicate.id, tagged.id);
   assert.deepEqual(duplicate.source_turn_ids, [turn.assistantTurn.id, quick.assistantTurn.id]);
   const { searchMemories } = await import(pathToFileURL(path.join(root, 'server/memory-recall.mjs')).href);
-  const byFeeling = searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' });
-  assert.deepEqual(byFeeling.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'primary']],
-    'a memory made while Steve felt this way comes back with no topic match');
+  assert.deepEqual(searchMemories('airplane', { reaction: 'amused', secondaryReaction: 'curious' }).details, [],
+    'a reaction alone never brings back a memory with nothing to do with the topic');
   const ranked = searchMemories('Tomato salad dinner', { reaction: 'amused', secondaryReaction: 'curious' });
   assert.deepEqual(ranked.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'topic'], [tagged.id, 'topic']]);
   const offMood = searchMemories('Tomato salad dinner', { reaction: 'sad', secondaryReaction: 'nervous' });
   assert.deepEqual(offMood.details.map(entry => [entry.id, entry.bucket]), [[contextual.id, 'topic'], [tagged.id, 'topic']],
-    'the topic pass ignores feeling');
+    'reaction labels no longer steer recall');
   assert.deepEqual(offMood.skipped, []);
   assert.deepEqual(searchMemories('airplane', { reaction: 'sad', secondaryReaction: 'nervous' }).details, []);
   const phrased = searchMemories('airplane', { reaction: 'sad', secondaryReaction: 'nervous', keywords: ['tomato laugh'] });
   assert.deepEqual(phrased.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'topic'], [contextual.id, 'topic']],
     'search phrases from the appraisal find on-topic memories');
   assert.deepEqual([...phrased.details[0].matchedWords].sort(), ['laugh', 'tomato']);
+  const situated = searchMemories('airplane', { situation: 'Something made Steve laugh' });
+  assert.deepEqual(situated.details.map(entry => entry.id), [tagged.id], 'the appraisal’s read of the situation counts as a search phrase');
   assert.deepEqual(phrased.details[0].reactions.sort(), ['amused', 'curious']);
   const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
   for (let i = 0; i < 12; i++) {
     memory.admitFact({ key: `tomato_${i}`, fact: `Tomato debate alternative ${i}.`, sourceTurnIds: [turn.assistantTurn.id] });
   }
   const full = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'curious' });
-  const count = (result, bucket) => result.details.filter(entry => entry.bucket === bucket).length;
-  assert.deepEqual([count(full, 'topic'), count(full, 'primary'), count(full, 'secondary')], [5, 5, 3]);
-  assert.equal(new Set(full.details.map(entry => entry.id)).size, 13);
+  assert.equal(full.details.length, 8, 'one search fills up to 8 slots');
+  assert.ok(full.details.every(entry => entry.bucket === 'topic'));
+  assert.equal(new Set(full.details.map(entry => entry.id)).size, 8);
   assert.ok(full.details.every(entry => entry.id !== excluded.id));
-  assert.ok(full.skipped.some(entry => entry.id === excluded.id && entry.reason === 'slots'));
-  const sparse = searchMemories('Tomato debate', { reaction: 'amused', secondaryReaction: 'sad' });
-  assert.deepEqual([count(sparse, 'topic'), count(sparse, 'primary'), count(sparse, 'secondary')], [5, 5, 0]);
+  assert.ok(!full.skipped.some(entry => entry.id === excluded.id), 'an off-topic memory is not even a candidate');
+  assert.ok(full.skipped.length && full.skipped.every(entry => entry.reason === 'slots'));
+  assert.deepEqual(full.mood, { intensity: 0, tilt: 0 }, 'no mood given, no tint');
 
   // An approved link brings back a memory nothing else would have found, and says how it connects.
   const anchor = full.details.find(entry => entry.bucket === 'topic');
@@ -455,7 +456,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.deepEqual(viaLink[0].via, { id: anchor.id, relation: 'explains' });
   assert.match(viaLink[0].linkNote, /^explains “/u);
   assert.match(linked.memories.find(entry => entry.id === excluded.id).linkNote, /^explains “/u);
-  assert.equal(linked.details.length, 14);
+  assert.equal(linked.details.length, 9);
   memory.getDb().exec('DELETE FROM memory_links');
 
   sleepReply = 'down';
@@ -550,7 +551,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.equal(appraisalInput.activity, 'Open Conversation');
   const namePrompt = requests.at(-1).body.messages[0].content;
   assert.match(namePrompt, /\[confirmed fact; sources: operator\] The user's name is Brad\./);
-  assert.match(namePrompt, /On topic:\n  About them:\n  - \[confirmed fact/, 'recalled memories are grouped by who they are about');
+  assert.match(namePrompt, /:\nAbout them:\n  - \[confirmed fact/, 'recalled memories are grouped by who they are about');
   assert.match(namePrompt, /Confirmed facts are true. Bring them up yourself when they connect to what's being said, not only when asked/,
     'Steve is told to trust and use a recalled fact like his host’s name');
   assert.doesNotMatch(namePrompt, /force them in|background for this reply/);
@@ -1063,6 +1064,24 @@ test('admitFact captures 6-emotion snapshot and searchMemories ranks mood-congru
   const whileJoyful = recall.searchMemories('stream audio setup', {}, null, joyful);
   assert.equal(whileJoyful.details.length, 2);
   assert.equal(whileJoyful.details[0].id, win.id);
+
+  // Mood tints the whole search: at rest, topic decides; strongly moved, a memory that leans the
+  // same way can overtake a slightly better topic match. Mood alone never brings up an unrelated one.
+  const checklist = memory.admitFact({ key: 'stream_checklist', fact: 'Stream audio setup checklist lives in the notes.', affect: { ...affect.AFFECT_BASELINE } });
+  const nerves = memory.admitFact({ key: 'rehearsal_nerves', fact: 'Rehearsal nerves before showtime.', affect: anxious });
+  const atRest = recall.searchMemories('stream audio setup checklist', {}, null, { ...affect.AFFECT_BASELINE });
+  assert.equal(atRest.details[0].id, checklist.id, 'resting: the best topic match leads');
+  assert.deepEqual(atRest.mood, { intensity: 0, tilt: 0 });
+  const moved = recall.searchMemories('stream audio setup checklist', {}, null, anxious);
+  assert.equal(moved.details[0].id, scare.id, 'strongly anxious: the anxious memory overtakes');
+  assert.equal(moved.mood.tilt, 1);
+  assert.equal(moved.mood.feeling, 'anxiety, sadness');
+  assert.equal(moved.details[0].moodMatch, 1);
+  assert.equal(moved.details.find(entry => entry.id === win.id).moodMatch, 0, 'a joyful memory leans the other way');
+  assert.ok(!moved.details.some(entry => entry.id === nerves.id), 'a matching mood never brings up an off-topic memory');
+  assert.equal(moved.memories.find(entry => entry.id === scare.id).feeling, 'anxiety, sadness', 'each memory says how Steve felt');
+  assert.equal(moved.memories.find(entry => entry.id === checklist.id).feeling, undefined, 'a resting memory names no feeling');
+  memory.getDb().prepare("UPDATE ltm_facts SET status = 'superseded' WHERE id IN (?, ?)").run(checklist.id, nerves.id);
 
   // Source-turn affect lookup captures the mood from the original conversation turn, not approval time.
   const t1 = memory.appendStmTurn({ role: 'user', content: 'Audio check 1' });
