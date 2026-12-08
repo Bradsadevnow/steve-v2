@@ -5,7 +5,7 @@ import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
 import { DreamControls } from './dream-controls.js';
 import { TurnDrawer } from './turn-drawer.js';
-import { MemoryGraph, memoryLabel } from './memory-graph.js';
+import { MemoryGraph, memoryFeelings, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 import { ConsolidationPanel } from './consolidation-panel.js';
 import { SnapshotsPanel } from './memory-snapshots.js';
@@ -116,7 +116,7 @@ const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activit
 let library = [];
 let libraryRequest = 0;
 let recallWindow;
-let memoryLinks = { links: [], replaced: [], findingLinks: false };
+let memoryLinks = { links: [], merges: [], replaced: [], findingLinks: false };
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
@@ -873,11 +873,11 @@ async function reloadMemory() {
     if (version !== libraryRequest) return;
     library = data.memories;
     recallWindow = data.recallWindow;
-    memoryLinks = { links: data.links || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
+    memoryLinks = { links: data.links || [], merges: data.merges || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
     const aboutSteve = library.filter(item => item.about === 'steve').length;
     factsCount.textContent = `${library.length - aboutSteve} about you · ${aboutSteve} about Steve`;
     for (const [key, options] of [
-      ['reaction', [...new Set(library.flatMap(item => item.reactions))].sort().map(id => [id, memoryLabel(id)])],
+      ['reaction', [...new Set(library.flatMap(item => memoryFeelings(item).feelings))].sort().map(id => [id, memoryLabel(id)])],
       ['activity', [...new Set(library.flatMap(item => item.activity_refs.map(ref => ref.activity_id)))].sort().map(id => [id, memoryActivityLabel(id)])],
     ]) {
       const control = libraryFilter[key];
@@ -908,7 +908,7 @@ function renderMemoryLibrary() {
     const searchable = [item.fact, item.key.replaceAll('_', ' '), item.category, ...item.keywords].join(' ').toLowerCase();
     return words.every(word => searchable.includes(word))
       && (!filters.date || new Date(item.date).toLocaleDateString('sv-SE') === filters.date)
-      && (!filters.reaction || item.reactions.includes(filters.reaction))
+      && (!filters.reaction || memoryFeelings(item).feelings.includes(filters.reaction))
       && (!filters.activity || item.activity_refs.some(ref => ref.activity_id === filters.activity))
       && (!filters.about || item.about === filters.about)
       && (!filters.kind || item.kind === filters.kind);
@@ -928,7 +928,8 @@ function renderMemoryDetails(inspector, memory, windowSize) {
   memoryInspectorText(inspector, 'p', `${memoryLabel(memory.kind)} · ${new Date(memory.date).toLocaleDateString()} · ${memoryLabel(memory.provenance)}`, 'subtext');
   memoryInspectorText(inspector, 'p', memoryLineage(memory), 'subtext');
   if (!memory.recallEligible) memoryInspectorText(inspector, 'p', 'Source exchange unavailable for recall.', 'subtext');
-  if (memory.reactions.length) memoryInspectorText(inspector, 'p', `Reactions · ${memory.reactions.map(memoryLabel).join(', ')}`, 'subtext');
+  const { feelings, fromMood } = memoryFeelings(memory);
+  if (feelings.length) memoryInspectorText(inspector, 'p', `${fromMood ? 'Mood when saved' : 'Reactions'} · ${feelings.map(memoryLabel).join(', ')}`, 'subtext');
   if (memory.keywords.length) memoryInspectorText(inspector, 'p', `Search keywords · ${memory.keywords.join(', ')}`, 'subtext');
   appendMemoryEvidence(document, inspector, memory.evidence || [], memoryActivityLabel);
 

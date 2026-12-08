@@ -12,6 +12,16 @@ export const EMOTION_COLORS = {
   curiosity: ['#4ee6c9', '#2ec4b6'],
 };
 
+// Steve's resting mood. Keep in step with AFFECT_BASELINE in server/affect.mjs.
+export const RESTING_MOOD = { joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.40 };
+
+/** The emotions a mood lifted clearly above resting (by 0.1 or more), strongest first, at most two. */
+export function liftedFeelings(mood) {
+  if (!mood || typeof mood !== 'object') return [];
+  return FEELINGS.map(key => [key, Number(mood[key]) - RESTING_MOOD[key]])
+    .filter(([, rise]) => Number.isFinite(rise) && rise >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([key]) => key);
+}
+
 export const FEELING_LABELS = {
   joy: 'Joy', excitement: 'Excitement', curiosity: 'Curiosity', anger: 'Anger', anxiety: 'Anxiety', sadness: 'Sadness',
 };

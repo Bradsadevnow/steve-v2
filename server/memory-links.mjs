@@ -5,13 +5,18 @@
 // which runs when a conversation is fully reviewed and as consolidation's catch-up. The
 // focused pass only shows GPT each new memory's likeliest partners (by meaning, shared
 // words, and shared mood), so it stays small and sharp as the library grows.
+//
+// The same pass also suggests merges: memories that say the same thing twice, or where one is only
+// a detail of another, become one memory once the operator approves (mergeMemories in memory.mjs).
 import { emotionSimilarity } from './affect.mjs';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
-import { getDb, hasVectorSearch } from './memory.mjs';
+import { getDb, hasVectorSearch, mergeMemories } from './memory.mjs';
 import { EMBEDDING_VERSION } from './memory-embeddings.mjs';
 
 export const LINK_RELATIONS = ['explains', 'context_for', 'related'];
 const MAX_SUGGESTIONS = 12;
+const MAX_MERGES = 6;
+const MERGE_LENGTH = 400;
 // A focused pass asks for fewer, stronger links.
 const FOCUS_SUGGESTIONS = 8;
 const MAX_MEMORIES = 150;
@@ -29,9 +34,10 @@ const prompt = [
   'Only link pairs a thoughtful friend would connect. Skip links that rest on a shared word or a broad theme alone, and skip pairs listed in alreadyLinked. "about" says who a memory is about; a link between the user and Steve needs a real connection, not just a shared topic.',
   'sharedMood lists pairs that were saved while Steve felt much the same way. Treat it as a hint that may tip a real connection, never as a reason on its own.',
   'Give each link a strength: 3 when a friend would bring one up whenever the other comes up, 2 for a real but quieter connection. Leave out anything weaker.',
-  `Reply with one JSON object: {"links":[{"from":12,"to":13,"relation":"explains|context_for|related","strength":3,"reason":"one short plain sentence"}]}. Up to ${MAX_SUGGESTIONS} links. Return {"links": []} when nothing is worth linking. Use only the supplied memory IDs.`,
+  'Also look for memories that should be merged: two to four memories that say the same thing, or where one is only a detail of another, so a friend would call them one memory. Two different ideas that belong together are a link, not a merge. Merge only memories with the same "about", and do not also link memories you merge. Write the merged memory as one plain sentence (two at most) that keeps every detail, in the same style: memories about the user start with "The user", memories about Steve start with "Steve".',
+  `Reply with one JSON object: {"links":[{"from":12,"to":13,"relation":"explains|context_for|related","strength":3,"reason":"one short plain sentence"}],"merges":[{"ids":[14,15],"fact":"the merged memory","reason":"one short plain sentence"}]}. Up to ${MAX_SUGGESTIONS} links and ${MAX_MERGES} merges. Use empty lists when nothing is worth linking or merging. Use only the supplied memory IDs.`,
 ].join('\n');
-const focusRule = `Every link must include at least one memory listed in focus: connect what is new to the rest. Fewer, stronger links are better here: up to ${FOCUS_SUGGESTIONS}.`;
+const focusRule = `Every link and merge must include at least one memory listed in focus: connect what is new to the rest. Fewer, stronger links are better here: up to ${FOCUS_SUGGESTIONS}.`;
 
 let suggesting = false;
 export const isSuggestingLinks = () => suggesting;
@@ -140,6 +146,42 @@ export function unlinkedMemoryIds() {
     WHERE f.generation = 2 AND f.status = 'active' AND p.memory_id IS NULL ORDER BY f.id DESC`).all().map(row => row.id);
 }
 
+const groupKey = ids => [...ids].sort((a, b) => a - b).join(',');
+
+function cleanMerge(raw, ids, aboutOf) {
+  const members = [...new Set((Array.isArray(raw?.ids) ? raw.ids : []).map(Number))];
+  const fact = String(raw?.fact || '').trim().replace(/\s+/gu, ' ');
+  const reason = String(raw?.reason || '').trim().replace(/\s+/gu, ' ');
+  if (members.length < 2 || members.length > 4 || !members.every(id => ids.has(id))) return null;
+  if (new Set(members.map(aboutOf)).size !== 1 || !fact || fact.length > MERGE_LENGTH) return null;
+  return { ids: members.sort((a, b) => a - b), fact, reason: reason.slice(0, REASON_LENGTH) };
+}
+
+/** Merge suggestions still waiting for review whose memories are all still there, oldest first. */
+export function listMemoryMerges() {
+  const d = getDb();
+  const active = new Set(d.prepare("SELECT id FROM ltm_facts WHERE generation = 2 AND status = 'active'").all().map(row => row.id));
+  return d.prepare("SELECT * FROM memory_merges WHERE status = 'pending' ORDER BY id").all()
+    .map(row => ({ id: row.id, ids: JSON.parse(row.ids_json), fact: row.fact, reason: row.reason, status: row.status, createdAt: row.created_at }))
+    .filter(merge => merge.ids.every(id => active.has(id)));
+}
+
+/** Approve (merge the memories) or dismiss a suggested merge. */
+export function reviewMemoryMerge(id, decision) {
+  if (!['approved', 'dismissed'].includes(decision)) throw new Error('Choose approve or dismiss.');
+  const d = getDb();
+  const row = d.prepare("SELECT * FROM memory_merges WHERE id = ? AND status = 'pending'").get(Number(id));
+  if (!row) throw new Error('That suggestion was already reviewed or no longer exists.');
+  const now = new Date().toISOString();
+  if (decision === 'dismissed') {
+    d.prepare("UPDATE memory_merges SET status = 'dismissed', reviewed_at = ? WHERE id = ?").run(now, row.id);
+    return { id: row.id, status: 'dismissed' };
+  }
+  const merged = mergeMemories(JSON.parse(row.ids_json), row.fact);
+  d.prepare("UPDATE memory_merges SET status = 'approved', merged_id = ?, reviewed_at = ? WHERE id = ?").run(merged.id, now, row.id);
+  return { id: row.id, status: 'approved', merged };
+}
+
 function cleanLink(raw, ids) {
   const from = Number(raw?.from);
   const to = Number(raw?.to);
@@ -202,23 +244,44 @@ export async function suggestMemoryLinks({ focusIds = null, source = 'manual' } 
     }, config);
     const parsed = extractJsonProposal(completion.content);
     if (!parsed.ok || completion.finishReason === 'length' || !Array.isArray(parsed.parsed?.links)) throw new Error('GPT returned something the link finder could not read. Nothing was changed.');
+    const aboutOf = id => (memories.find(memory => memory.id === id)?.provenance === 'steve_self' ? 'steve' : 'user');
+    const knownGroups = new Set(d.prepare('SELECT group_key FROM memory_merges').all().map(row => row.group_key));
+    const busy = new Set(listMemoryMerges().flatMap(merge => merge.ids));
+    const merges = [];
+    for (const raw of (Array.isArray(parsed.parsed.merges) ? parsed.parsed.merges : []).slice(0, MAX_MERGES)) {
+      const merge = cleanMerge(raw, ids, aboutOf);
+      if (!merge || knownGroups.has(groupKey(merge.ids)) || merge.ids.some(id => busy.has(id))) continue;
+      if (focus && !merge.ids.some(id => focus.has(id))) continue;
+      merge.ids.forEach(id => busy.add(id));
+      merges.push(merge);
+    }
+    // A pair about to be merged needs no link between them.
+    const merging = new Set(merges.flatMap(merge => merge.ids.flatMap(a => merge.ids.filter(b => b !== a).map(b => pairKey(a, b)))));
     const fresh = [];
     for (const raw of parsed.parsed.links.slice(0, focus ? FOCUS_SUGGESTIONS : MAX_SUGGESTIONS)) {
       const link = cleanLink(raw, ids);
-      if (!link || taken.has(pairKey(link.from, link.to)) || (focus && !focus.has(link.from) && !focus.has(link.to))) continue;
+      if (!link || taken.has(pairKey(link.from, link.to)) || merging.has(pairKey(link.from, link.to)) || (focus && !focus.has(link.from) && !focus.has(link.to))) continue;
       taken.add(pairKey(link.from, link.to));
       fresh.push(link);
     }
     const now = new Date().toISOString();
     const insert = d.prepare(`INSERT OR IGNORE INTO memory_links (from_id, to_id, relation, reason, status, source, model, created_at)
       VALUES (?, ?, ?, ?, 'pending', 'suggested', ?, ?)`);
+    const insertMerge = d.prepare(`INSERT OR IGNORE INTO memory_merges (group_key, ids_json, fact, reason, status, model, created_at)
+      VALUES (?, ?, ?, ?, 'pending', ?, ?)`);
     let added = 0;
+    let mergesAdded = 0;
     d.exec('BEGIN IMMEDIATE');
     try {
       for (const link of fresh) {
         // Memories retired while GPT was thinking are skipped.
         if (d.prepare("SELECT count(*) AS n FROM ltm_facts WHERE generation = 2 AND id IN (?, ?) AND status = 'active'").get(link.from, link.to).n !== 2) continue;
         added += insert.run(link.from, link.to, link.relation, link.reason, completion.model || config.chatModel, now).changes;
+      }
+      for (const merge of merges) {
+        const still = d.prepare(`SELECT count(*) AS n FROM ltm_facts WHERE generation = 2 AND status = 'active' AND id IN (${merge.ids.map(() => '?').join(',')})`).get(...merge.ids).n;
+        if (still !== merge.ids.length) continue;
+        mergesAdded += insertMerge.run(groupKey(merge.ids), JSON.stringify(merge.ids), merge.fact, merge.reason, completion.model || config.chatModel, now).changes;
       }
       markPassed(d, (focus ? [...focus] : [...ids]).filter(id =>
         d.prepare("SELECT 1 FROM ltm_facts WHERE id = ? AND status = 'active'").get(id)), source, now);
@@ -227,7 +290,7 @@ export async function suggestMemoryLinks({ focusIds = null, source = 'manual' } 
       d.exec('ROLLBACK');
       throw error;
     }
-    return { added };
+    return { added, ...(mergesAdded && { merges: mergesAdded }) };
   } finally {
     suggesting = false;
   }

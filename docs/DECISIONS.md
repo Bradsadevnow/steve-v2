@@ -73,3 +73,11 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** Steve's reply may carry a `"title"`: 2 to 6 words naming the conversation, or a rename when the talk has clearly moved on. The prompt tells him the current name (or that there is none). A title needs a letter and is cut to 60 characters; the same name in other case is not a rename. The latest name is stored on the turn (`stm_turns.conversation_title`) and kept in the saved exchange. A rename sets the Whimsy bed phrase (`score_conversation`) and picks a random style, never the one playing, from the group of the turn's reaction (`WHIMSY_GENRES_BY_FEELING` in `server/tools/steve-boundary.mjs`: 22 styles in six groups; without an appraisal, his strongest lifted mood; resting, any group). Volume and playing state stay the operator's. **Score from conversation name** off leaves the music alone; the stage crossfades between bed pieces.
 
 **Consequence.** Each conversation gets its own tune, in a style that fits how he felt, and a readable name. A style the operator picks by hand lasts until his next rename. Clearing the chat starts unnamed. Prompt layout version 23.
+
+## D-010 Merge memories that say the same thing, keeping every tag and mood (2026-12-08, status: accepted)
+
+**Context.** Seeding and, later, weeks of chat produce memories that say the same thing in different words. Brad wanted like memories combined through the existing link suggestions, keeping the emotion tags as they are.
+
+**Decision.** The link finder's one GPT call also returns `merges` (2 to 4 memory ids with the same subject, a merged wording, a reason), stored in `memory_merges` and reviewed by the operator. Approving one calls `mergeMemories` in `server/memory.mjs`: admitFact writes the merged memory under the earliest key with the union of source turns, the originals become superseded by it (so links follow), evidence moves to it, and every distinct mood stamp is kept (`affect_json` the strongest, `moods_json` the rest). Recall's mood match uses the best stamp; the map shows the union of reaction tags and stamp feelings.
+
+**Consequence.** One memory per idea instead of near-duplicates, with nothing lost. Merging pulls against one-idea-per-entry precision, so it is a review decision, not automatic. Unmerge is not built; a snapshot is the undo.

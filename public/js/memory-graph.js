@@ -1,7 +1,7 @@
 // Steve's memory constellation. Every memory is a star and every link a glittering thread.
 // A gentle physics layout pulls linked memories together, so the sky grows into its own shape
 // as Steve learns. Click a star to light up its links and open its card.
-import { EMOTION_COLORS, feelingOf } from './feelings.js';
+import { EMOTION_COLORS, feelingOf, liftedFeelings } from './feelings.js';
 
 export const RELATIONS = {
   explains: { label: 'explains', color: '#8042cb' },
@@ -12,7 +12,32 @@ export const RELATIONS = {
 export const REACTION_COLORS = Object.fromEntries(Object.entries(EMOTION_COLORS).map(([id, [color]]) => [id, color]));
 const UNTAGGED_COLOR = '#ffa5dc';
 const reactionColor = id => REACTION_COLORS[feelingOf(id)] || UNTAGGED_COLOR;
+
+const parseJson = value => { try { return typeof value === 'string' ? JSON.parse(value) : value ?? null; } catch { return null; } };
+
+/**
+ * The feelings a star shows: the reactions Steve had in the chats it came from. A memory with no
+ * chat behind it (a seeded one) shows the emotions its mood stamp lifted most. A merged memory
+ * keeps every tag its originals had: all their reactions plus the feelings of every mood stamp.
+ * `fromMood` is true when the feelings come only from mood stamps.
+ */
+export function memoryFeelings(memory) {
+  const reactions = memory?.reactions || [];
+  const extra = parseJson(memory?.moods_json);
+  const merged = Array.isArray(extra) && extra.length > 0;
+  if (reactions.length && !merged) return { feelings: reactions, fromMood: false };
+  const stamps = [parseJson(memory?.affect_json), ...(merged ? extra : [])];
+  // The feelings most of the originals carried come first.
+  const fromStamps = stamps.flatMap(mood => liftedFeelings(mood));
+  const count = feeling => fromStamps.filter(item => item === feeling).length;
+  const seen = new Set(reactions.map(feelingOf));
+  const ordered = [...new Set(fromStamps)].sort((a, b) => count(b) - count(a) || fromStamps.indexOf(a) - fromStamps.indexOf(b));
+  const feelings = [...reactions, ...ordered.filter(feeling => !seen.has(feeling))];
+  return { feelings, fromMood: !reactions.length };
+}
 const REPLACED_COLOR = '#f6c780';
+// A suggested merge rings its memories in this glittery pink.
+const MERGE_COLOR = '#ff9fe0';
 const LABEL_ALL_UNDER = 24;
 const LABEL_LIMIT = 30;
 const MAX_GLITTER = 500;
@@ -189,6 +214,7 @@ export class MemoryGraph {
     this.items = [];
     this.all = [];
     this.links = [];
+    this.merges = [];
     this.replaced = [];
     this.view = 'map';
     this.selected = null;
@@ -212,7 +238,7 @@ export class MemoryGraph {
     this.ctx = this.canvas?.getContext?.('2d') || null;
     for (const swatch of this.ui.sky.querySelectorAll('.memory-sky-legend [data-relation]')) {
       const relation = swatch.dataset.relation;
-      const color = relation === 'replaced' ? REPLACED_COLOR : RELATIONS[relation]?.color;
+      const color = relation === 'replaced' ? REPLACED_COLOR : relation === 'merge' ? MERGE_COLOR : RELATIONS[relation]?.color;
       if (color) swatch.style.setProperty('--relation', color);
     }
     this.reduced = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -248,18 +274,21 @@ export class MemoryGraph {
     this.syncLoop();
   }
 
-  setLibrary({ items, all, links = [], replaced = [], recallWindow, findingLinks = false }) {
+  setLibrary({ items, all, links = [], merges = [], replaced = [], recallWindow, findingLinks = false }) {
     const approvedBefore = this.seenLinks;
     this.items = items;
     this.all = all;
     this.recallWindow = recallWindow;
     this.byId = new Map(all.map(memory => [memory.id, memory]));
     this.matching = new Set(items.map(memory => memory.id));
-    this.reactions = new Map(all.map(memory => [memory.id, memory.reactions || []]));
+    this.reactions = new Map(all.map(memory => [memory.id, memoryFeelings(memory).feelings]));
     this.sides = new Map(all.map(memory => [memory.id, memory.about === 'steve' ? 'steve' : 'user']));
     const sidesChanged = this.sideSignature !== (this.sideSignature = [...this.sides].map(([id, side]) => `${id}${side[0]}`).join());
     if (this.reactionFocus && !all.some(memory => this.reactions.get(memory.id).includes(this.reactionFocus))) this.reactionFocus = null;
     this.links = links.filter(link => this.byId.has(link.from) && this.byId.has(link.to));
+    this.merges = merges.filter(merge => merge.ids.every(id => this.byId.has(id)));
+    // Memories suggested for a merge pull together like linked ones, so their ring stays small.
+    this.springs = [...this.links, ...this.merges.flatMap(merge => merge.ids.slice(1).map(id => ({ from: merge.ids[0], to: id, status: 'pending' })))];
     this.replaced = replaced;
     this.seenLinks = new Set(this.links.filter(link => link.status === 'approved').map(link => link.id));
     const positions = new Map([...this.nodes].map(([id, node]) => [id, node]));
@@ -278,6 +307,13 @@ export class MemoryGraph {
     if (this.reduced || added === all.length) this.settle(added === all.length ? 320 : 120);
     if (this.selected != null && !this.byId.has(this.selected)) this.selected = null;
     if (approvedBefore) for (const link of this.links) if (link.status === 'approved' && !approvedBefore.has(link.id)) this.celebrate(link);
+    if (this.mergedInto != null && this.nodes.has(this.mergedInto)) {
+      // The merged star bursts where its originals were.
+      const node = this.nodes.get(this.mergedInto);
+      this.burst(node.x, node.y, 46);
+      this.selected = this.mergedInto;
+      this.mergedInto = null;
+    }
     if (findingLinks) this.ui['link-status'].textContent = 'Steve is looking for links…';
     this.draw();
     if (!this.camera.manual) this.fit(added === all.length);
@@ -285,11 +321,11 @@ export class MemoryGraph {
   }
 
   signature() {
-    return this.links.map(link => `${link.id}:${link.status}`).join(',');
+    return [...this.links.map(link => `${link.id}:${link.status}`), ...this.merges.map(merge => `m${merge.id}`)].join(',');
   }
 
   settle(steps) {
-    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.links, Math.max(0.05, 1 - index / steps), this.reactions, this.sides);
+    for (let index = 0; index < steps; index++) stepLayout(this.nodes, this.springs || this.links, Math.max(0.05, 1 - index / steps), this.reactions, this.sides);
     this.heat = this.reduced ? 0 : 0.15;
   }
 
@@ -340,7 +376,7 @@ export class MemoryGraph {
     const legend = this.ui['reaction-legend'];
     legend.innerHTML = '';
     const counts = new Map();
-    for (const memory of this.all) for (const reaction of new Set(memory.reactions || [])) counts.set(reaction, (counts.get(reaction) || 0) + 1);
+    for (const memory of this.all) for (const reaction of new Set(this.reactions.get(memory.id) || [])) counts.set(reaction, (counts.get(reaction) || 0) + 1);
     legend.hidden = !counts.size;
     for (const [reaction, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
       const item = this.element('li');
@@ -399,10 +435,30 @@ export class MemoryGraph {
     return row;
   }
 
+  mergeTitle(merge) {
+    return merge.ids.map(id => (this.byId.get(id) ? memoryTitle(this.byId.get(id)) : `#${id}`)).join(' + ');
+  }
+
+  mergeRow(merge, { here = null } = {}) {
+    const row = this.element('article', 'memory-link-row is-pending is-merge');
+    row.append(this.element('span', 'memory-link-relation', here == null ? 'Suggested merge' : `Suggested merge · with ${merge.ids.length - 1} more`));
+    const others = here == null ? merge.ids : merge.ids.filter(id => id !== here);
+    const names = this.element('div', 'memory-merge-names');
+    for (const id of others) names.append(this.button(this.byId.get(id) ? memoryTitle(this.byId.get(id)) : `#${id}`, () => this.select(id, { switchView: true }), 'memory-link-title'));
+    row.append(names, this.element('p', 'memory-merge-fact', `“${merge.fact}”`));
+    if (merge.reason) row.append(this.element('p', 'subtext', merge.reason));
+    const actions = this.element('div', 'row memory-link-actions');
+    actions.append(this.button('Merge them', () => this.reviewMerge(merge, 'approved'), 'btn sm primary'));
+    actions.append(this.button('Keep apart', () => this.reviewMerge(merge, 'dismissed')));
+    row.append(actions);
+    return row;
+  }
+
   renderReview() {
     const pending = this.links.filter(link => link.status === 'pending');
-    this.ui['link-review'].hidden = !pending.length;
+    this.ui['link-review'].hidden = !pending.length && !this.merges.length;
     this.ui['link-list'].innerHTML = '';
+    for (const merge of this.merges) this.ui['link-list'].append(this.mergeRow(merge));
     for (const link of pending) {
       const row = this.element('article', 'memory-link-row is-pending');
       row.dataset.relation = link.relation;
@@ -459,12 +515,17 @@ export class MemoryGraph {
     head.append(grip, title, close);
     head.addEventListener('pointerdown', event => this.startPopupDrag(event, head));
     popup.append(head);
-    if (memory.reactions?.length) {
+    const { feelings, fromMood } = memoryFeelings(memory);
+    if (feelings.length) {
       const chips = this.element('div', 'memory-popup-reactions');
-      memory.reactions.forEach((reaction, index) => {
+      feelings.forEach((reaction, index) => {
         const chip = this.button(memoryLabel(reaction), () => this.focusReaction(reaction), 'memory-reaction-chip');
         chip.style.setProperty?.('--reaction', reactionColor(reaction));
-        chip.title = `${index ? 'Also felt' : 'Steve felt'} ${reaction} when this came up. Show every ${reaction} memory.`;
+        chip.title = memory.moods_json
+          ? `This merged memory carries ${reaction} from one of the memories it was made from. Show every ${reaction} memory.`
+          : fromMood
+          ? `${index ? 'Also in' : 'Steve’s mood held'} ${reaction} when this was saved. Show every ${reaction} memory.`
+          : `${index ? 'Also felt' : 'Steve felt'} ${reaction} when this came up. Show every ${reaction} memory.`;
         chips.append(chip);
       });
       popup.append(chips);
@@ -473,7 +534,9 @@ export class MemoryGraph {
 
     const mine = linksOf(this.links, memory.id);
     const section = this.element('section', 'memory-links');
-    if (!mine.length) section.append(this.element('p', 'subtext', 'Not linked to anything yet.'));
+    const merging = this.merges.filter(merge => merge.ids.includes(memory.id));
+    for (const merge of merging) section.append(this.mergeRow(merge, { here: memory.id }));
+    if (!mine.length && !merging.length) section.append(this.element('p', 'subtext', 'Not linked to anything yet.'));
     for (const { id: otherId, link } of mine) {
       const other = this.byId.get(otherId);
       const row = this.element('article', `memory-link-row${link.status === 'pending' ? ' is-pending' : ''}`);
@@ -575,6 +638,25 @@ export class MemoryGraph {
 
   unlink(link) {
     return this.request(`/api/memory/links/${link.id}`, 'DELETE');
+  }
+
+  async reviewMerge(merge, decision) {
+    if (decision === 'approved') {
+      // Gather the stars before the merged one takes their place.
+      for (const id of merge.ids) {
+        const node = this.nodes.get(id);
+        if (node) this.burst(node.x, node.y, 14);
+      }
+    }
+    const data = await this.request(`/api/memory/merges/${merge.id}/review`, 'POST', { decision }, message => {
+      this.ui['link-status'].textContent = message;
+    });
+    if (data?.merge?.merged) {
+      this.mergedInto = data.merge.merged.id;
+      this.ui['link-status'].textContent = `Merged ${merge.ids.length} memories into one. Everything they carried came along.`;
+      await this.reload();
+    }
+    return data;
   }
 
   // ---- Camera -----------------------------------------------------------------------------
@@ -736,7 +818,7 @@ export class MemoryGraph {
     this.last = time;
     this.time = (this.time || 0) + dt;
     if (this.heat > 0.01) {
-      stepLayout(this.nodes, this.links, this.heat, this.reactions, this.sides);
+      stepLayout(this.nodes, this.springs || this.links, this.heat, this.reactions, this.sides);
       this.heat *= 0.985;
       if (!this.camera.manual) this.fit();
       this.dirty = true;
@@ -948,6 +1030,36 @@ export class MemoryGraph {
       }
     }
     ctx.setLineDash([]);
+
+    // A suggested merge: a dashed, slowly turning ring around the memories that say the same thing.
+    for (const merge of this.merges) {
+      const points = merge.ids.map(id => screen.get(id)).filter(Boolean);
+      if (points.length < 2) continue;
+      const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+      const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+      const radius = Math.max(...points.map(p => Math.hypot(p.x - cx, p.y - cy))) + 16;
+      const touches = merge.ids.includes(this.selected);
+      const alpha = focus ? (touches ? 1 : 0.12) : 0.75;
+      ctx.strokeStyle = MERGE_COLOR;
+      ctx.lineWidth = touches ? 2.2 : 1.5;
+      ctx.setLineDash([3, 7]);
+      ctx.lineDashOffset = this.reduced ? 0 : -t * 12;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.globalAlpha = 0.22 * alpha;
+      ctx.lineWidth = touches ? 9 : 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      if (!this.reduced) {
+        const angle = t * 0.7 + merge.id;
+        this.sparkle(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, touches ? 5 : 3.5, MERGE_COLOR, alpha);
+      }
+    }
     ctx.globalCompositeOperation = 'lighter';
 
     const live = new Set(this.links);

@@ -295,6 +295,25 @@ export function initMemoryStore() {
   if (!factColumns.some(column => column.name === 'affect_json')) {
     db.exec('ALTER TABLE ltm_facts ADD COLUMN affect_json TEXT DEFAULT NULL');
   }
+  // A merged memory keeps every original mood stamp: affect_json holds the strongest, moods_json the rest.
+  if (!factColumns.some(column => column.name === 'moods_json')) {
+    db.exec('ALTER TABLE ltm_facts ADD COLUMN moods_json TEXT DEFAULT NULL');
+  }
+  // Suggested merges of memories that say the same thing. One row per group of memories, whatever
+  // its status, so a dismissed group is never suggested again.
+  db.exec(`CREATE TABLE IF NOT EXISTS memory_merges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      group_key TEXT NOT NULL,
+      ids_json TEXT NOT NULL,
+      fact TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'dismissed')),
+      merged_id INTEGER REFERENCES ltm_facts(id),
+      model TEXT,
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS memory_merge_group ON memory_merges(group_key);`);
   const proposalColumns = db.prepare('PRAGMA table_info(memory_proposals)').all();
   for (const [name, type] of [
     ['extraction_id', 'INTEGER REFERENCES memory_extractions(exchange_id)'],
@@ -853,6 +872,78 @@ export function admitFact({
     supersededIds: priorActive.map((r) => r.id),
     createdAt: now,
   };
+}
+
+function parseMood(text) {
+  try {
+    const mood = typeof text === 'string' ? JSON.parse(text) : text;
+    return mood && typeof mood === 'object' && EMOTION_KEYS.every(key => Number.isFinite(mood[key])) ? mood : null;
+  } catch {
+    return null;
+  }
+}
+const moodStrength = mood => EMOTION_KEYS.reduce((sum, key) => sum + Math.abs(mood[key] - AFFECT_BASELINE[key]), 0);
+
+/** Every mood stamp a memory carries, strongest first: its own, plus those of memories merged into it. */
+export function memoryMoods(row) {
+  let extra = [];
+  try { extra = JSON.parse(row?.moods_json || '[]'); } catch { extra = []; }
+  const seen = new Set();
+  return [row?.affect_json, ...(Array.isArray(extra) ? extra : [])].map(parseMood).filter(mood => {
+    if (!mood) return false;
+    const key = JSON.stringify(EMOTION_KEYS.map(k => mood[k]));
+    return !seen.has(key) && seen.add(key);
+  }).sort((a, b) => moodStrength(b) - moodStrength(a));
+}
+
+/**
+ * Merges two to four active memories that say the same thing into one, written by admitFact.
+ * The merged memory keeps the earliest memory's key, every source turn (so every reaction tag),
+ * every mood stamp, the evidence quotes and, through superseded_by, every link. The originals
+ * stay in the database as replaced memories. Returns the merged memory's id and what it replaced.
+ */
+export function mergeMemories(ids, fact) {
+  const d = getDb();
+  const unique = [...new Set((ids || []).map(Number))];
+  if (unique.length < 2 || unique.length > 4 || !unique.every(Number.isSafeInteger)) throw new Error('A merge needs two to four memories.');
+  const text = String(fact || '').trim().replace(/\s+/gu, ' ');
+  if (!text) throw new Error('A merge needs the merged memory’s wording.');
+  const rows = unique.map(id => d.prepare("SELECT * FROM ltm_facts WHERE id = ? AND generation = 2 AND status = 'active'").get(id));
+  if (rows.some(row => !row)) throw new Error('One of these memories has changed since this was suggested. Nothing was merged.');
+  if (rows.some(row => row.kind !== 'fact')) throw new Error('Only facts can be merged.');
+  if (new Set(rows.map(row => row.provenance === 'steve_self')).size > 1) throw new Error('A memory about Steve can’t merge with one about the user.');
+  rows.sort((a, b) => a.id - b.id);
+  const turnIds = [...new Set(rows.flatMap(row => JSON.parse(row.source_turn_ids || '[]')))];
+  const categories = rows.map(row => row.category);
+  const category = categories.reduce((best, item) => (categories.filter(c => c === item).length > categories.filter(c => c === best).length ? item : best), categories[0]);
+  const same = values => (new Set(values).size === 1 ? values[0] : null);
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const saved = admitFact({
+      key: rows[0].key, fact: text, category,
+      provenance: same(rows.map(row => row.provenance)) || 'merged',
+      confidence: Math.max(...rows.map(row => Number(row.confidence) || 0)),
+      sourceTurnIds: turnIds, sourceScope: same(rows.map(row => row.source_scope)) || 'mixed_sources',
+      affect: null,
+    });
+    if (!saved) throw new Error('The merged memory could not be saved.');
+    const survivor = d.prepare('SELECT * FROM ltm_facts WHERE id = ?').get(saved.id);
+    const moods = memoryMoods({ moods_json: JSON.stringify([...rows, survivor].flatMap(row => memoryMoods(row))) });
+    d.prepare('UPDATE ltm_facts SET affect_json = ?, moods_json = ? WHERE id = ?')
+      .run(moods[0] ? JSON.stringify(moods[0]) : null, moods.length > 1 ? JSON.stringify(moods.slice(1)) : null, survivor.id);
+    const replaced = rows.filter(row => row.id !== survivor.id).map(row => row.id);
+    const supersede = d.prepare("UPDATE ltm_facts SET status = 'superseded', superseded_by = ? WHERE id = ?");
+    const evidence = d.prepare('UPDATE memory_evidence SET memory_id = ? WHERE memory_id = ?');
+    for (const id of replaced) {
+      supersede.run(survivor.id, id);
+      evidence.run(survivor.id, id);
+    }
+    d.exec('COMMIT');
+    return { id: survivor.id, replaced, moods: moods.length };
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 export function supersedeFactById(factId) {

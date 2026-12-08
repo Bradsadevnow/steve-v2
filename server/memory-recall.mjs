@@ -1,5 +1,5 @@
 import { AFFECT_BASELINE, EMOTION_KEYS, feelingOf } from './affect.mjs';
-import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, normalizedMemory } from './memory.mjs';
+import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, memoryMoods, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 import { currentReactionId } from './reactions.mjs';
 
@@ -51,6 +51,8 @@ function describeMemory(row, traceQuery, recent) {
   return {
     ...row, about: row.provenance === 'steve_self' ? 'steve' : 'user', reactions: [...new Set(cleanTags)], keywords: [...new Set(keywords)], date: usable.at(-1)?.created_at || row.created_at,
     affect: parseAffectSnapshot(row.affect_json),
+    // Every mood stamp, strongest first: more than one after a merge.
+    moods: memoryMoods(row),
     sources: sourceTraces.map(source => ({ id: source.trace_id, number: source.number })),
     recallEligible: !evidence.length || usable.length > 0,
     lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (5 - last.age) / 5 : 0,
@@ -184,6 +186,12 @@ export function moodMatch(currentLean, memoryAffect) {
   return Math.max(0, Math.min(1, cosine));
 }
 
+/** The best match among a memory's mood stamps (one usually; one per original after a merge). */
+export function bestMoodMatch(currentLean, memory) {
+  const stamps = memory?.moods?.length ? memory.moods : [memory?.affect];
+  return Math.max(0, ...stamps.map(stamp => moodMatch(currentLean, stamp)));
+}
+
 export function searchMemories(queryText, appraisal, vector = null, currentAffect = null) {
   const query = terms(queryText);
   // The appraisal's search phrases and its short read of the situation both point at the topic.
@@ -206,7 +214,8 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
     const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
     if (!(matches || keywordMatches || similarity >= MEANING_THRESHOLD)) continue;
     const relevance = Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3;
-    const match = moodMatch(tint.lean, memory.affect);
+    // A merged memory matches by whichever of its mood stamps leans most like Steve's mood now.
+    const match = bestMoodMatch(tint.lean, memory);
     const memoryLean = moodLean(memory.affect);
     const salience = memoryLean ? Math.min(1, size(memoryLean) / STRONG_MOOD) : 0;
     const score = relevance * (1 + tint.tilt * match) * (1 + SALIENCE_BONUS * salience) - memory.recentlyUsed * 1.25;
@@ -261,7 +270,7 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
         if (tokens > remainingTokens) { blocked.set(memory.id, 'budget'); continue; }
         const linkNote = `${LINK_PHRASE[link.relation][outward ? 0 : 1]} “${clip(anchor.memory.fact.replace(/[.!?]+$/u, ''))}”`;
         picked.push({ memory, matches: 0, keywordMatches: 0, similarity: null, matchedWords: [], relevance: 0,
-          moodMatch: moodMatch(tint.lean, memory.affect), score: 0,
+          moodMatch: bestMoodMatch(tint.lean, memory), score: 0,
           bucket: 'linked', via: { id: anchor.memory.id, relation: link.relation }, linkNote });
         remainingTokens -= tokens;
         included.add(memory.id);

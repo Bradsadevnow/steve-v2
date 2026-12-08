@@ -158,7 +158,8 @@ async function execute(runId, config, snapshot, trigger) {
       const unlinked = unlinkedMemoryIds();
       if (!unlinked.length) return { skipped: 'Every memory has already been through a link pass.' };
       const result = await suggestMemoryLinks({ focusIds: unlinked, source: 'consolidation' });
-      return result.busy ? { skipped: 'Steve was already finding links.' } : { added: result.added, caughtUp: unlinked.length };
+      return result.busy ? { skipped: 'Steve was already finding links.' }
+        : { added: result.added, ...(result.merges && { merges: result.merges }), caughtUp: unlinked.length };
     });
     let dreamResult = null;
     await step(steps, 'dream', async () => {

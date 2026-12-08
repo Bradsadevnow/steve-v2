@@ -10,7 +10,7 @@ import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls, moodRibbon, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { TurnDrawer } from '../public/js/turn-drawer.js';
-import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
+import { MemoryGraph, feelingThreads, linksOf, memoryFeelings, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { IdentityPanel } from '../public/js/identity-panel.js';
@@ -1366,4 +1366,13 @@ test('the NerdStats mood ribbon draws one glowing line per emotion, newest point
   assert.equal(svg.match(/class="ns-mood-dot"/g).length, 6);
   assert.match(svg, /Turn #3 · Warm · Joy 0\.90/);
   assert.equal(moodRibbon([mood(.5, 1)]).match(/class="ns-mood-line"/g).length, 6, 'a single turn still draws');
+});
+
+test('a memory with no reaction tags shows the feelings its mood stamp lifted', () => {
+  assert.deepEqual(memoryFeelings({ reactions: ['curiosity.unexplored'], affect_json: '{"anger":0.9}' }), { feelings: ['curiosity.unexplored'], fromMood: false });
+  const seeded = { reactions: [], affect_json: JSON.stringify({ joy: 0.2, sadness: 0.65, anger: 0.05, anxiety: 0.2, excitement: 0.1, curiosity: 0.35 }) };
+  assert.deepEqual(memoryFeelings(seeded), { feelings: ['sadness', 'anxiety'], fromMood: true });
+  const resting = { reactions: [], affect_json: JSON.stringify({ joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 }) };
+  assert.deepEqual(memoryFeelings(resting).feelings, [], 'a resting mood stays untagged');
+  assert.deepEqual(memoryFeelings({ reactions: [], affect_json: 'not json' }).feelings, []);
 });

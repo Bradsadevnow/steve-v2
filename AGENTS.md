@@ -18,7 +18,7 @@ Steve is Brad's personal creative project: an AI co-host, a catgirl VTuber, stre
 ## House rules
 
 - **Ask before building.** For anything beyond a small fix, explain the benefit (what changes in the cockpit or onstage), the blast radius, and how to undo it, then wait for a go-ahead. Brad's greenlight phrase is "👉👈🥺 may i please have some code?" ([working agreement](notes/working-agreement.md)).
-- **Steve's mind is sacred.** Never write to Steve's real data in `data/` as a test. Read the real database only read-only. Don't press Consolidate, Find links, or Make a show on his real data yourself, and don't restore snapshots, unless Brad asks. Brad never hand-edits Steve's memories: they come only from chat and review.
+- **Steve's mind is sacred.** Never write to Steve's real data in `data/` as a test. Read the real database only read-only. Don't press Consolidate, Find links, or Make a show on his real data yourself, and don't restore snapshots, unless Brad asks. Memories normally come from chat and review. Brad may seed memories on purpose (2026-12-08, to have data for tuning recall, injection and dreams): seeded entries go through `admitFact` so they match the schema, carry a deliberate mood stamp, and land after a snapshot.
 - **Keep secrets and data out of Git.** `data/` and `.env.local` are ignored and stay that way.
 - **Voice consent.** `data/voices/steve_friend_ref.wav` may be a friend's real voice. Use it only with that person's consent. Steve's own voice reference is `data/voices/steve_catgirl_ref.wav`.
 - **Commit or push only when Brad asks.**

@@ -777,6 +777,7 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 }
 .memory-sky-legend [data-relation="feeling"]::before { border-image: linear-gradient(90deg, #ffd86b, #ff7ccf, #7fd4ff, #8fa0ff) 1; border-top-width: 2px; box-shadow: none; }
 .memory-sky-legend [data-relation="suggested"]::before, .memory-sky-legend [data-relation="replaced"]::before { border-top-style: dashed; box-shadow: none; }
+.memory-sky-legend [data-relation="merge"]::before { border-top-style: dotted; border-radius: 50%; }
 .memory-sky-hint {
   position: absolute;
   left: 14px;
@@ -859,6 +860,14 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 }
 .memory-link-row.is-pending { border-style: dashed; border-left-style: solid; background: #1d1527; }
 .memory-link-row.is-replaced { --relation: #f6c780; }
+.memory-link-row.is-merge {
+  --relation: #ff9fe0;
+  background: linear-gradient(135deg, #2a1530, #1d1527 60%);
+  box-shadow: 0 0 14px #ff9fe022, inset 0 0 18px #ff9fe011;
+}
+.memory-link-row.is-merge .memory-link-relation::before { content: '✦ '; }
+.memory-merge-names { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.memory-merge-fact { margin: 0; color: #ffe3f6; font-size: .86rem; line-height: 1.45; font-style: italic; }
 .memory-link-relation { color: var(--relation, var(--muted)); font-size: .72rem; }
 .memory-link-title {
   padding: 0;
