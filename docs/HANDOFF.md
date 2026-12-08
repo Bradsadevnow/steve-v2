@@ -4,13 +4,13 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-08. Checkout `main` at `4f9ba29` plus Session 13's uncommitted mood-tinted recall.
+Last updated: 2026-12-08. Checkout `main` at `87cd562` (mood-tinted recall) plus the uncommitted NerdStats overhaul. Brad has called Steve **feature complete, not integration complete**: the work now is wiring up, tuning and polishing what exists, not adding features.
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
-| `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13) | 200/200 passed after mood-tinted recall. On a read-only copy of the real database (4 memories), the space memory (saved curious/joyful) scored ×1.86 with a giddy mood and ×1 with a sad one. No live chat turn was run. |
+| `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13) | 201/201 passed after the NerdStats overhaul; checked in the browser on Steve's real turns (read-only): every band, the heatmap filter, the turn popup and the folded receipt render with no console errors. Earlier, 200/200 after mood-tinted recall. On a read-only copy of the real database (4 memories), the space memory (saved curious/joyful) scored ×1.86 with a giddy mood and ×1 with a sad one. No live chat turn was run. |
 | `node --test tests/*.test.mjs`, Node 24, `afdc0a8`, 2026-12-07 (Session 11) | 195/195 passed after imagination sheets, flesh-out, anchor art and the refused-anchor fallback. |
 | Brad's runs on real data, 2026-12-07 | **Flesh out sheets**: 55/55, no failures (snapshot `2026-12-07T23-19-28-680Z-before-imagination-flesh-out`). **Paint all missing anchors**: 54/55, then Everair AirLink Counter painted after the plain-rewrite fallback. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 (Session 8) | 173/173 passed after the memory mood-stamp and mood-similarity fix. The two new tests fail on the previous code. |
@@ -35,6 +35,8 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 - **Brad's request:** Steve's emotional state should influence the whole recall, not run as separate feeling searches ([D-006](DECISIONS.md)).
 - **Built:** `searchMemories` is one topic search; mood multiplies the score (`moodTint`, `moodMatch` in `memory-recall.mjs`, `MOOD_TILT` 1, `STRONG_MOOD` 0.5, salience +15%). Slots 8 + 2 linked (was 5 + 5 + 3 + 3). The query adds the last 400 characters of Steve's previous reply (`RECALL_REPLY_CHARS` in `turn.mjs`); the appraisal's `situation` joins its keywords. `feelingOf` moved to `affect.mjs`; the prompt groups by About them / About you, best first, each with "you felt …" (`PROMPT_LAYOUT_VERSION` 21). The recall trace records `mood`; the turn drawer and NerdStats show the tint and each memory's mood match.
 - **Not done:** tuning the tilt on real turns; Steve has only 4 memories since the reset.
+- **NerdStats overhaul (Brad: the Behavior tab didn't match the system and wasn't cute):** the Cognition section is now **Turn by turn**, five bands in pipeline order (Reads, Remembers, Feels, Speaks, Performs) plus turn cards, all scoped by the heatmap square. NerdStats' separate turn preview is gone: a turn card opens the one turn popup, which now tells the story in pipeline order and holds the lane timeline and replay. Long tool receipts fold. The empty Production and System sections were removed.
+- **Old data cleanup (real data, at Brad's request, 2026-12-08):** snapshot `2026-12-08T19-08-29-561Z-before-old-data-cleanup` first. Deleted behavior turns #1–83 and their 1,039 trace events (binned chats; 77 used the old three-number mood and old recall layout), 109 three-number mood records (`affect_events` before 2026-12-06), and 249 old chat lines (229 binned, 20 already consolidated from 2026-12-02). Kept turns #84–94 (conversation #11, source of the 4 memories, whose reaction tags still resolve), the memories, imagination, identity and the current mood. Those 11 turns recalled memories that the reset wiped, so NerdStats' "Brought up most" stays empty until new chats. New art is text for now; everything that needs art is listed in [the art needs note](../notes/art-needs.md) for Brad's art pass.
 
 ### Session 12: 2026-12-08: Blender 3D sets & props, Stage launcher, Steve stage verbs, and anchor-grounded Dream Theater
 

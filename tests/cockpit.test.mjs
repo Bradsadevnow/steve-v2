@@ -7,7 +7,7 @@ import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { RickrollPlayer, toolCard } from '../public/js/tool-cards.js';
 import { StarterControls } from '../public/js/starter-controls.js';
-import { BehaviorControls, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
+import { BehaviorControls, moodRibbon, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { TurnDrawer } from '../public/js/turn-drawer.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
@@ -835,19 +835,27 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
       saved.push({ url, ...JSON.parse(options.body) });
       return Response.json({ number: 2 });
     }
+    if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
+    if (url === '/api/behavior/second') return Response.json({ turn: { id: 'second', number: 2, status: 'committed', activity_label: 'Open conversation', started_at: '2026-12-08' },
+      dialogue: [], feedback: [], events: [{ kind: 'gate', attempt_id: 'a', data: { decision: 'ACCEPT', reason: 'Valid.', cues: [], rejectedCues: [] } }] });
     assert.equal(url, '/api/behavior');
     return Response.json({ turns: replies, families: [{ id: 'amused', label: 'Amused' }, { id: 'happy', label: 'Happy' }] });
   });
   const controls = new BehaviorControls({ getElementById: el, createElement: () => new Element() }, () => {});
+  el('behavior-detail').showModal = () => { el('behavior-detail').open = true; };
   controls.setCatalog({ cues: [{ id: 'chuckle', band: 'conversational' }, { id: 'knowing_grin', band: 'conversational' }] });
   await controls.load();
-  assert.equal(el('behavior-grid').dataset.selection, 'false');
   assert.equal(el('behavior-scope').textContent, 'All reactions · 3 turns');
+  assert.equal(el('behavior-reset-cell').hidden, true);
+  const reads = el('behavior-tiles-reads').children;
+  assert.equal(reads[1].children[1].textContent, 'Amused', 'the most frequent reaction leads');
+  assert.equal(reads[1].children[1].dataset.feeling, 'amused');
   assert.equal(el('behavior-playback').textContent, '3 played · 1 interrupted');
-  assert.equal(el('behavior-cue-mix').hidden, true);
-  assert.equal(el('behavior-cue-mix').children.length, 0);
+  assert.deepEqual(el('behavior-cue-mix').children.map(row => row.children.map(cell => cell.textContent)),
+    [['Chuckle', '×1'], ['Knowing grin', '×1'], ['Small smile', '×1']], 'favourite moves show for every scope');
   const amusedFour = el('behavior-heatmap').children[1].children[0].children[4].children[0];
   assert.equal(amusedFour.textContent, '2');
+  assert.equal(amusedFour.style['--heat'], '1.00', 'the busiest square glows brightest');
   const toggleTurns = el('behavior-toggle-turns');
   toggleTurns.listeners.click();
   assert.equal(el('behavior-turns-body').hidden, true);
@@ -858,15 +866,17 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   assert.equal(el('behavior-turns-body').hidden, false);
   assert.equal(toggleTurns['aria-expanded'], 'true');
   assert.equal(el('behavior-turn-list').children.length, 2);
-  assert.equal(el('behavior-grid').dataset.selection, 'true');
-  assert.equal(el('behavior-cue-mix').hidden, false);
+  assert.equal(el('behavior-reset-cell').hidden, false);
   assert.equal(el('behavior-scope').textContent, 'Amused 4/5 · 2 turns');
   assert.deepEqual(el('behavior-cue-mix').children.map(row => row.children.map(cell => cell.textContent)),
     [['Chuckle', '×1'], ['Knowing grin', '×1']]);
-  assert.equal(el('behavior-mood').children[1].children[0].textContent, 'Curious');
+
+  // A turn opens the whole story, with the stage part replayable from inside it.
   el('behavior-turn-list').children[1].listeners.click();
-  const panel = el('behavior-turn-playback');
-  const grin = panel.children.at(-1).children[1];
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const performed = el('behavior-detail-body').children.find(panel => panel.children?.[0]?.textContent === 'What he performed');
+  assert.ok(performed, 'the popup has a performed section');
+  const grin = performed.children.at(-1).children[1];
   assert.match(grin.children[0].children[1].textContent, /Conversational · 54% strength · \+1.25 s start/);
   const replayGrin = grin.children[1];
   assert.equal(replayGrin.disabled, true, 'requires an open stage');
@@ -877,12 +887,10 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   await replayGrin.listeners.click();
   controls.setPerformanceState({ stageReady: true, activeId: null, receipts: [{ id: 'replay-1', cues: [{ status: 'played' }] }] });
   assert.equal(el('behavior-replay-status').textContent, 'Replayed Knowing grin.');
-  await panel.children[0].children[1].children[0].listeners.click();
+  await performed.children[1].children[0].listeners.click();
   assert.deepEqual(replayed, [{ url: '/api/behavior/second/replay', cueIndex: 1 }, { url: '/api/behavior/second/replay' }]);
-  assert.match(el('behavior-playback').textContent, /1 interrupted/);
   el('behavior-reset-cell').listeners.click();
-  assert.equal(el('behavior-grid').dataset.selection, 'false');
-  assert.equal(el('behavior-cue-mix').hidden, true);
+  assert.equal(el('behavior-reset-cell').hidden, true);
   assert.equal(el('behavior-turn-list').children.length, 3);
 
   controls.observeTurn(replies[1]);
@@ -1338,4 +1346,13 @@ test('the rickroll pops up once for a fresh prank, never for old ones or twice',
   const reloaded = new RickrollPlayer(doc, { storage, now: () => now });
   assert.equal(reloaded.check([roll(2, 4990)]), false, 'a reload remembers what already played');
   assert.equal(player.check([{ ...roll(3, 4999), decision: 'DENY' }]), false, 'a refused rickroll plays nothing');
+});
+
+test('the NerdStats mood ribbon draws one glowing line per emotion, newest point dotted', () => {
+  const mood = (joy, number) => ({ number, affectAfter: { mood: 'warm', joy, sadness: .05, anger: .02, anxiety: .08, excitement: .25, curiosity: .4 } });
+  const svg = moodRibbon([mood(.3, 1), mood(.6, 2), mood(.9, 3)]);
+  assert.equal(svg.match(/class="ns-mood-line"/g).length, 6);
+  assert.equal(svg.match(/class="ns-mood-dot"/g).length, 6);
+  assert.match(svg, /Turn #3 · Warm · Joy 0\.90/);
+  assert.equal(moodRibbon([mood(.5, 1)]).match(/class="ns-mood-line"/g).length, 6, 'a single turn still draws');
 });

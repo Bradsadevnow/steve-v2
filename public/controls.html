@@ -959,62 +959,53 @@
           </div>
         </details>
 
-        <details class="card nerdstats-section" open>
-          <summary>Cognition, Inference &amp; Performance <span class="subtext">Appraisals, reactions, tokens, latency, stage cues</span></summary>
+        <details class="card nerdstats-section ns-turns-section" open>
+          <summary>✦ Turn by turn <span class="subtext">How Steve reads, remembers, feels, speaks and performs, across his recent turns</span></summary>
           <div id="behavior-panel" class="behavior-panel nerdstats-section-body">
             <p id="behavior-status" role="status" class="subtext"></p>
-            <div id="behavior-metrics" class="behavior-metrics"></div>
-            <div id="behavior-grid" class="behavior-grid">
-              <section class="card">
-                <h2>Reaction intensity</h2>
+            <div class="ns-scope-bar">
+              <p id="behavior-scope" class="ns-scope" role="status"></p>
+              <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Show every reaction</button>
+            </div>
+            <div class="ns-bands">
+              <section class="ns-band" data-band="reads" aria-labelledby="ns-reads-title">
+                <header class="ns-band-head"><span class="ns-glyph" aria-hidden="true">💭</span><div><h2 id="ns-reads-title">Reads</h2><p class="subtext">How each moment lands. Pick a square to look at just those turns.</p></div></header>
+                <div id="behavior-tiles-reads" class="ns-tiles"></div>
                 <div class="behavior-scroll"><table id="behavior-heatmap" class="behavior-heatmap"></table></div>
               </section>
-              <section class="card behavior-summary">
-                <div class="behavior-summary-heading">
-                  <h2>Mood and playback</h2>
-                  <p id="behavior-scope" class="behavior-scope" role="status"></p>
-                </div>
-                <div id="behavior-mood"></div>
-                <div>
-                  <p id="behavior-playback-label" class="subtext">Stage playback</p>
-                  <div id="behavior-playback" class="behavior-counts"></div>
-                </div>
-                <ul id="behavior-cue-mix" class="behavior-cue-mix" hidden></ul>
+              <section class="ns-band" data-band="remembers" aria-labelledby="ns-remembers-title">
+                <header class="ns-band-head"><span class="ns-glyph" aria-hidden="true">🧠</span><div><h2 id="ns-remembers-title">Remembers</h2><p class="subtext">What recall brought up, and how much his mood tinted it.</p></div></header>
+                <div id="behavior-tiles-remembers" class="ns-tiles"></div>
+                <h3 class="field-label">Brought up most</h3>
+                <ol id="behavior-top-memories" class="ns-memories"></ol>
+              </section>
+              <section class="ns-band" data-band="feels" aria-labelledby="ns-feels-title">
+                <header class="ns-band-head"><span class="ns-glyph" aria-hidden="true">💗</span><div><h2 id="ns-feels-title">Feels</h2><p class="subtext">His six emotions after each reply, oldest to newest.</p></div></header>
+                <div id="behavior-mood" class="ns-ribbon"></div>
+              </section>
+              <section class="ns-band" data-band="speaks" aria-labelledby="ns-speaks-title">
+                <header class="ns-band-head"><span class="ns-glyph" aria-hidden="true">💬</span><div><h2 id="ns-speaks-title">Speaks</h2><p class="subtext">How fast he answers, what it costs, and what the gate had to fix.</p></div></header>
+                <div id="behavior-tiles-speaks" class="ns-tiles"></div>
+              </section>
+              <section class="ns-band" data-band="performs" aria-labelledby="ns-performs-title">
+                <header class="ns-band-head"><span class="ns-glyph" aria-hidden="true">✨</span><div><h2 id="ns-performs-title">Performs</h2><p class="subtext">The moves he picked and how the stage played them.</p></div></header>
+                <div id="behavior-tiles-performs" class="ns-tiles"></div>
+                <p id="behavior-playback" class="behavior-counts"></p>
+                <h3 class="field-label">Favourite moves</h3>
+                <ul id="behavior-cue-mix" class="behavior-cue-mix"></ul>
               </section>
             </div>
-            <section class="card" aria-labelledby="behavior-turns-title">
-              <div class="behavior-heading behavior-turns-heading">
-                <h2 id="behavior-turns-title" tabindex="-1">Turns</h2>
-                <div class="row">
-                  <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Clear reaction filter</button>
-                  <button id="behavior-toggle-turns" class="btn quiet sm" type="button" aria-controls="behavior-turns-body" aria-expanded="true" aria-label="Minimize turns">Minimize</button>
-                </div>
-              </div>
+            <section class="ns-band ns-turn-band" data-band="turns" aria-labelledby="behavior-turns-title">
+              <header class="ns-band-head">
+                <span class="ns-glyph" aria-hidden="true">🎞️</span>
+                <div><h2 id="behavior-turns-title" tabindex="-1">Turns</h2><p class="subtext">Open one for the whole story: what he read, remembered, said and did.</p></div>
+                <button id="behavior-toggle-turns" class="btn quiet sm" type="button" aria-controls="behavior-turns-body" aria-expanded="true" aria-label="Minimize turns">Minimize</button>
+              </header>
               <div id="behavior-turns-body" class="behavior-turns">
-                <div>
-                  <div id="behavior-turn-list" class="behavior-turn-list"></div>
-                  <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
-                </div>
-                <div class="behavior-turn-preview">
-                  <div id="behavior-turn-playback"></div>
-                  <p id="behavior-replay-status" class="subtext" role="status"></p>
-                </div>
+                <div id="behavior-turn-list" class="behavior-turn-list"></div>
+                <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
               </div>
             </section>
-          </div>
-        </details>
-
-        <details class="card nerdstats-section">
-          <summary>Production <span class="subtext">Dream generation, image painting, voice synthesis</span></summary>
-          <div class="nerdstats-section-body">
-            <p class="subtext">Dream Theater shows and voice synthesis are operated in <strong>Memory &amp; Dreams</strong>. Dedicated production cost and latency rollups will surface here as instrumentation expands.</p>
-          </div>
-        </details>
-
-        <details class="card nerdstats-section">
-          <summary>System <span class="subtext">Connected services, runtime health, errors</span></summary>
-          <div class="nerdstats-section-body">
-            <p class="subtext">Live connection and tool availability appear in the header and Chat sidebar. Detailed service health and circuit-breaker telemetry will surface here as instrumentation expands.</p>
           </div>
         </details>
       </section>
@@ -1022,6 +1013,7 @@
       <dialog id="behavior-detail" class="premise-editor behavior-detail" aria-labelledby="behavior-detail-title">
         <header class="premise-editor-header"><h2 id="behavior-detail-title">Turn details</h2><button id="behavior-close" class="btn quiet sm" type="button">Close</button></header>
         <div id="behavior-detail-body" class="behavior-detail-body"></div>
+        <p id="behavior-replay-status" class="subtext behavior-replay-status" role="status"></p>
         <details id="behavior-episode" class="behavior-episode" hidden>
           <summary>Keep an episode</summary>
           <form id="behavior-episode-form" class="behavior-note-form">

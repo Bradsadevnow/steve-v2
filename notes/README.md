@@ -15,6 +15,7 @@ For the current checkout, start with the [handoff](../docs/HANDOFF.md) and [docu
 - [Session handoff (Dec 4, 2026)](handoff-2026-12-04.md) — saved conversation extraction, memory map, verified behavior, and restart checkpoint.
 - [Session handoff (Dec 3, 2026)](handoff-2026-12-03.md) — earlier cockpit state, deck and chat controls, comedy feedback, and voice experiments.
 - [Voice handoff (Dec 2, 2026)](handoff-2026-12-02.md): ready voice assets and startup steps for Phase 4.
+- [Cockpit art needs](art-needs.md) — every sticker, label and icon set the cockpit needs for the art consistency pass (2026-12-08).
 - [Working agreement](working-agreement.md): how Brad wants changes evaluated and explained.
 - [Deferred review findings](review-backlog.md): findings from the initial AI pipeline and stage review. Parked, not approved for implementation.
 - [Inference investigation](inference-investigation.md): measurements, recommendations, and their tradeoffs.

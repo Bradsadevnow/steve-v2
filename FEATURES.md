@@ -11,7 +11,7 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 | **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), **Blender sets & props** launcher (23 sets, 21 props, `Anchor_*` snapping), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
 | **Memory** | Browse the memory sky, review suggestions and links, approve **Identity** notes, run consolidation, and manage snapshots. |
 | **Dreams & Imagination** | Explore Steve’s **Imagination** constellation/tree (expands live on new consolidation dreams) with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below (using up to 16 labeled UW anchor PNGs via `gpt-image-2` `/v1/images/edits`). |
-| **NerdStats** | Inspect turns, behavior heatmaps, mood/playback trends, and tool receipts/attestation. |
+| **NerdStats** | Tool receipts and attestation, then **Turn by turn**: how Steve reads, remembers, feels, speaks and performs across recent turns, and each turn's whole story. |
 | **Settings** | Set Sparkle level, model, voice, diagnostics, and live 6-emotion readouts. |
 
 ## Chat and model behavior
@@ -141,9 +141,10 @@ Files live in `data/dreams/shows/<id>/` (`scene-N.png`, `scene-N-detail.png`, `s
 
 - **Turn IDs and receipts.** A turn record connects the incoming stimulus, activity, appraisal, memories sent to composition, reply model and prompt version, validation decision, affect change, and reported stage outcome. The server also tracks interrupted attempts and supports retrying an uncommitted turn by ID.
 - **Read the actual playback result.** A cue selected by the model is a proposal. Playback receipts distinguish what played, what was interrupted, and what was skipped because of stage availability or manual control.
-- **See which phrases finished.** Full Turn Details shows streamed voice phrases the stage confirmed, phrases that were cut off, and phrases whose playback is unconfirmed.
-- **Review history.** Behavior loads up to 500 recent turns. Select a heatmap cell to drill into a reaction and intensity.
-- **Compare patterns.** The reaction heatmap counts turns per family and intensity. Its cells drill into the corresponding turns. The dashboard also summarizes mood, playback, repeated cues or recalled items, validation, token use, and timing from first text through confirmed stage start.
+- **See which phrases finished.** A turn's story (NerdStats, or **Open full turn details** from Chat) shows streamed voice phrases the stage confirmed, phrases that were cut off, and phrases whose playback is unconfirmed.
+- **Turn by turn.** NerdStats loads up to 500 recent turns into five glowing bands in the order a turn happens. **Reads**: turn count, most frequent reaction, big reactions, reaction fit, and the candy heatmap of reaction × intensity. **Remembers**: how often memories came up and how many, average mood match, recall ratings, back-to-back reuse, and the memories brought up most (memories no longer in the library are counted, not listed). **Feels**: a ribbon of Steve's six emotions after each reply (the last 40 turns with six-emotion moods), with today's values. **Speaks**: time to first words and to a saved reply, tokens, and gate fixes. **Performs**: stage start, moves at once, on-time moves, repeated move patterns, playback counts, and favourite moves. Pick a heatmap square to scope every band and the turn list to that reaction and intensity; pick it again or **Show every reaction** to clear.
+- **A turn's whole story.** Each turn card opens one popup in pipeline order: the exchange, how he read it, what he remembered (with mood tint and each memory's match), how he answered and what the gate checked, what he performed (body-part lanes with replay on the live stage), voice playback, how each emotion moved, and private feedback. **Keep an episode** and **Note on this turn** live there too. Chat's turn drawer stays the quick view and links here.
+- **Tool receipts fold.** Long tool results (search notes) show a short preview with **Show all**.
 - **Leave private rehearsal feedback.** On a specific turn, save a note and optionally rate reaction fit, recall usefulness, expression fit, mood continuity, or repetition. Feedback stays attached to that turn as the conversation advances. Separate storage keeps it out of model recall and training exports.
 - **Quick feedback for hardware.** Pin a turn in Chat for local Stream Deck ratings. Without a pin, a quick rating applies to the latest committed turn. The cockpit confirms the target turn number.
 
@@ -177,7 +178,7 @@ See [the gate](server/tools/gate.mjs), [Steve's boundary](server/tools/steve-bou
 
 ## Running and testing
 
-Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (200 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, imagination, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
+Use Node.js 24 and the npm lockfile. `npm start` reads `.env.local`. The server binds to `127.0.0.1:3737` by default. `npm test` runs the automated checks (201 at the last count) for streaming, voice, validation, activity changes, memory, consolidation, feedback, cue scheduling, Dream Theater, stage controls, imagination, and the tool gate. Tests run in isolated temp workspaces and never touch `data/`.
 
 For a fresh install with semantic recall, download and cache the embedding model once from the repo root. Restart Steve afterward if he’s already running.
 

@@ -418,11 +418,22 @@ export class ToolsPanel {
       const p = doc.createElement('p');
       p.className = 'tools-receipt-body';
       p.textContent = body;
-      li.append(p);
+      if (body.length > RECEIPT_PREVIEW) {
+        // Long results (search notes) fold away behind a short preview.
+        const fold = doc.createElement('details');
+        fold.className = 'tools-receipt-fold';
+        const summary = doc.createElement('summary');
+        summary.textContent = `${body.slice(0, RECEIPT_PREVIEW).trimEnd()}…`;
+        fold.append(summary, p);
+        li.append(fold);
+      } else li.append(p);
     }
     return li;
   }
 }
+
+// Receipt results longer than this show a preview and fold the rest away.
+const RECEIPT_PREVIEW = 220;
 
 const short = id => (String(id).length > 14 ? String(id).slice(0, 13) + '…' : String(id));
 
