@@ -47,6 +47,17 @@ export const WHIMSY_GENRES = [
   'raw_chaos',
 ];
 
+// When Steve names the conversation, the bed picks a style from the group of the feeling he named it in.
+// 'creature' (makes up its own rules) is left out on purpose.
+export const WHIMSY_GENRES_BY_FEELING = Object.freeze({
+  joy: ['bossa_nova_salon', 'swing_ballroom', 'parlor_ragtime', 'vaudeville_waltz'],
+  excitement: ['gospel_shout', 'sea_shanty', 'klezmer_freygish', 'raw_chaos'],
+  curiosity: ['gamelan_pelog', 'silent_film_lydian', 'victorian_tonnetz', 'renaissance_counterpoint'],
+  anger: ['tango_habanera', 'andalusian_flamenco', 'blues_twelve_bar'],
+  anxiety: ['gothic_horror', 'smoky_jazz', 'baroque_chorale'],
+  sadness: ['modal_drone', 'sacred_harp', 'doowop_ballad', 'neo_soul'],
+});
+
 export const SPEC = {
   task: 'steve_tools',
   domain: 'Steve',
@@ -233,7 +244,7 @@ export const TOOLMETA = {
 export function seed() {
   return {
     player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } },
-    whimsy: { bed: { playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, updatedAt: 0 } },
+    whimsy: { bed: { playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, chatAutoScore: true, updatedAt: 0 } },
     stage: { scene: { set_id: 'hostage_studio', props: [] } },
   };
 }

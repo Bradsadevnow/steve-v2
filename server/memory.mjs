@@ -226,6 +226,10 @@ export function initMemoryStore() {
   if (!stmCols.some(c => c.name === 'clear_disposition')) {
     db.exec('ALTER TABLE stm_turns ADD COLUMN clear_disposition TEXT');
   }
+  // The name Steve gave the conversation in this reply, when he named or renamed it.
+  if (!stmCols.some(c => c.name === 'conversation_title')) {
+    db.exec('ALTER TABLE stm_turns ADD COLUMN conversation_title TEXT');
+  }
 
   migrateActivitySchema(db);
   const dreamColumns = db.prepare('PRAGMA table_info(dreams)').all();
@@ -430,16 +434,16 @@ export function getPublicLlmConfig() {
   };
 }
 
-export function appendStmTurn({ sessionId = 'main', role, content, pose = 'neutral', rawOutput = '', activity = null }) {
+export function appendStmTurn({ sessionId = 'main', role, content, pose = 'neutral', rawOutput = '', activity = null, conversationTitle = null }) {
   const d = getDb();
   const now = new Date().toISOString();
   const tokenEst = estimateTokens(content);
   const stmt = d.prepare(`
-    INSERT INTO stm_turns (session_id, role, content, pose, raw_output, token_est, consolidated, created_at, activity_id, activity_run_id, activity_context_id)
-    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+    INSERT INTO stm_turns (session_id, role, content, pose, raw_output, token_est, consolidated, created_at, activity_id, activity_run_id, activity_context_id, conversation_title)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
   `);
   const info = stmt.run(sessionId, role, String(content || ''), pose, String(rawOutput || ''), tokenEst, now,
-    activity?.activity_id || 'legacy_unknown', activity?.activity_run_id || null, activity?.activity_context_id || null);
+    activity?.activity_id || 'legacy_unknown', activity?.activity_run_id || null, activity?.activity_context_id || null, conversationTitle);
   return {
     id: Number(info.lastInsertRowid),
     sessionId,
@@ -459,7 +463,7 @@ export function getActiveStmTurns(sessionId = 'main', limit = 40, { tokenBudget 
   const d = getDb();
   const recent = d
     .prepare(
-      `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at,
+      `SELECT t.id, t.session_id, t.role, t.content, t.pose, t.token_est, t.created_at, t.conversation_title,
               t.activity_id, t.activity_run_id, t.activity_context_id, c.context_json,
               b.id AS trace_id, b.number AS trace_number, json_extract(b.summary_json, '$.reaction') AS trace_reaction,
               json_extract(b.summary_json, '$.intensity') AS trace_intensity,
@@ -513,6 +517,12 @@ export function markStmConsolidated(turnIds = []) {
   const placeholders = turnIds.map(() => '?').join(', ');
   const info = d.prepare(`UPDATE stm_turns SET consolidated = 1 WHERE id IN (${placeholders})`).run(...turnIds);
   return Number(info.changes || 0);
+}
+
+/** The live chat's current name: the latest one Steve gave since the chat was last cleared. */
+export function getConversationTitle(sessionId = 'main') {
+  return getDb().prepare(`SELECT conversation_title FROM stm_turns WHERE session_id = ? AND consolidated = 0
+    AND conversation_title IS NOT NULL ORDER BY id DESC LIMIT 1`).get(sessionId)?.conversation_title ?? null;
 }
 
 export function clearActiveExchange({ disposition, expectedTurnId, sessionId = 'main' }) {

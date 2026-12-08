@@ -56,7 +56,9 @@ function exchangeTopics(turnsJson) {
   const topics = [...new Set(turns.filter(turn => turn.activity_id !== 'open_conversation')
     .map(turn => turn.activity?.context?.summary).filter(Boolean))];
   const opener = turns.find(turn => turn.role === 'user')?.content ?? '';
-  return { topics, opener: opener.replace(/\s+/gu, ' ').trim().slice(0, 140) };
+  // The last name Steve gave the conversation before it was saved; older saves have none.
+  const name = turns.findLast(turn => turn.conversation_title)?.conversation_title ?? null;
+  return { topics, opener: opener.replace(/\s+/gu, ' ').trim().slice(0, 140), name };
 }
 
 function describeExchange(row) {

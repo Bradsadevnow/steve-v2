@@ -29,7 +29,7 @@ function when(timestamp) {
 
 /** A conversation is named by the card it started from; free chat falls back to the first thing you said. */
 function title(exchange) {
-  return exchange.topics?.[0] || (exchange.opener ? `“${exchange.opener.slice(0, 70)}${exchange.opener.length > 70 ? '…' : ''}”` : `Conversation #${exchange.id}`);
+  return exchange.name || exchange.topics?.[0] || (exchange.opener ? `“${exchange.opener.slice(0, 70)}${exchange.opener.length > 70 ? '…' : ''}”` : `Conversation #${exchange.id}`);
 }
 
 const plural = (count, word) => `${count} ${count === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;

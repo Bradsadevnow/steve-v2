@@ -690,7 +690,21 @@ function updateChatCueCount(id, count) {
   if (button) button.firstChild.textContent = replyDetailsLabel(button.dataset.reaction, count, button.dataset.effort);
 }
 
+/** The Chat heading carries the name Steve gave this conversation. */
+function renderChatTitle(name) {
+  const heading = document.getElementById('chat-title');
+  if (!heading) return;
+  heading.textContent = 'Chat';
+  if (!name) return;
+  const chip = document.createElement('span');
+  chip.className = 'chat-name';
+  chip.textContent = name;
+  chip.title = 'Steve named this conversation. The name and his feeling pick his stage music.';
+  heading.append(chip);
+}
+
 function renderChat(turns = []) {
+  renderChatTitle(currentBrain?.conversationTitle);
   const atBottom = isChatAtBottom();
   const focusedTurnId = document.activeElement?.dataset.turnId;
   chatLog.innerHTML = '';

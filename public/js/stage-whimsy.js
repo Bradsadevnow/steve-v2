@@ -88,6 +88,8 @@ const SPELL_FILES = [
 ];
 
 const DUCK_RATIO = 0.28;
+// How long the old song takes to fade under the new one when the conversation is renamed.
+const CROSSFADE_SECONDS = 2.4;
 
 export function dreamGenreForReaction(reaction) {
   const family = feelingOf(reaction);
@@ -350,6 +352,7 @@ export class StageWhimsyPlayer {
       && this.activeSpec.phrase === spec.phrase
       && this.activeSpec.genre === spec.genre,
     );
+    const handoff = Boolean(this.transport && !samePiece && !spec.isDream && this.activeSpec && !this.activeSpec.isDream);
     this.activeSpec = { ...spec };
 
     if (samePiece) {
@@ -401,6 +404,8 @@ export class StageWhimsyPlayer {
 
     const compiled = compileWhimsySession(this.spells, spec);
     if (token !== this.compileToken) return;
+    // A renamed conversation's new song eases in over the old one instead of cutting.
+    if (handoff) this.stopTransport(CROSSFADE_SECONDS);
     this.startTransport(compiled, spec);
   }
 
@@ -529,26 +534,28 @@ export class StageWhimsyPlayer {
     transport.timer = this.setIntervalFn(scheduleAhead, 80);
   }
 
-  stopTransport() {
+  /** Silence the playing piece: a quick fade by default, or a slow one (seconds) for a crossfade. */
+  stopTransport(fadeSeconds = 0) {
     const transport = this.transport;
     if (!transport) return;
     this.transport = null;
     if (transport.timer !== null) this.clearIntervalFn(transport.timer);
     const now = this.context?.currentTime ?? 0;
+    const timeConstant = fadeSeconds > 0 ? fadeSeconds / 4 : 0.04;
     try {
       transport.mix?.gain?.cancelScheduledValues?.(now);
-      transport.mix?.gain?.setTargetAtTime?.(SILENT_GAIN, now, 0.04);
+      transport.mix?.gain?.setTargetAtTime?.(SILENT_GAIN, now, timeConstant);
       transport.output?.gain?.cancelScheduledValues?.(now);
-      transport.output?.gain?.setTargetAtTime?.(SILENT_GAIN, now, 0.04);
+      transport.output?.gain?.setTargetAtTime?.(SILENT_GAIN, now, timeConstant);
     } catch { /* ignore stub gain differences */ }
     for (const drone of transport.drones || []) {
-      try { drone.stop?.(now + 0.16); } catch { /* already stopped */ }
+      try { drone.stop?.(now + timeConstant * 4); } catch { /* already stopped */ }
     }
     const tid = this.setTimeoutFn(() => {
       for (const node of [transport.output, transport.compressor, transport.mix]) {
         try { node?.disconnect?.(); } catch { /* ignore */ }
       }
-    }, 220);
+    }, Math.max(220, Math.round(timeConstant * 5000)));
     transport.cleanupTimers?.add?.(tid);
   }
 

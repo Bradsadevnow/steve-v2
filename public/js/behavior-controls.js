@@ -565,6 +565,7 @@ export class BehaviorControls {
       } else head.append(this.element('span', title(turn.status), 'pill'));
       head.append(this.element('span', turn.activity_label, 'subtext'));
       row.append(head);
+      if (turn.conversationTitle) row.append(this.element('span', `✎ Named it “${turn.conversationTitle}”`, 'behavior-named'));
       if (turn.stimulus) row.append(this.element('span', turn.stimulus, 'behavior-stimulus'));
       const rating = ratings[turn.ratings.appraisal];
       row.append(this.element('span', [
@@ -783,6 +784,7 @@ export class BehaviorControls {
         composition ? `${count(composition.firstTextMs, ' ms')} to first words · ${count(composition.durationMs, ' ms')} writing · ${count(composition.usage?.total_tokens, ' tokens')}` : null,
         gate ? `Gate · ${title(gate.decision)} · ${gate.reason}` : null,
         gate?.acceptedPose ? `Pose · ${title(gate.acceptedPose)}` : null,
+        find('commit')?.conversationTitle ? `Named the conversation “${find('commit').conversationTitle}”` : null,
         ...(gate?.rejectedCues || []).map(reason => `Turned away · ${reason}`),
       ].filter(Boolean));
       const stagePose = find('stage_pose');

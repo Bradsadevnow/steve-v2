@@ -65,3 +65,11 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** Up to 60 moves over 40 sentences per reply or dream scene, starts up to 20 s into a sentence, and 4,096 reply tokens (4,800 thinking) so a long reply plus its moves fit. Each turn's menu adds the moves of his primary and secondary reaction families. Any move that settles into one peak can hold up to 6 s; the hold freezes every track at that peak.
 
 **Consequence.** The reaction now changes what Steve does onstage, not just affect and voice. The stage can get busy; the prompt wording ("2–4 moves on every sentence") is the knob, and the caps rarely bind. Prompt layout version 22.
+
+## D-009 Steve names the conversation, and the name seeds the bed music (2026-12-08, status: accepted)
+
+**Context.** The same bed tune played every session, and saved conversations were hard to tell apart in **Memory**.
+
+**Decision.** Steve's reply may carry a `"title"`: 2 to 6 words naming the conversation, or a rename when the talk has clearly moved on. The prompt tells him the current name (or that there is none). A title needs a letter and is cut to 60 characters; the same name in other case is not a rename. The latest name is stored on the turn (`stm_turns.conversation_title`) and kept in the saved exchange. A rename sets the Whimsy bed phrase (`score_conversation`) and picks a random style, never the one playing, from the group of the turn's reaction (`WHIMSY_GENRES_BY_FEELING` in `server/tools/steve-boundary.mjs`: 22 styles in six groups; without an appraisal, his strongest lifted mood; resting, any group). Volume and playing state stay the operator's. **Score from conversation name** off leaves the music alone; the stage crossfades between bed pieces.
+
+**Consequence.** Each conversation gets its own tune, in a style that fits how he felt, and a readable name. A style the operator picks by hand lasts until his next rename. Clearing the chat starts unnamed. Prompt layout version 23.

@@ -4,12 +4,13 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-08. Checkout `main` at `f1cbfc1` (six emotion families) plus uncommitted longer performances ([D-008](DECISIONS.md)). Brad has called Steve **feature complete, not integration complete**: the work now is wiring up, tuning and polishing what exists, not adding features.
+Last updated: 2026-12-08. Checkout `main` at `a69fc59` (longer performances, one-row Sequence editor) plus uncommitted conversation names ([D-009](DECISIONS.md)). Brad has called Steve **feature complete, not integration complete**: the work now is wiring up, tuning and polishing what exists, not adding features.
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
+| `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13, conversation names) | 203/203 passed, including `tests/conversation-name.test.mjs` (mock model: name, ignore empty and same names, music seed and style from a group, scoring switch, saved name, cleared chat unnamed) and a runtime test that each feeling picks from its own style group. Without an OpenAI key the test turns have no appraisal, so the style came from the any-group fallback. On a server copy (port 3747, read-only copy of the real database) a seeded name showed as the Chat chip, and scoring it switched the stage song with no console errors. The crossfade was not listened to, and no real model has named a conversation yet. |
 | `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13, longer performances) | 201/201 passed after the generous budgets, feeling moves and holds. On a server copy (port 3747, read-only copy of the real database) an 8-move, 15-second sequence with 1.5–5 s holds on a lean, a smirk, a glance and a chin lift played to the end on the stage several times. No live chat turn was run, so how many moves the model actually picks is unmeasured. |
 | `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13, regroup) | 201/201 passed after regrouping reactions into six emotion families. A server copy on port 3747 over a read-only copy of the real database showed the 11 saved turns' old names as Joy/Curiosity/Excitement, a six-row heatmap in the emotion colours, six Stage filters and the radar labels, with no console errors. Steve's running server was not restarted, so the live cockpit still shows the old families. No live chat turn was run. |
 | `node --test tests/*.test.mjs`, Node 24, 2026-12-08 (Session 13) | 201/201 passed after the NerdStats overhaul; checked in the browser on Steve's real turns (read-only): every band, the heatmap filter, the turn popup and the folded receipt render with no console errors. Earlier, 200/200 after mood-tinted recall. On a read-only copy of the real database (4 memories), the space memory (saved curious/joyful) scored ×1.86 with a giddy mood and ×1 with a sad one. No live chat turn was run. |
@@ -44,6 +45,8 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 - **Longer performances ([D-008](DECISIONS.md)):** up to 60 moves per reply or dream scene, the current feelings' moves in the live menu, holds of up to 6 s on 36 of 70 moves, larger reply token budgets.
 - **Not done:** watching real chat turns to see how busy the stage gets; restarting Steve so the live server picks up both changes.
 - **One-row Sequence editor (Brad's request):** the Stage tab's Sequence puts all of an actor's moves on one row, bars named and coloured by body part, overlaps stacked, and the clicked move's start, actor and remove on a line below. Limits match the stage (60 moves, 20 s). Checked in the live cockpit by adding and retiming moves only; nothing was played.
+- **Conversation names (Brad's idea, [D-009](DECISIONS.md)):** Steve names and renames the chat with an optional `title` in his reply; the name labels Chat, NerdStats and saved conversations, and seeds the Whimsy bed music; the feeling he named it in picks a random style from that feeling's group (Brad's idea: styles grouped by mood).
+- **Not done:** restarting Steve so the live server picks up the families, performances and names; hearing the crossfade.
 
 ### Session 12: 2026-12-08: Blender 3D sets & props, Stage launcher, Steve stage verbs, and anchor-grounded Dream Theater
 

@@ -10,7 +10,8 @@
  * are today. This module is the only place the turn pipeline touches tools.
  */
 import { Boundary, Gate, NOMINATION } from './gate.mjs';
-import { SPEC, TOOLMETA, VERBS, WHIMSY_GENRES, seed } from './steve-boundary.mjs';
+import { SPEC, TOOLMETA, VERBS, WHIMSY_GENRES, WHIMSY_GENRES_BY_FEELING, seed } from './steve-boundary.mjs';
+import { reactionFamilyOf } from '../reactions.mjs';
 import { Coordinator } from './coordinator.mjs';
 
 /** Tools are on only when STEVE_TOOLS is explicitly enabled. */
@@ -263,7 +264,7 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
   }
 
   /** Operator-driven Whimsy bed music controls from the cockpit. */
-  function applyWhimsyAction({ action, phrase, genre, volume, level, tempo, dreamAutoScore } = {}) {
+  function applyWhimsyAction({ action, phrase, genre, volume, level, tempo, dreamAutoScore, chatAutoScore, reaction, random = Math.random } = {}) {
     const w = gate.state.whimsy?.bed;
     if (!w) throw new Error('Whimsy bed music is unavailable.');
     const op = String(action || '').trim();
@@ -314,6 +315,21 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
       w.updatedAt = Date.now();
     } else if (op === 'dream_auto') {
       w.dreamAutoScore = Boolean(dreamAutoScore);
+      w.updatedAt = Date.now();
+    } else if (op === 'chat_auto') {
+      w.chatAutoScore = Boolean(chatAutoScore);
+      w.updatedAt = Date.now();
+    } else if (op === 'score_conversation') {
+      // Steve named the conversation: his name becomes the bed's seed, and the feeling he named it in
+      // picks a random style from that feeling's group (never the one already playing); with no
+      // feeling to go on, any grouped style.
+      // Volume and playing state stay the operator's; a stopped bed simply has the new piece ready.
+      const nextPhrase = String(phrase ?? '').trim().slice(0, 120);
+      if (w.chatAutoScore === false || !nextPhrase || nextPhrase === w.phrase) return snapshot();
+      w.phrase = nextPhrase;
+      const group = (WHIMSY_GENRES_BY_FEELING[reactionFamilyOf(reaction)] || Object.values(WHIMSY_GENRES_BY_FEELING).flat())
+        .filter(id => id !== w.genre);
+      if (group.length) w.genre = group[Math.floor(random() * group.length) % group.length];
       w.updatedAt = Date.now();
     } else {
       throw new Error(`Unknown Whimsy action: ${op || '(none)'}`);

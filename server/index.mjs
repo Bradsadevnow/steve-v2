@@ -9,6 +9,7 @@ import {
   admitFact,
   clearActiveExchange,
   getActiveStmTurns,
+  getConversationTitle,
   getContextPressure,
   getIdentityAnchors,
   getIdentityContext,
@@ -478,6 +479,7 @@ function getBrainSnapshot() {
     },
     pressure,
     stmTurns,
+    conversationTitle: getConversationTitle('main'),
     replyPlayback: latestReply?.trace_id ? getBehaviorPlayback(latestReply.trace_id) : null,
     proposals: listProposals('pending', 25),
     facts: listActiveFacts(40),
@@ -1088,6 +1090,13 @@ const server = http.createServer(async (req, res) => {
         },
         onBrainUpdate: broadcastBrain,
       });
+      if (result.ok && result.renamed) {
+        try {
+          applyWhimsyAction('main', { action: 'score_conversation', phrase: result.conversationTitle, reaction: result.reaction });
+        } catch (error) {
+          console.warn('[whimsy] could not score the conversation name:', error.message);
+        }
+      }
       if (result.ok && result.response) {
         if (voiceTurn) voiceTurn.finish(result.spokenResponse || result.response);
         else stageSpeech.say(result.response);

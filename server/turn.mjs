@@ -10,13 +10,14 @@ import {
   appendStmTurn,
   getActiveStmTurns,
   getContextPressure,
+  getConversationTitle,
   getDb,
   getIdentityAnchors,
   getIdentityContext,
   getLlmConfig,
   THINKING_EFFORTS,
 } from './memory.mjs';
-import { EMOTION_KEYS, applyAffectShift, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
+import { EMOTION_KEYS, applyAffectShift, feelingOf, getAffectMoodLabel, getAffectState, initAffect } from './affect.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getConversationActivity, getCurrentActivity } from './activities.mjs';
 import { activityRef } from './provenance.mjs';
@@ -29,7 +30,7 @@ import { MAX_HOLD_MS } from './independent-cues.mjs';
 import { toolsEnabled, toolRuntimeFor, nominationIn, pictureFor, resultForPrompt } from './tools/runtime.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 22;
+const PROMPT_LAYOUT_VERSION = 23;
 // How much of Steve's last reply joins the recall search.
 const RECALL_REPLY_CHARS = 400;
 // The exact system prompt of Steve's latest reply, kept in memory (never saved) so the Identity page can show it.
@@ -54,9 +55,24 @@ const RESPONSE_CONTRACT = [
   '  "response": "",',
   '  "pose": "<pose_id>",',
   '  "affect_shift": { "joy": 0.0, "sadness": 0.0, "anger": 0.0, "anxiety": 0.0, "excitement": 0.0, "curiosity": 0.0 },',
-  '  "cues": []',
+  '  "cues": [],',
+  '  "title": ""',
   '}',
+  'Leave "title" empty unless you are naming or renaming this conversation.',
 ].join('\n');
+
+/** A conversation name Steve proposed, cleaned: plain words, no quotes, at most 60 characters. */
+export function cleanConversationTitle(value) {
+  if (typeof value !== 'string') return '';
+  const title = value.replace(/[\r\n\t]+/gu, ' ').replace(/^["'“”‘’\s]+|["'“”‘’\s.]+$/gu, '').replace(/\s{2,}/gu, ' ').trim();
+  return /\p{L}/u.test(title) ? title.slice(0, 60).trim() : '';
+}
+
+function titleBrief(current) {
+  return current
+    ? `This conversation is called "${current}". Rename it with "title" only if the talk has clearly moved on to something else.`
+    : 'This conversation has no name yet. Give it one with "title": 2 to 6 vivid words, like an episode title, about what it is really about. The name also becomes the seed of your stage music.';
+}
 
 export function buildConversationHistory(turns = []) {
   return turns.filter(t => String(t.content || '').trim()).map(t => ({
@@ -110,7 +126,7 @@ export function gestureMenu({ cues, bodyParts, authored, feelings = [] }) {
   ].join('\n');
 }
 
-function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts, appraisal, movementMenu = feelingMenu(appraisal), toolSection = null }) {
+function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts, appraisal, movementMenu = feelingMenu(appraisal), toolSection = null, conversationTitle = null }) {
   const identityParagraph = anchors.immutable_charter.join(' ');
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
@@ -146,6 +162,7 @@ function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLab
     ...(appraisal.reaction ? [`Immediate reaction: ${appraisal.reaction}, ${appraisal.intensity}/5`] : []),
     movementMenu,
     activityInstructions,
+    titleBrief(conversationTitle),
     CONVERSATION_CONTRACT,
     RESPONSE_CONTRACT,
     ...(toolSection ? [toolSection] : []),
@@ -176,6 +193,7 @@ function gateProposal(rawModelOutput, { rehearsalCatalog }) {
   let finalResponse = '';
   let affectShift = Object.fromEntries(EMOTION_KEYS.map(key => [key, 0]));
   let performanceProposal = { cues: [], rejected: [] };
+  let proposedTitle = '';
 
   const extracted = extractJsonProposal(rawModelOutput);
   const parsed = (extracted.ok && extracted.parsed && typeof extracted.parsed === 'object' && !Array.isArray(extracted.parsed))
@@ -226,6 +244,7 @@ function gateProposal(rawModelOutput, { rehearsalCatalog }) {
 
     const rehearsalIds = rehearsalCatalog ? new Set(rehearsalCatalog.cues.map(cue => cue.id)) : undefined;
     performanceProposal = governedCues(p.cues, rehearsalIds);
+    proposedTitle = cleanConversationTitle(p.title);
   } else if (extracted.malformedEnvelope) {
     gateDecision = 'FALLBACK';
     gateReason = 'Malformed JSON envelope rejected before dialogue output.';
@@ -245,7 +264,7 @@ function gateProposal(rawModelOutput, { rehearsalCatalog }) {
     committedPose = 'confused';
   }
 
-  return { gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal, parsed, extracted };
+  return { gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal, proposedTitle, parsed, extracted };
 }
 
 // The second beat of a tool turn: Steve has announced the lookup and the gate
@@ -409,6 +428,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy, mood: recalled.mood,
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
     selected: recalled.details, skipped: recalled.skipped });
+  const conversationTitle = getConversationTitle(sessionId);
   const { systemPrompt, promptVersion } = buildSystemPrompt({
     anchors,
     identityContext,
@@ -421,6 +441,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     movementMenu: rehearsalCatalog ? gestureMenu(rehearsalCatalog) : undefined,
     historyContexts: describeEarlierActivities(activeStm, activity.activity_context_id),
     toolSection: tools ? tools.promptSection() : null,
+    conversationTitle,
   });
 
   const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
@@ -504,7 +525,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
 
   // 4. Single deterministic governance gate
   const g = gateProposal(rawModelOutput, { rehearsalCatalog });
-  let { gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g;
+  let { gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal, proposedTitle } = g;
   let toolOutcome = null;
 
   // TOOLS — announce, run the nomination in the gap, then a second pass where
@@ -540,6 +561,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       if (followup && !followup.llmError) {
         const g2 = gateProposal(followup.content, { rehearsalCatalog });
         ({ gateDecision, gateReason, proposedPose, committedPose, finalResponse, affectShift, performanceProposal } = g2);
+        proposedTitle = g2.proposedTitle || proposedTitle;
       }
     }
   }
@@ -562,6 +584,8 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
 
   // Recall is read-only: a reply never stages or saves a memory. Memories come from saved conversations.
   let assistantTurn, affectAfter, summary;
+  // Steve names the conversation once, and renames it only to something new.
+  const renamed = Boolean(proposedTitle) && proposedTitle.toLowerCase() !== (conversationTitle || '').toLowerCase();
   db.exec('BEGIN IMMEDIATE');
   try {
     assistantTurn = appendStmTurn({
@@ -571,6 +595,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       pose: committedPose,
       activity,
       rawOutput: rawModelOutput,
+      conversationTitle: renamed ? proposedTitle : null,
     });
 
     const affectAtCommit = { ...getAffectState(), mood: getAffectMoodLabel() };
@@ -578,6 +603,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
       : applyAffectShift(shapeAffect(affectShift, appraisal), 'interaction_modulation', { sourceTurnIds: [userTurn.id, assistantTurn.id] });
     summary = { ...composition, reaction: appraisal.reaction || null, intensity: appraisal.intensity ?? null, appraisalUsage: appraisal.usage,
       secondaryReaction: appraisal.secondaryReaction ?? null, searchKeywords: appraisal.keywords || [],
+      ...(renamed && { conversationTitle: proposedTitle }),
       gateDecision, rejectedCues: performanceProposal.rejected.length, recallCount: recalled.details.length, recallRefs: recalled.details,
       affectBefore: affectAtCommit, affectAfter: { ...affectAfter, mood: getAffectMoodLabel() }, commitMs: Math.round(performance.now() - started) };
     if (reasoningSummary) recordBehaviorEvent(trace, 'reasoning_summary', { text: reasoningSummary, effort });
@@ -657,5 +683,9 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     pressure,
     receipt,
     traceId: trace.id,
+    conversationTitle: renamed ? proposedTitle : conversationTitle,
+    renamed,
+    // The feeling he was in, for the bed music's style: the appraisal's, else his strongest lifted mood.
+    reaction: appraisal.reaction || feelingOf(affectAfter)?.split(', ')[0] || null,
   };
 }

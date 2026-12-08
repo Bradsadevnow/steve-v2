@@ -64,6 +64,7 @@ export class ToolsPanel {
     this.whimsyPlay = get('tools-whimsy-play');
     this.whimsyStop = get('tools-whimsy-stop');
     this.whimsyDreamAuto = get('tools-whimsy-dream-auto');
+    this.whimsyChatAuto = get('tools-whimsy-chat-auto');
     this.whimsyVolume = get('tools-whimsy-volume');
     this.whimsyVolumeVal = get('tools-whimsy-volume-val');
     this.whimsyMute = get('tools-whimsy-mute');
@@ -104,6 +105,9 @@ export class ToolsPanel {
     });
     this.whimsyDreamAuto?.addEventListener('change', () => {
       return this.whimsyAction({ action: 'dream_auto', dreamAutoScore: Boolean(this.whimsyDreamAuto.checked) });
+    });
+    this.whimsyChatAuto?.addEventListener('change', () => {
+      return this.whimsyAction({ action: 'chat_auto', chatAutoScore: Boolean(this.whimsyChatAuto.checked) });
     });
     this.whimsyVolume?.addEventListener('input', () => {
       this.draggingWhimsyVolume = true;
@@ -298,15 +302,21 @@ export class ToolsPanel {
         ? `${short(whimsy.phrase || 'whimsy')} · ${genreLabel}`
         : 'Quiet';
     }
-    if (this.whimsyPhrase && !this.whimsyPhrase.value && whimsy.phrase) {
+    // Fill the phrase on first load, and follow it when it changes elsewhere (Steve naming the
+    // conversation) unless the operator is typing in it.
+    const phraseChanged = whimsy.phrase && whimsy.phrase !== this.lastWhimsyPhrase;
+    if (this.whimsyPhrase && whimsy.phrase && (!this.whimsyPhrase.value
+      || (phraseChanged && this.lastWhimsyPhrase !== undefined && globalThis.document?.activeElement !== this.whimsyPhrase))) {
       this.whimsyPhrase.value = whimsy.phrase;
     }
+    this.lastWhimsyPhrase = whimsy.phrase;
     if (this.whimsyGenre && whimsy.genre) {
       this.whimsyGenre.value = whimsy.genre;
     }
     if (this.whimsyDreamAuto && typeof whimsy.dreamAutoScore === 'boolean') {
       this.whimsyDreamAuto.checked = whimsy.dreamAutoScore;
     }
+    if (this.whimsyChatAuto) this.whimsyChatAuto.checked = whimsy.chatAutoScore !== false;
     if (!this.draggingWhimsyVolume && this.whimsyVolume) {
       const vol = Number.isFinite(Number(whimsy.volume)) ? Number(whimsy.volume) : 35;
       if (vol > 0) this.unmutedWhimsyVolume = vol;

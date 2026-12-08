@@ -2184,3 +2184,14 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .tools-receipt-fold > summary::after { content: " Show all ▾"; color: var(--accent); font-weight: 700; }
 .tools-receipt-fold[open] > summary { font-size: 0; }
 .tools-receipt-fold[open] > summary::after { content: "Show less ▴"; font-size: .82rem; }
+
+/* The name Steve gave the conversation: a glittery chip beside the Chat heading and on NerdStats turns. */
+.chat-name {
+  display: inline-block; margin-left: 10px; padding: 2px 11px; vertical-align: middle;
+  border: 1px solid #ffc2ec80; border-radius: 999px; font: 700 .8rem var(--label); letter-spacing: .01em;
+  color: #fff4fc; background: linear-gradient(120deg, #ffaddd55, #f58ad544, #c9a6ff55);
+  box-shadow: 0 0 10px #ff9fdc55, inset 0 0 8px #ffffff1f; text-shadow: 0 0 6px #ff9fdcaa;
+  max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-name::before { content: "✦ "; color: #ffd166; }
+.behavior-named { display: block; font-size: .74rem; color: #ffc2ec; text-shadow: 0 0 6px #ff9fdc77; }
