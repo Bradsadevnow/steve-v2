@@ -7,11 +7,11 @@
 // A seed file has "about" ("user" or "steve"), "moods" (named six-emotion presets) and "entries"
 // ({ key, fact, category, mood or affect, confidence? }). Every entry goes through admitFact, the
 // one writer chat extraction uses, so seeds look like any other memory: same keys, categories,
-// dedupe and supersede rules. Seeds are marked source_scope 'seed' (and provenance 'seeded' for
+// dedupe and supersede rules. Seeds are marked source_scope 'seed' (or the file's "source", e.g. 'archive') (and provenance 'seeded' for
 // the user), have no source turns, and carry the mood given here as their mood stamp.
 // Loading again after editing the file restamps seeds already there with their new mood and confidence
-// (only rows with source_scope 'seed'; a memory from chat is never changed).
-// Undo: restore the "before-seed" snapshot from the Memory tab, or retire rows WHERE source_scope = 'seed'.
+// (only rows with that source_scope; a memory from chat is never changed).
+// Undo: restore the "before-seed" snapshot from the Memory tab, or retire rows WHERE source_scope = 'seed' (or the file's source).
 import fs from 'node:fs';
 import path from 'node:path';
 import { EMOTION_KEYS } from '../server/affect.mjs';
@@ -29,6 +29,9 @@ if (!file) { console.error('Usage: node tools/seed-memories.mjs <seed.json> [--c
 const seed = JSON.parse(fs.readFileSync(file, 'utf8'));
 const about = seed.about;
 if (!CATEGORIES[about]) throw new Error('"about" must be "user" or "steve".');
+// "source" marks where the set came from: 'seed' (default) or e.g. 'archive' for Steve's archive reading.
+const scope = seed.source ?? 'seed';
+if (!/^[a-z_]{1,32}$/.test(scope)) throw new Error('"source" must be a short snake_case word.');
 
 const problems = [];
 const keys = new Set();
@@ -56,7 +59,7 @@ console.log(`Snapshot: ${snapshot.name ?? snapshot}`);
 
 let added = 0, already = 0, replaced = 0, restamped = 0;
 const restamp = db.prepare(`UPDATE ltm_facts SET affect_json = ?, confidence = ?
-  WHERE id = ? AND source_scope = 'seed' AND (affect_json IS NOT ? OR confidence <> ?)`);
+  WHERE id = ? AND source_scope = ? AND (affect_json IS NOT ? OR confidence <> ?)`);
 db.exec('BEGIN');
 try {
   for (const entry of entries) {
@@ -64,14 +67,14 @@ try {
     const saved = admitFact({
       key: entry.key, fact: entry.fact, category: entry.category,
       provenance: about === 'steve' ? 'steve_self' : 'seeded',
-      confidence: entry.confidence ?? 0.8, sourceScope: 'seed', affect: entry.affect,
+      confidence: entry.confidence ?? 0.8, sourceScope: scope, affect: entry.affect,
     });
     if (!saved) throw new Error(`Could not save ${entry.key}.`);
     if (saved.id > before) { added++; if (saved.supersededIds?.length) replaced++; continue; }
     already++;
     const affect = JSON.stringify(Object.fromEntries(EMOTION_KEYS.map(key => [key, entry.affect[key]])));
     const confidence = entry.confidence ?? 0.8;
-    restamped += Number(restamp.run(affect, confidence, saved.id, affect, confidence).changes);
+    restamped += Number(restamp.run(affect, confidence, saved.id, scope, affect, confidence).changes);
   }
   db.exec('COMMIT');
 } catch (error) {
