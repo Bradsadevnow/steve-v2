@@ -4,12 +4,14 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-07. Checkout `main` at `adbf1aa` plus working-tree updates (Card round cockpit controls and art in progress; memory mood-stamp fix).
+Last updated: 2026-12-07. Checkout `main` at `afdc0a8`. Uncommitted in the working tree: Brad's Card round cockpit controls and art (`controls.html`, `controls.js`, `cards-controls.js`, `stage.js`, `stage.html`, `activity-registry.mjs`, `card-round-deck.mjs`, `public/assets/uw/`, parts of `index.mjs` and `cockpit.css`, `tests/cockpit.test.mjs`).
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
 | Evidence | What it establishes |
 | --- | --- |
+| `node --test tests/*.test.mjs`, Node 24, `afdc0a8`, 2026-12-07 (Session 11) | 195/195 passed after imagination sheets, flesh-out, anchor art and the refused-anchor fallback. |
+| Brad's runs on real data, 2026-12-07 | **Flesh out sheets**: 55/55, no failures (snapshot `2026-12-07T23-19-28-680Z-before-imagination-flesh-out`). **Paint all missing anchors**: 54/55, then Everair AirLink Counter painted after the plain-rewrite fallback. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 (Session 8) | 173/173 passed after the memory mood-stamp and mood-similarity fix. The two new tests fail on the previous code. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-07 | 171/171 passed across all suites after `actorId` cast routing (`girl.vrm`), Stage UI declutter, unified **Dreams & Imagination**, `imagination_dream_nodes` + `imagination_revisions`, remix-only live extension, and memory-first dream construction. |
 | `node --test tests/*.test.mjs`, Node 24, this checkout, 2026-12-06 | 170/170 passed across all suites after `card_round`, 6-emotion affect, `getAffectStateForTurns`, Whimsy modulation, and Stage UI updates. Integration checks used isolated temp workspaces and mocked providers. |
@@ -20,6 +22,8 @@ The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.
 Interactive live browser checks (Card round dialogue, 6-emotion visual inspection, Whimsy audio unlock/mute in browser) remain for the operator after the working-tree edits.
 
 ## Optional follow-up
+
+Next planned (Brad, Session 11): use the anchors as reference images for Dream Theater pictures (the image edits endpoint takes several references), with the sheet's look text in scene prompts, and an anchor for Steve himself. Brad wants this only after the anchors were proven, which they now are. Video is a separate later choice: OpenAI shut down the Sora API on 2026-09-24 (per news reports), so it needs another provider.
 
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
