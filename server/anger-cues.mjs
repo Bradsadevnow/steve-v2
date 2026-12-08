@@ -1,13 +1,14 @@
 import { expressionCue, layer } from './expression-cues.mjs';
 
-const repeating = 'annoyed.repeating_himself';
-const goalposts = 'annoyed.goalposts_moved';
+// Annoyed moves, regrouped under Anger.
+const repeating = 'anger.repeating_himself';
+const goalposts = 'anger.goalposts_moved';
 
 const glare = { morphs: { Fcl_BRW_Angry: 0.66, Fcl_EYE_Angry: 0.47, Fcl_MTH_Down: 0.24 } };
 const lipsPressed = { morphs: { Fcl_MTH_Close: 0.75, Fcl_MTH_Down: 0.34, Fcl_BRW_Angry: 0.37 } };
 const stopHand = { bones: { rightUpperArm: [-40, -9, -30], rightLowerArm: [-16, 38, 9], rightHand: [-19, 8, -10] } };
 
-export const ANNOYED_CUES = [
+export const ANGER_CUES = [
   expressionCue('annoyed_stare', 'Chin down and glare', 'Lower the chin, furrow the brow, and hold a direct stare.', 'Quiet', [0.50, 0.73], 1280, [goalposts], {
     face: layer(glare, [0, 0], [0.23, 1], [0.77, 0.95], [1, 0]),
     head: layer({ bones: { head: [9, 0, 0], neck: [3, 0, 0] } }, [0, 0], [0.30, 0.84], [0.77, 0.76], [1, 0]),

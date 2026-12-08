@@ -1,10 +1,9 @@
 // The stage's dream frame: while Steve performs a dream, its pictures play as a slideshow in the bottom third.
 // A wide shot opens each scene, then dissolves into a close-up while Steve narrates.
 
-const FEELING_COLORS = {
-  happy: '#ffd86b', amused: '#ffb27a', excited: '#ff8fd0', surprised: '#7fd4ff', curious: '#9ee6b8',
-  confused: '#c6a7ff', annoyed: '#ff9c8a', nervous: '#ffc8a2', sad: '#8fa0ff', neutral: '#ffa5dc',
-};
+import { EMOTION_COLORS, feelingOf } from './feelings.js';
+
+const FEELING_COLORS = { ...Object.fromEntries(Object.entries(EMOTION_COLORS).map(([id, [color]]) => [id, color])), neutral: '#ffa5dc' };
 const CROSSFADE_MS = 900;
 const DETAIL_FADE_MS = 640;
 const FRAME_FADE_MS = 700;
@@ -94,7 +93,7 @@ export class DreamFrame {
 
   makeSlide(url, reaction) {
     const slide = this.make('div', 'dream-frame-slide');
-    slide.style.setProperty('--slide-feeling', FEELING_COLORS[reaction] ?? FEELING_COLORS.neutral);
+    slide.style.setProperty('--slide-feeling', FEELING_COLORS[feelingOf(reaction)] ?? FEELING_COLORS.neutral);
     if (url) {
       const img = this.make('img', 'dream-frame-image');
       img.alt = '';
@@ -116,7 +115,7 @@ export class DreamFrame {
     clearTimeout(this.detailTimer);
     clearTimeout(this.titleTimer);
     const { wide, detail } = this.sceneSlides[index];
-    const feeling = FEELING_COLORS[scene.reaction] ?? FEELING_COLORS.neutral;
+    const feeling = FEELING_COLORS[feelingOf(scene.reaction)] ?? FEELING_COLORS.neutral;
     this.root.style.setProperty('--feeling', feeling);
     const cut = detail && Number.isFinite(detailAtMs) && detailAtMs > 0 && detailAtMs < durationMs ? detailAtMs : null;
     this.fadeTo(wide, CROSSFADE_MS, cut ?? durationMs, index % 2 === 1);

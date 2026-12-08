@@ -180,10 +180,7 @@ const onScreen = element => {
   return rect.width > 0 && rect.bottom > 0 && rect.top < innerHeight;
 };
 
-/** The feeling family behind a reaction id like "curious" or "curious.unexplored_consequence". */
-export function feelingOf(reaction) {
-  return String(reaction || '').split('.')[0].toLowerCase();
-}
+export { feelingOf } from './feelings.js';
 
 /** A burst of stars at a point. */
 export function burst(x, y, options = {}) {

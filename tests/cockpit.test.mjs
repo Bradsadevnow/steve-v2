@@ -15,6 +15,7 @@ import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-c
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
+import { feelingLabel } from '../public/js/feelings.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
@@ -432,10 +433,10 @@ test('the Chat sidebar only shows stage cues observed for the latest reply', () 
   const inspected = [];
   const sidebar = new SteveSidebar({ getElementById: get, querySelectorAll: () => [], createElement: () => new Element() },
     id => inspected.push(id));
-  const current = { role: 'assistant', trace_id: 'latest', trace_number: 10, trace_reaction: 'curious', trace_intensity: 3 };
+  const current = { role: 'assistant', trace_id: 'latest', trace_number: 10, trace_reaction: 'curiosity', trace_intensity: 3 };
   const queued = { eventId: 1, cues: [{ label: 'Keen interest', status: 'queued' }] };
   sidebar.setBrain({ stmTurns: [current], replyPlayback: queued });
-  assert.equal(get('steve-reaction-appraisal').textContent, 'Curious · 3/5');
+  assert.equal(get('steve-reaction-appraisal').textContent, 'Curiosity · 3/5');
   assert.equal(get('steve-reaction-status').textContent, 'Waiting for the stage…');
   assert.equal(get('steve-reaction-cues').children.length, 0);
   sidebar.setPlayback('latest', { eventId: 2, cues: [
@@ -513,7 +514,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, CardsControls, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
-    initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf,
+    initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf, feelingLabel,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -674,7 +675,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const [replyHead, replyBody, replyLink] = el('chat-log').children[1].children;
   assert.equal(replyHead.children[0].textContent, 'Steve');
   assert.equal(replyBody.textContent, 'We could try a hoodie courtroom.');
-  assert.equal(replyLink.firstChild.textContent, 'Amused · 2 gestures');
+  assert.equal(replyLink.firstChild.textContent, 'Joy · 2 gestures');
   assert.equal(replyLink['aria-controls'], 'turn-drawer');
   el('thinking-effort').value = 'none'; await ctx.setThinking();
   assert.equal(brain.llm.thinkingEffort, 'none');
@@ -1029,8 +1030,9 @@ test('snapshots read as words, not folder names', () => {
 });
 
 test('sparkle reads feelings from reaction ids and starts at Cozy unless motion is reduced', () => {
-  assert.equal(feelingOf('curious.unexplored_consequence'), 'curious');
-  assert.equal(feelingOf('Amused'), 'amused');
+  assert.equal(feelingOf('curiosity.unexplored_consequence'), 'curiosity');
+  assert.equal(feelingOf('curious.unexplored_consequence'), 'curiosity', 'old family names land in their emotion');
+  assert.equal(feelingOf('Amused'), 'joy');
   assert.equal(feelingOf(null), '');
   assert.deepEqual(SPARKLE_LEVELS, ['off', 'cozy', 'max']);
   assert.equal(sparkleLevel(), 'cozy');

@@ -495,6 +495,7 @@ export function isModelPoseId(poseId) {
 // The model sometimes answers with a reaction or mood word instead of a pose ID.
 // Map those to the closest authored pose. A null target means there is no matching pose.
 const POSE_ALIASES = {
+  joy: 'happy', excitement: 'excited', curiosity: 'thinking', anger: 'annoyed', anxiety: 'scared', sadness: null,
   amused: 'happy', joyful: 'happy', glad: 'happy', warm: 'happy', pleased: 'happy', smiling: 'happy', smile: 'happy',
   curious: 'thinking', inquisitive: 'thinking', pondering: 'thinking', contemplative: 'thinking', thoughtful: 'thinking', skeptical: 'thinking',
   puzzled: 'confused', perplexed: 'confused',

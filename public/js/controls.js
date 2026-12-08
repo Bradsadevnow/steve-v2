@@ -14,6 +14,7 @@ import { ToolsPanel } from './tools-panel.js';
 import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { CardsControls } from './cards-controls.js';
+import { feelingLabel } from './feelings.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
 initSparkle();
@@ -677,7 +678,7 @@ function renderState(state, clients) {
 }
 
 function replyDetailsLabel(reaction, count, effort) {
-  const label = reaction ? reaction.charAt(0).toUpperCase() + reaction.slice(1) : 'Turn details';
+  const label = reaction ? feelingLabel(reaction) : 'Turn details';
   return [label, count ? `${count} ${count === 1 ? 'gesture' : 'gestures'}` : null,
     effort && effort !== 'none' ? 'Thinking' : null].filter(Boolean).join(' · ');
 }

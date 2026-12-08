@@ -190,13 +190,14 @@ test('speaking styles follow the appraisal, affect, and delivery clock', () => {
     assert.equal(speaking.sample(7200, energy), null);
     return frames;
   };
-  const styleIds = ['happy', 'amused', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad'];
+  const styleIds = ['joy', 'excitement', 'curiosity', 'anger', 'anxiety', 'sadness'];
   const styles = [measure(null, 3, 0), ...styleIds.map(reaction => measure(reaction, 3, 0))];
-  assert.equal(new Set(styles.map(style => JSON.stringify(style))).size, 9);
+  assert.equal(new Set(styles.map(style => JSON.stringify(style))).size, 7);
+  assert.deepEqual(measure('amused', 3, 0), measure('joy', 3, 0), 'an old family name moves like its emotion');
   const reach = style => Math.max(...style.flatMap(frame => [Math.abs(frame.leftUpperArm[0]), Math.abs(frame.rightUpperArm[0])]));
-  assert.ok(reach(measure('amused', 5, 0)) > reach(measure('amused', 1, 0)));
-  assert.ok(reach(measure('amused', 3, 0.5)) > reach(measure('amused', 3, -0.5)));
-  assert.ok(reach(measure('amused', 3, 0)) > reach(measure('annoyed', 3, 0)));
+  assert.ok(reach(measure('joy', 5, 0)) > reach(measure('joy', 1, 0)));
+  assert.ok(reach(measure('joy', 3, 0.5)) > reach(measure('joy', 3, -0.5)));
+  assert.ok(reach(measure('joy', 3, 0)) > reach(measure('anger', 3, 0)));
 
   speaking.start({ durationMs: 4000 }, 1000);
   speaking.stop(1500);
@@ -319,7 +320,7 @@ test('speaking previews ease between styles and hold between gestures', () => {
 
 test('each reaction has a family of cues and specific tags rank the whole family', () => {
   const { families, cues } = reactionCatalog();
-  assert.equal(families.length, 10);
+  assert.deepEqual(families.map(family => family.id), ['joy', 'excitement', 'curiosity', 'anger', 'anxiety', 'sadness']);
   assert.equal(new Set(cues.map(cue => cue.id)).size, cues.length);
   assert.equal(new Set(cues.map(cue => cue.label)).size, cues.length);
   for (const family of families) {
@@ -330,8 +331,9 @@ test('each reaction has a family of cues and specific tags rank the whole family
       assert.deepEqual(new Set(ranked.map(cue => cue.id)), new Set(family.cueIds));
     }
   }
-  const curious = cuesForReaction('curious', ['what happens next']);
-  assert.ok(curious[0].reactions.includes('curious.unexplored_consequence'));
+  const curious = cuesForReaction('curiosity', ['what happens next']);
+  assert.ok(curious[0].reactions.includes('curiosity.unexplored_consequence'));
+  assert.deepEqual(cuesForReaction('curious'), cuesForReaction('curiosity'), 'an old family name finds its emotion family');
   assert.throws(() => scheduleCues([request('invented')]), /known cue/);
   assert.throws(() => scheduleCues([{ ...request('small_smile'), intensity: 2 }]), /valid intensity/);
 });
@@ -454,7 +456,7 @@ test('double take reverses direction and slow realization holds the reveal', () 
 });
 
 test('Amused cues reserve every region and use their authored timing and default intensity', () => {
-  const amused = cuesForReaction('amused').filter(cue => cue.band);
+  const amused = cuesForReaction('joy.caught_off_guard').filter(cue => cue.band);
   assert.ok(amused.every(cue => cue.description && cue.transition && cue.interruption));
   const cues = scheduleCues([{ id: 'amused_glance' }, { id: 'lean_in' }, { id: 'small_smile' }]);
   assert.deepEqual(cues.map(cue => cue.startMs), [0, 0, 1120]);

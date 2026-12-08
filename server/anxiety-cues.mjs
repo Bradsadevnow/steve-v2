@@ -1,12 +1,13 @@
 import { expressionCue, layer } from './expression-cues.mjs';
 
-const uncertainBit = 'nervous.bit_might_miss';
-const overcommitted = 'nervous.overcommitted';
+// Nervous moves, regrouped under Anxiety.
+const uncertainBit = 'anxiety.bit_might_miss';
+const overcommitted = 'anxiety.overcommitted';
 
 const worried = { expressions: { sad: 0.26 }, morphs: { Fcl_BRW_Sorrow: 0.58, Fcl_MTH_Small: 0.34 } };
 const forcedSmile = { expressions: { happy: 0.58 }, morphs: { Fcl_BRW_Sorrow: 0.47, Fcl_MTH_SkinFung_L: 0.26 } };
 
-export const NERVOUS_CUES = [
+export const ANXIETY_CUES = [
   expressionCue('nervous_lip_press', 'Nervous lip press', 'Press the lips as Steve waits to see if the joke lands.', 'Quiet', [0.49, 0.72], 1250, [uncertainBit], {
     face: layer({ morphs: { Fcl_MTH_Close: 0.79, Fcl_MTH_Small: 0.20, Fcl_BRW_Sorrow: 0.60 } },
       [0, 0], [0.24, 1], [0.71, 0.93], [1, 0]),

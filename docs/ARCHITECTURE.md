@@ -7,7 +7,7 @@ Steve runs as one Node server with a cockpit at `/controls` and a browser-render
 | Area | Files |
 | --- | --- |
 | Turn pipeline, affect, and activities | `server/turn.mjs`, `server/affect.mjs`, `server/appraisal.mjs`, `server/llm.mjs`, `server/activity-registry.mjs`, `server/card-round-deck.mjs` |
-| Gestures | `server/reactions.mjs` (catalog, `governedCues`, `scheduleCues`), `server/independent-cues.mjs`, `server/stage-performance.mjs`, `public/js/cue-timeline.js` |
+| Gestures | `server/reactions.mjs` (six emotion families, legacy-name map, catalog, `governedCues`, `scheduleCues`), one cue file per family (`server/joy-cues.mjs` … `server/sadness-cues.mjs`), `server/independent-cues.mjs`, `public/js/feelings.js` (shared feeling names, colours and old-name map), `server/stage-performance.mjs`, `public/js/cue-timeline.js` |
 | Voice | `server/voice-engine.mjs` (local VoxCPM2), `server/voice-stream.mjs`, `public/js/stage-voice.js`, `public/js/lip-sync.js` |
 | Stage & Whimsy | `public/stage.html`, `public/js/stage.js`, `public/js/vrm-runtime.js`, `public/js/affect-posture.js`, `public/js/ambient-motion.js`, `public/js/stage-whimsy.js`, `public/js/speaking-motion.js`, `public/js/vfx-layer.js` |
 | Memory, identity, and imagination | `server/memory.mjs` (schema), `server/memory-recall.mjs`, `server/memory-links.mjs`, `server/consolidation.mjs`, `server/memory-snapshots.mjs`, `server/imagination.mjs`, `public/js/imagination-panel.js` |

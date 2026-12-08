@@ -7,7 +7,7 @@ import path from 'node:path';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { DREAMS_DIR, getDb } from './memory.mjs';
 import { anchorImagePath } from './imagination.mjs';
-import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES } from './reactions.mjs';
+import { currentReactionId, governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES } from './reactions.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { gestureMenu } from './turn.mjs';
 import { endsSentence, SPEECH_TAGS, spokenWithTags, stripSpeechTags, takePhrases, voiceStyle } from './voice-stream.mjs';
@@ -27,8 +27,8 @@ const SCENE_GAP_MS = 450;                      // a breath between scenes, where
 const REACTIONS = APPRAISAL_FAMILIES.map(family => family.id);
 /** The move Steve makes as each scene opens, by how it feels. A brow raise always comes with it. */
 export const SCENE_ENTRANCES = {
-  amused: 'chuckle', happy: 'pleased_smile', excited: 'pleased_smile', surprised: 'double_take', curious: 'listening_lean',
-  confused: 'confused_squint', nervous: 'startled_jolt', sad: 'soft_frown', annoyed: 'soft_frown', neutral: 'listening_lean',
+  joy: 'chuckle', excitement: 'double_take', curiosity: 'listening_lean', anger: 'soft_frown',
+  anxiety: 'startled_jolt', sadness: 'soft_frown', neutral: 'listening_lean',
 };
 
 const actionsBrief = [
@@ -85,7 +85,7 @@ export function governSceneActions(lines, { reaction, intensity, cues } = {}) {
     : cues;
   const governed = governedCues(requested);
   return {
-    reaction: REACTIONS.includes(reaction) ? reaction : 'neutral',
+    reaction: REACTIONS.includes(currentReactionId(reaction)) ? currentReactionId(reaction) : 'neutral',
     intensity: Number.isInteger(intensity) ? Math.min(5, Math.max(1, intensity)) : 3,
     cues: governed.cues,
     rejectedCues: governed.rejected,
@@ -547,7 +547,7 @@ export function getShowConsole() {
  * When that's more than the stage takes, the entrance replaces the scene's own opening moves first.
  */
 export function sceneCuesWithEntrance(scene) {
-  const entrance = [{ id: SCENE_ENTRANCES[scene.reaction] ?? SCENE_ENTRANCES.neutral, sentence: 1 }, { id: 'brow_raise', sentence: 1, timing: 'together' }];
+  const entrance = [{ id: SCENE_ENTRANCES[currentReactionId(scene.reaction)] ?? SCENE_ENTRANCES.neutral, sentence: 1 }, { id: 'brow_raise', sentence: 1, timing: 'together' }];
   const own = scene.cues.map(({ id, intensity, sentence, holdMs, timing }) => ({ id, intensity, sentence, holdMs, timing }));
   while (entrance.length + own.length > MAX_PERFORMANCE_CUES) {
     const opening = own.findIndex(cue => cue.sentence === 1);

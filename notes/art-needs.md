@@ -37,8 +37,7 @@ Each tab's `<h1>` is plain text today: Starters, Memory, Identity, Cards, Stage,
 
 Stand-ins today are styled text and emoji. Small square icons, about 24–32 px:
 
-- **Eight reaction families:** happy, amused, surprised, curious, confused, annoyed, nervous, sad. Colours from `REACTION_COLORS` in `public/js/memory-graph.js` (happy `#ffd86b`, amused `#ffb27a`, surprised `#ff7ccf`, curious `#7fd4ff`, confused `#a3f0e0`, annoyed `#ff8a73`, nervous `#d9b3ff`, sad `#8fa0ff`). Used by the NerdStats heatmap, turn chips, the Chat turn drawer and the memory map legend.
-- **Six emotions:** joy, sadness, anger, anxiety, excitement ("Hype"), curiosity. Colours from `EMOTION_COLORS` in `public/js/mood-prism.js`. Used by the mood radar, the Emotional Universe and the NerdStats mood ribbon.
+- **Six emotions (one set):** Joy, Excitement, Curiosity, Anger, Anxiety, Sadness. Since 2026-12-08 the reaction families are the same six, so one icon set covers the mood radar, the Emotional Universe, the NerdStats heatmap and mood ribbon, turn chips, the Chat turn drawer and the memory map legend. Colours from `EMOTION_COLORS` in `public/js/feelings.js` (joy `#ffd166`, excitement `#ff74c8`, curiosity `#4ee6c9`, anger `#ff5c7c`, anxiety `#c77dff`, sadness `#72b5ff`); today's text glyphs are ♡ ★ ✦ ϟ ☁ ☂.
 - **NerdStats sections** (from the 2026-12-08 overhaul): Reads, Remembers, Feels, Speaks, Performs, Tools, Dreams.
 
 ## 5. Small extras

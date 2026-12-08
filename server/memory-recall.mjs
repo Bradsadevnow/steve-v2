@@ -1,6 +1,7 @@
 import { AFFECT_BASELINE, EMOTION_KEYS, feelingOf } from './affect.mjs';
 import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
+import { currentReactionId } from './reactions.mjs';
 
 const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use user want was were what when where which who why will with would you your'.split(' '));
 
@@ -44,7 +45,7 @@ function describeMemory(row, traceQuery, recent) {
   const evidence = traceQuery.all(row.source_turn_ids || '[]');
   const usable = evidence.filter(source => !['binned', 'interrupted'].includes(source.clear_disposition));
   const sourceTraces = [...new Map(usable.filter(source => source.trace_id).map(source => [source.trace_id, source])).values()];
-  const cleanTags = sourceTraces.flatMap(source => [source.primary_reaction, source.secondary_reaction]).filter(Boolean);
+  const cleanTags = sourceTraces.flatMap(source => [source.primary_reaction, source.secondary_reaction]).filter(Boolean).map(currentReactionId);
   const keywords = sourceTraces.flatMap(source => JSON.parse(source.search_keywords || '[]'));
   const last = recent.get(row.id);
   return {

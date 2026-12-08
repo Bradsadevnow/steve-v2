@@ -42,7 +42,7 @@ function fakeEngine() {
 const scene = (n, extra = {}) => ({
   image: `A glowing jellyfish lantern drifting over a sleepy town, scene ${n}.`,
   lines: `Okay so scene ${n} starts here. Then it gets weird, right? And it ends.`,
-  reaction: 'amused', intensity: 3,
+  reaction: 'joy', intensity: 3,
   cues: [
     { id: 'eyes_glance_left', sentence: 1 },
     { id: 'brow_raise', sentence: 1, timing: 'together' },
@@ -92,9 +92,9 @@ test('recording a scene phrase by phrase gives each sentence its real start', as
   const { shows } = await setup(t);
   const engine = fakeEngine();
   const lines = 'Okay so I was on a boat made entirely of pudding and the captain, who was a very serious goose, kept saluting me. Wild. The end.';
-  const take = await shows.recordScene({ lines, reaction: 'amused', intensity: 3 }, engine);
+  const take = await shows.recordScene({ lines, reaction: 'joy', intensity: 3 }, engine);
   assert.ok(engine.calls.length >= 3);
-  assert.ok(engine.calls.every(call => call.style === 'amused, trying not to laugh'));
+  assert.ok(engine.calls.every(call => call.style === 'happy and warm, bright'));
   assert.equal(take.pcm.length, take.phrases.at(-1).end * 2);
   // The long first sentence is cut at its comma, so sentence 2 starts after two phrases.
   const firstSentence = take.phrases.filter(phrase => phrase.sentence === 1);
@@ -174,12 +174,12 @@ test('without a ready voice engine a show waits for its voice, and redo actions 
 
   shows.setShowVoiceEngine(fakeEngine());
   await shows.startVoice(show.id).done;
-  actionsReply = { reaction: 'nervous', intensity: 2, cues: [{ id: 'head_shake', sentence: 3 }] };
+  actionsReply = { reaction: 'anxiety', intensity: 2, cues: [{ id: 'head_shake', sentence: 3 }] };
   const updated = await shows.redoActions(show.id, 2);
   [show] = shows.getShowConsole().shows;
   assert.equal(show.status, 'ready');
   assert.deepEqual(updated.scenes[1].cues.map(cue => [cue.id, cue.sentence]), [['head_shake', 3]]);
-  assert.equal(updated.scenes[1].reaction, 'amused', 'the voice was recorded amused, so the face stays amused');
+  assert.equal(updated.scenes[1].reaction, 'joy', 'the voice was recorded joyful, so the face stays joyful');
   assert.equal(updated.scenes[1].lines, scene(2).lines);
   assert.ok(updated.scenes[1].voiceMs > 0);
 });
@@ -223,7 +223,7 @@ test('the player streams each scene as its own voice turn, acts it out, and move
   });
   assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 3000, 6600, 8000] }), 6600);
   assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 2200, 9600] }), 6000);
-  assert.deepEqual(broadcasts.find(m => m.type === 'stage_delivery'), { type: 'stage_delivery', turnId, reaction: 'amused', intensity: 3, durationMs: show.scenes[0].voiceMs });
+  assert.deepEqual(broadcasts.find(m => m.type === 'stage_delivery'), { type: 'stage_delivery', turnId, reaction: 'joy', intensity: 3, durationMs: show.scenes[0].voiceMs });
   // Only the scene opening adds an entrance beat. The close-up has no separate performance.
   assert.deepEqual(performed[0].cues.map(cue => cue.id), ['chuckle', 'brow_raise', 'eyes_glance_left', 'brow_raise', 'head_shake']);
   assert.equal(performed[0].cues[2].timing, 'then', 'the scene’s first move follows the entrance');
@@ -319,7 +319,7 @@ test('the entrance beat fits under the stage’s cue limit by replacing the scen
   for (const reaction of Object.keys(shows.SCENE_ENTRANCES)) {
     assert.equal(shows.sceneCuesWithEntrance({ reaction, cues: [] }).length, 2, `${reaction} has a real entrance move`);
   }
-  const busy = { reaction: 'surprised', cues: Array.from({ length: 9 }, (_, i) => ({ id: i % 2 ? 'head_shake' : 'eyes_glance_left', sentence: 1 + Math.floor(i / 3) })) };
+  const busy = { reaction: 'excitement', cues: Array.from({ length: 9 }, (_, i) => ({ id: i % 2 ? 'head_shake' : 'eyes_glance_left', sentence: 1 + Math.floor(i / 3) })) };
   const cues = shows.sceneCuesWithEntrance(busy);
   assert.equal(cues.length, 9);
   assert.deepEqual(cues.slice(0, 2).map(cue => cue.id), ['double_take', 'brow_raise']);

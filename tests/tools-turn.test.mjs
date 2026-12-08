@@ -25,7 +25,7 @@ function makeTempWorkspace() {
   return root;
 }
 
-const APPRAISAL = JSON.stringify({ reaction: 'curious', secondary_reaction: 'excited', intensity: 3, situation: 'A question', keywords: ['score'] });
+const APPRAISAL = JSON.stringify({ reaction: 'curiosity', secondary_reaction: 'excitement', intensity: 3, situation: 'A question', keywords: ['score'] });
 
 // A Responses-API web_search payload the real parseResponse understands.
 const WEB_PAYLOAD = { output: [{ content: [{ text: 'The Mets beat the Dodgers 5-3 last night.',

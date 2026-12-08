@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { migrateActivitySchema, sourceLineage, withLineage } from './provenance.mjs';
 // Circular with affect.mjs, which is safe: these are only read inside functions, never at load time.
 import { AFFECT_BASELINE, EMOTION_KEYS } from './affect.mjs';
+import { currentReactionId } from './reactions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -477,7 +478,7 @@ export function getActiveStmTurns(sessionId = 'main', limit = 40, { tokenBudget 
     if (row.id === excludeTurnId) continue;
     tokens += row.token_est;
     if (turns.length >= minTurns && tokens > tokenBudget) break;
-    turns.push({ ...row, activity: context_json ? { activity_id: row.activity_id, activity_run_id: row.activity_run_id,
+    turns.push({ ...row, trace_reaction: currentReactionId(row.trace_reaction), activity: context_json ? { activity_id: row.activity_id, activity_run_id: row.activity_run_id,
       activity_context_id: row.activity_context_id, ...JSON.parse(context_json) } : null });
   }
   return turns.reverse();

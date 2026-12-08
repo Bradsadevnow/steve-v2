@@ -1,12 +1,13 @@
 import { expressionCue, layer } from './expression-cues.mjs';
 
-const reversal = 'surprised.reversal';
-const caught = 'surprised.bluff_called';
+// Surprised moves, regrouped under Excitement.
+const reversal = 'excitement.reversal';
+const caught = 'excitement.bluff_called';
 
 const browsUp = { expressions: { surprised: 0.66 }, morphs: { Fcl_BRW_Surprised: 0.55 } };
 const openSurprise = { expressions: { surprised: 0.92, oh: 0.38 }, morphs: { Fcl_BRW_Surprised: 0.43 } };
 
-export const SURPRISED_CUES = [
+export const EXCITEMENT_CUES = [
   expressionCue('brow_pop', 'Quick surprise', 'Lift the brows and widen the eyes in a short whole-face reaction.', 'Quiet', [0.48, 0.70], 830, [reversal, caught], {
     face: layer(browsUp, [0, 0], [0.18, 1], [0.47, 0.89], [0.73, 0.46], [1, 0]),
   }, ['satisfied_nod']),

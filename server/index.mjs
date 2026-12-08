@@ -55,7 +55,7 @@ import {
 } from './stage-props.mjs';
 import { createVoiceStream, stripSpeechTags } from './voice-stream.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
-import { reactionCatalog } from './reactions.mjs';
+import { currentReactionId, reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
 import { applyDeckAction, applyWhimsyAction, onStageAssetChange, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
@@ -558,7 +558,8 @@ const server = http.createServer(async (req, res) => {
     if (!isLocalDeckRequest(req)) {
       return sendJson(res, 403, { ok: false, error: 'Stream Deck speaking previews are local only.' });
     }
-    const reaction = reqUrl.searchParams.get('reaction');
+    // Older Stream Deck buttons may still name a reaction family from before the regroup.
+    const reaction = currentReactionId(reqUrl.searchParams.get('reaction'));
     if (!APPRAISAL_FAMILIES.some(family => family.id === reaction)) {
       return sendJson(res, 400, { ok: false, error: 'Choose one of Steve’s reaction families.' });
     }

@@ -1,19 +1,13 @@
 // The Mood Prism: Steve's six emotions as a holographic sticker star in the Chat sidebar.
 // Each point reaches toward one emotion; the shape morphs when a turn moves his mood, and the
 // emotion that moved most pops a little burst of glitter. It only reads the mood, never sets it.
+import { EMOTION_COLORS, FEELING_LABELS } from './feelings.js';
 import { burstFrom, sparkleLevel } from './sparkle.js';
 
 // Around the star, clockwise from the top: the bright feelings on the right, the heavy ones on the left.
 export const PRISM_ORDER = ['joy', 'excitement', 'curiosity', 'anxiety', 'anger', 'sadness'];
-export const EMOTION_COLORS = {
-  joy: ['#ffd166', '#ffb347'],
-  sadness: ['#72b5ff', '#5a8dee'],
-  anger: ['#ff5c7c', '#e63956'],
-  anxiety: ['#c77dff', '#9d4edd'],
-  excitement: ['#ff74c8', '#ff4fa7'],
-  curiosity: ['#4ee6c9', '#2ec4b6'],
-};
-const LABELS = { joy: 'Joy', excitement: 'Hype', curiosity: 'Curious', anxiety: 'Anxious', anger: 'Anger', sadness: 'Sad' };
+export { EMOTION_COLORS };
+const LABELS = FEELING_LABELS;
 const INNER = 20;
 const REACH = 64;
 const MORPH_MS = 700;

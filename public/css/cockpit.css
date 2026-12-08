@@ -1528,16 +1528,13 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   background: color-mix(in srgb, var(--feeling) 13%, var(--well));
 }
 [data-feeling]::before { content: var(--glyph, "✦"); margin-right: 4px; font-size: .9em; }
-[data-feeling="happy"] { --feeling: #ffd86b; --glyph: "♡"; }
-[data-feeling="amused"] { --feeling: #ffb27a; --glyph: "♪"; }
-[data-feeling="excited"] { --feeling: #ff9ef0; --glyph: "★"; }
-[data-feeling="surprised"] { --feeling: #ff7ccf; --glyph: "✧"; }
-[data-feeling="curious"] { --feeling: #7fd4ff; --glyph: "✦"; }
-[data-feeling="confused"] { --feeling: #a3f0e0; --glyph: "∿"; }
-[data-feeling="annoyed"] { --feeling: #ff8a73; --glyph: "ϟ"; }
-[data-feeling="angry"] { --feeling: #ff5f6d; --glyph: "✸"; }
-[data-feeling="nervous"] { --feeling: #d9b3ff; --glyph: "☁"; }
-[data-feeling="sad"] { --feeling: #8fa0ff; --glyph: "☂"; }
+/* One per emotion, in EMOTION_COLORS (public/js/feelings.js). Old family names share their new family's look. */
+[data-feeling="joy"], [data-feeling="happy"], [data-feeling="amused"] { --feeling: #ffd166; --feeling-deep: #ffb347; --glyph: "♡"; }
+[data-feeling="excitement"], [data-feeling="excited"], [data-feeling="surprised"] { --feeling: #ff74c8; --feeling-deep: #ff4fa7; --glyph: "★"; }
+[data-feeling="curiosity"], [data-feeling="curious"], [data-feeling="confused"] { --feeling: #4ee6c9; --feeling-deep: #2ec4b6; --glyph: "✦"; }
+[data-feeling="anger"], [data-feeling="annoyed"], [data-feeling="angry"] { --feeling: #ff5c7c; --feeling-deep: #e63956; --glyph: "ϟ"; }
+[data-feeling="anxiety"], [data-feeling="nervous"] { --feeling: #c77dff; --feeling-deep: #9d4edd; --glyph: "☁"; }
+[data-feeling="sadness"], [data-feeling="sad"] { --feeling: #72b5ff; --feeling-deep: #5a8dee; --glyph: "☂"; }
 
 /* A star lands on whatever caught it. */
 @keyframes sparkle-catch { 0% { filter: none; } 30% { filter: drop-shadow(0 0 10px #ffe9a8) brightness(1.35); } 100% { filter: none; } }

@@ -56,8 +56,9 @@ test('phrases break at sentences and long clauses, and tags stay with their phra
 test('speech tags are kept for the voice and removed from the text', () => {
   assert.equal(stripSpeechTags('[sigh] Fine. I love it [laughing]'), 'Fine. I love it');
   assert.equal(spokenWithTags('[sigh] Fine [laughing] *wink* [dance]'), '[sigh] Fine wink');
-  assert.equal(voiceStyle('sad', 4), '');
-  assert.equal(voiceStyle('amused', 1), 'relaxed, a little amused');
+  assert.equal(voiceStyle('sadness', 4), '');
+  assert.equal(voiceStyle('joy', 1), 'relaxed, a little happy and warm');
+  assert.equal(voiceStyle('amused', 3), voiceStyle('joy', 3), 'an old family name gets its emotion\'s delivery');
 });
 
 test('a streamed turn tags every chunk with its turn and sequence, and records what was played', async () => {

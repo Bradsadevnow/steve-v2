@@ -1,18 +1,17 @@
 // Steve's memory constellation. Every memory is a star and every link a glittering thread.
 // A gentle physics layout pulls linked memories together, so the sky grows into its own shape
 // as Steve learns. Click a star to light up its links and open its card.
+import { EMOTION_COLORS, feelingOf } from './feelings.js';
+
 export const RELATIONS = {
   explains: { label: 'explains', color: '#8042cb' },
   context_for: { label: 'context for', color: '#2d5bc7' },
   related: { label: 'related to', color: '#237a46' },
 };
-// Each star glows in the color of the reaction Steve had when the memory was made.
-export const REACTION_COLORS = {
-  happy: '#ffd86b', amused: '#ffb27a', excited: '#ff9ef0', surprised: '#ff7ccf', curious: '#7fd4ff',
-  confused: '#a3f0e0', annoyed: '#ff8a73', angry: '#ff5f6d', nervous: '#d9b3ff', sad: '#8fa0ff',
-};
+// Each star glows in the colour of the feeling Steve had when the memory was made.
+export const REACTION_COLORS = Object.fromEntries(Object.entries(EMOTION_COLORS).map(([id, [color]]) => [id, color]));
 const UNTAGGED_COLOR = '#ffa5dc';
-const reactionColor = id => REACTION_COLORS[id] || UNTAGGED_COLOR;
+const reactionColor = id => REACTION_COLORS[feelingOf(id)] || UNTAGGED_COLOR;
 const REPLACED_COLOR = '#f6c780';
 const LABEL_ALL_UNDER = 24;
 const LABEL_LIMIT = 30;

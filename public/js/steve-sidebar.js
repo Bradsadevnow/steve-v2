@@ -1,3 +1,4 @@
+import { feelingLabel } from './feelings.js';
 import { burstFrom, feelingOf } from './sparkle.js';
 import { MoodPrism } from './mood-prism.js';
 import { MoodUniverse } from './mood-universe.js';
@@ -118,7 +119,7 @@ export class SteveSidebar {
     if (turn.trace_reaction) this.appraisal.dataset.feeling = feelingOf(turn.trace_reaction);
     else delete this.appraisal.dataset.feeling;
     this.appraisal.textContent = turn.trace_reaction
-      ? [turn.trace_reaction[0].toUpperCase() + turn.trace_reaction.slice(1),
+      ? [feelingLabel(turn.trace_reaction),
         Number.isFinite(turn.trace_intensity) ? `${turn.trace_intensity}/5` : ''].filter(Boolean).join(' · ')
       : '';
 

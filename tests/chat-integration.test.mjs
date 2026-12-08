@@ -399,7 +399,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const afterBinning = await (await fetch(base + '/api/memory/library')).json();
   assert.equal(afterBinning.memories.find(memory => memory.id === episode.memory.id).recallEligible, false);
   const ledger = await (await fetch(base + '/api/behavior')).json();
-  assert.equal(ledger.families.length, 8);
+  assert.deepEqual(ledger.families.map(family => family.label), ['Joy', 'Excitement', 'Curiosity', 'Anger', 'Anxiety', 'Sadness']);
   assert.equal(ledger.turns.find(turn => turn.id === binMe.traceId).ratings.appraisal, 'needs_work');
   const { exchanges: afterBin } = await (await fetch(base + '/api/training-exchanges')).json();
   assert.deepEqual(afterBin, exchanges);
@@ -457,7 +457,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     })).status, 403);
     await post('/api/pose', { pose: 'neutral' });
     const speakingRoute = base + '/api/stage/speaking?reaction=';
-    for (const reaction of ['amused', 'happy', 'surprised', 'curious', 'confused', 'annoyed', 'nervous', 'sad']) {
+    for (const reaction of ['joy', 'excitement', 'curiosity', 'anger', 'anxiety', 'sadness']) {
       const preview = nextStageEvent(stage, 'stage_delivery', event => event.reaction === reaction);
       assert.deepEqual(await (await fetch(speakingRoute + reaction)).json(), { ok: true, reaction });
       const motion = await preview;
@@ -465,6 +465,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
       assert.equal(motion.durationMs, 4200);
       assert.equal(motion.turnId, undefined, 'a preview does not belong to a chat turn');
     }
+    const legacy = nextStageEvent(stage, 'stage_delivery', event => event.reaction === 'joy');
+    assert.deepEqual(await (await fetch(speakingRoute + 'amused')).json(), { ok: true, reaction: 'joy' }, 'an old Stream Deck name still previews');
+    await legacy;
     assert.equal((await fetch(speakingRoute + 'unknown')).status, 400);
     assert.equal((await fetch(speakingRoute + 'amused', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     for (const cameraPreset of ['full', 'face', 'bust']) {

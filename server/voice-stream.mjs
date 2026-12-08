@@ -1,3 +1,5 @@
+import { reactionFamilyOf } from './reactions.mjs';
+
 // Streams Steve's reply to the stage phrase by phrase while GPT is still writing it.
 // Every phrase and audio chunk carries its turn ID and sequence number. Cancelling a turn stops
 // generation here and playback on the stage. The record keeps what Steve generated apart from
@@ -23,14 +25,13 @@ export function spokenWithTags(text) {
   }).replace(/\*/gu, '').replace(/[ \t]{2,}/gu, ' ').trim();
 }
 
-/** Delivery words for VoxCPM2, from Steve's appraisal. Sad has none: those words made her worse; tags carry it. */
+/** Delivery words for VoxCPM2, from Steve's appraisal. Sadness has none: those words made her worse; tags carry it. */
 const STYLES = {
-  amused: 'amused, trying not to laugh', happy: 'happy and warm, bright', curious: 'curious and leaning in, bright',
-  confused: 'puzzled, a little unsure', surprised: 'surprised and quick', nervous: 'nervous and quick, a little shaky',
-  annoyed: 'flat and annoyed, clipped', excited: 'excited, can barely contain herself', sarcastic: 'dry and sarcastic, deadpan',
+  joy: 'happy and warm, bright', excitement: 'excited, can barely contain herself', curiosity: 'curious and leaning in, bright',
+  anger: 'flat and annoyed, clipped', anxiety: 'nervous and quick, a little shaky', sarcastic: 'dry and sarcastic, deadpan',
 };
 export function voiceStyle(reaction, intensity = 3) {
-  const style = STYLES[reaction];
+  const style = STYLES[reactionFamilyOf(reaction) ?? reaction];
   if (!style) return '';
   return intensity <= 1 ? `relaxed, a little ${style.split(',')[0]}` : style;
 }

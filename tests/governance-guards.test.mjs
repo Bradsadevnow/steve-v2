@@ -311,7 +311,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
     const system = (body.messages ?? body.input)[0].content;
     if (system.startsWith('Appraise how Steve')) {
       appraisals.push(body);
-      const content = JSON.stringify({ reaction: 'amused', secondary_reaction: 'curious', intensity: 4,
+      const content = JSON.stringify({ reaction: 'joy', secondary_reaction: 'curiosity', intensity: 4,
         situation: 'Mock absurdity', keywords: ['tomato dinner', 'salad marketing'] });
       return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { total_tokens: 280 } });
     }
@@ -385,10 +385,10 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.equal(requests[0].body.enable_thinking, undefined);
   assert.equal(requests[0].body.temperature, undefined);
   assert.equal(requests[0].body.max_output_tokens, 24000);
-  assert.match(requests[0].body.input[0].content, /Immediate reaction: amused, 4\/5/);
+  assert.match(requests[0].body.input[0].content, /Immediate reaction: joy, 4\/5/);
   assert.doesNotMatch(requests[0].body.input[0].content, /^- speaking:/m);
   assert.deepEqual(delivered, [{ pose: modelReply.pose, response: modelReply.response, source: 'ai',
-    delivery: { reaction: 'amused', intensity: 4 } }]);
+    delivery: { reaction: 'joy', intensity: 4 } }]);
   assert.equal(appraisals[0].reasoning_effort, 'none');
   assert.equal(played[0].trace.id, turn.traceId);
   assert.deepEqual(played[0].cues.map(cue => cue.id), ['subtle_smirk']);
@@ -396,7 +396,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.deepEqual(events.map(event => event.kind), ['stimulus', 'appraisal', 'recall', 'composition', 'gate', 'reasoning_summary', 'commit']);
   assert.deepEqual(JSON.parse(events[5].data_json), { text: thinkingNote, effort: 'high' });
   assert.equal(JSON.parse(events[4].data_json).rejectedCues.length, 1);
-  assert.equal(JSON.parse(events[1].data_json).secondaryReaction, 'curious');
+  assert.equal(JSON.parse(events[1].data_json).secondaryReaction, 'curiosity');
   assert.deepEqual(JSON.parse(events[2].data_json).keywords, ['tomato dinner', 'salad marketing']);
 
   const quick = await runGovernedTurn({ message: 'One more.', thinking: false });
@@ -428,7 +428,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.deepEqual([...phrased.details[0].matchedWords].sort(), ['laugh', 'tomato']);
   const situated = searchMemories('airplane', { situation: 'Something made Steve laugh' });
   assert.deepEqual(situated.details.map(entry => entry.id), [tagged.id], 'the appraisal’s read of the situation counts as a search phrase');
-  assert.deepEqual(phrased.details[0].reactions.sort(), ['amused', 'curious']);
+  assert.deepEqual(phrased.details[0].reactions.sort(), ['curiosity', 'joy'], 'old saved family names read as today’s emotions');
   const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
   for (let i = 0; i < 12; i++) {
     memory.admitFact({ key: `tomato_${i}`, fact: `Tomato debate alternative ${i}.`, sourceTurnIds: [turn.assistantTurn.id] });
@@ -559,7 +559,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   await runGovernedTurn({ message: 'alright buddy. now can you give me a double take?',
     playPerformance: (cues, trace) => played.push({ cues, trace }) });
   const gesturePrompt = requests.at(-1).body.messages[0].content;
-  assert.match(gesturePrompt, /Immediate reaction: amused, 4\/5/);
+  assert.match(gesturePrompt, /Immediate reaction: joy, 4\/5/);
   const menu = gesturePrompt.split('\n\n---\n\n').find(section => section.startsWith('Gestures by body part\n'));
   const groups = JSON.parse(menu.match(/\n(\{\n[\s\S]*?\n\})\n/)[1]);
   assert.deepEqual(Object.keys(groups), ['head', 'eyes', 'brows', 'authored']);
@@ -572,7 +572,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   selectedCues = [{ id: 'double_take' }];
   await runGovernedTurn({ message: 'What have you got?',
     playPerformance: cues => played.push({ cues }) });
-  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['double_take'], 'Amused appraisal does not block a Surprised cue');
+  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['double_take'], 'A Joy appraisal does not block an Excitement cue');
 
   selectedCues = [{ id: 'eyes_glance_left', holdMs: 1200 }, { id: 'brow_raise', timing: 'together', holdMs: 800 }];
   await runGovernedTurn({ message: 'Glance left and raise your eyebrows together.', playPerformance: cues => played.push({ cues }) });

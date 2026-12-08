@@ -1,12 +1,13 @@
 import { expressionCue, layer } from './expression-cues.mjs';
 
-const disappointed = 'sad.bit_fell_flat';
-const leftOut = 'sad.left_out';
+// Sad moves, regrouped under Sadness.
+const disappointed = 'sadness.bit_fell_flat';
+const leftOut = 'sadness.left_out';
 
 const downcast = { expressions: { sad: 0.67 }, morphs: { Fcl_BRW_Sorrow: 0.46, Fcl_MTH_Down: 0.34 } };
 const heavyFace = { expressions: { sad: 0.84 }, morphs: { Fcl_BRW_Sorrow: 0.57, Fcl_EYE_Close: 0.16 } };
 
-export const SAD_CUES = [
+export const SADNESS_CUES = [
   expressionCue('soft_frown', 'Soft frown', 'Lower the mouth corners and lift the inner brows for a short hold.', 'Quiet', [0.49, 0.73], 1350, [disappointed, leftOut], {
     face: layer(downcast, [0, 0], [0.26, 0.89], [0.68, 1], [0.81, 0.85], [1, 0]),
   }),

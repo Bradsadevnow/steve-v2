@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from './memory.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
+import { parseWithCurrentReactions } from './reactions.mjs';
 
 export const FEEDBACK_CRITERIA = ['appraisal', 'recall', 'expression', 'mood', 'repetition'];
 
@@ -95,12 +96,12 @@ export function getBehaviorPlayback(id) {
   const event = getDb().prepare(`SELECT e.id, e.data_json FROM behavior_events e
     JOIN behavior_turns b ON b.id = e.turn_id
     WHERE b.id = ? AND b.status = 'committed' AND e.kind = 'performance' ORDER BY e.id DESC LIMIT 1`).get(id);
-  return event ? { ...JSON.parse(event.data_json), eventId: event.id } : null;
+  return event ? { ...parseWithCurrentReactions(event.data_json), eventId: event.id } : null;
 }
 
 function serializeEvent(row) {
   const { data_json, ...rest } = row;
-  return { ...rest, data: JSON.parse(data_json) };
+  return { ...rest, data: parseWithCurrentReactions(data_json) };
 }
 
 export function getBehaviorDetail(id) {
@@ -133,7 +134,7 @@ export function listToolReceipts(limit = 20) {
   const rows = getDb().prepare(`SELECT e.id, e.data_json, e.created_at, b.number
     FROM behavior_events e JOIN behavior_turns b ON b.id = e.turn_id
     WHERE e.kind = 'tool' ORDER BY e.id DESC LIMIT ?`).all(n);
-  return rows.map(({ data_json, ...row }) => ({ ...row, ...JSON.parse(data_json) }));
+  return rows.map(({ data_json, ...row }) => ({ ...row, ...parseWithCurrentReactions(data_json) }));
 }
 
 export function getToolReceipt(id) {
@@ -142,7 +143,7 @@ export function getToolReceipt(id) {
     WHERE e.id = ? AND e.kind = 'tool'`).get(Number(id));
   if (!row) return null;
   const { data_json, ...rest } = row;
-  return { ...rest, ...JSON.parse(data_json) };
+  return { ...rest, ...parseWithCurrentReactions(data_json) };
 }
 
 export function listBehaviorTurns({ from, to } = {}) {
@@ -157,7 +158,7 @@ export function listBehaviorTurns({ from, to } = {}) {
     FROM behavior_turns b WHERE b.started_at >= ? AND b.started_at <= ? ORDER BY b.number DESC LIMIT 501`).all(start, end);
   return { families: APPRAISAL_FAMILIES.map(({ id, label }) => ({ id, label })),
     clipped: rows.length > 500, turns: rows.slice(0, 500).map(({ summary_json, playback_json, ratings_lines, ...row }) => ({
-    ...row, ...JSON.parse(summary_json), playback: playback_json ? JSON.parse(playback_json) : null,
+    ...row, ...parseWithCurrentReactions(summary_json), playback: playback_json ? parseWithCurrentReactions(playback_json) : null,
     ratings: Object.assign({}, ...(ratings_lines || '').split('\n').filter(Boolean).map(JSON.parse)),
   })) };
 }

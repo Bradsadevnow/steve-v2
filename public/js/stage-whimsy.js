@@ -38,6 +38,7 @@ import {
   scheduleHarmonyStep,
   scheduleNote,
 } from '../whimsy/schedulers.mjs';
+import { feelingOf } from './feelings.js';
 
 export const WHIMSY_GENRE_LABELS = Object.freeze({
   creature: 'Creature’s own rulebook',
@@ -66,15 +67,12 @@ export const WHIMSY_GENRE_LABELS = Object.freeze({
 });
 
 const DREAM_GENRE_BY_REACTION = Object.freeze({
-  happy: 'vaudeville_waltz',
-  amused: 'vaudeville_waltz',
-  excited: 'vaudeville_waltz',
-  curious: 'gamelan_pelog',
-  surprised: 'gamelan_pelog',
-  nervous: 'gothic_horror',
-  confused: 'gothic_horror',
-  sad: 'modal_drone',
-  annoyed: 'tango_habanera',
+  joy: 'vaudeville_waltz',
+  excitement: 'vaudeville_waltz',
+  curiosity: 'gamelan_pelog',
+  anxiety: 'gothic_horror',
+  sadness: 'modal_drone',
+  anger: 'tango_habanera',
 });
 
 const SPELL_FILES = [
@@ -92,7 +90,7 @@ const SPELL_FILES = [
 const DUCK_RATIO = 0.28;
 
 export function dreamGenreForReaction(reaction) {
-  const family = String(reaction || '').split('.')[0].trim().toLowerCase();
+  const family = feelingOf(reaction);
   return DREAM_GENRE_BY_REACTION[family] || 'silent_film_lydian';
 }
 

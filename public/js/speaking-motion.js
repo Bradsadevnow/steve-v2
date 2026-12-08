@@ -1,14 +1,14 @@
+import { feelingOf } from './feelings.js';
+
 // Tempo is in beats per second. The other values are rotations in degrees.
 const PROFILES = new Map(Object.entries({
   neutral:   { tempo: 0.48, nod: 1.8, tilt: 0.6,  lean: 0.5,  hands: 5 },
-  happy:     { tempo: 0.53, nod: 2.4, tilt: -0.9, lean: 1.2,  hands: 7 },
-  amused:    { tempo: 0.55, nod: 2.8, tilt: 2.2,  lean: -0.8, hands: 6 },
-  surprised: { tempo: 0.52, nod: 3.2, tilt: 0.5,  lean: -2,   hands: 7 },
-  curious:   { tempo: 0.42, nod: 1.9, tilt: -2,   lean: 2.3,  hands: 4.5 },
-  confused:  { tempo: 0.43, nod: 1.4, tilt: 3,    lean: -0.5, hands: 4 },
-  annoyed:   { tempo: 0.48, nod: 2.1, tilt: -0.3, lean: 1,    hands: 2.8 },
-  nervous:   { tempo: 0.58, nod: 1.5, tilt: -0.7, lean: -1.2, hands: 2.5 },
-  sad:       { tempo: 0.34, nod: 1.1, tilt: 1,    lean: 1.7,  hands: 1.6 },
+  joy:        { tempo: 0.54, nod: 2.6, tilt: 0.6,  lean: 0.2,  hands: 6.5 },
+  excitement: { tempo: 0.56, nod: 3.2, tilt: 0.5,  lean: -1.2, hands: 7.5 },
+  curiosity:  { tempo: 0.42, nod: 1.8, tilt: -1.6, lean: 1.8,  hands: 4.5 },
+  anger:      { tempo: 0.48, nod: 2.1, tilt: -0.3, lean: 1,    hands: 2.8 },
+  anxiety:    { tempo: 0.58, nod: 1.5, tilt: -0.7, lean: -1.2, hands: 2.5 },
+  sadness:    { tempo: 0.34, nod: 1.1, tilt: 1,    lean: 1.7,  hands: 1.6 },
 }));
 const ATTACK_MS = 320;
 const RELEASE_MS = 440;
@@ -39,7 +39,7 @@ export class SpeakingMotion {
     if (!open && (!Number.isFinite(durationMs) || durationMs <= 0)) return;
     const active = this.sample(now, this.lastEnergy);
     this.previous = active ? this.bones.map(name => [...active[name]]) : null;
-    this.profile = PROFILES.get(reaction) ?? PROFILES.get('neutral');
+    this.profile = PROFILES.get(feelingOf(reaction)) ?? PROFILES.get('neutral');
     this.strength = Number.isFinite(intensity) ? 0.5 + clamp(intensity, 1, 5) * 0.16 : 0.82;
     this.startedAt = now;
     this.endsAt = open ? Infinity : now + durationMs;
