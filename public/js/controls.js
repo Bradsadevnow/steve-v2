@@ -116,7 +116,7 @@ const libraryFilter = Object.fromEntries(['search', 'date', 'reaction', 'activit
 let library = [];
 let libraryRequest = 0;
 let recallWindow;
-let memoryLinks = { links: [], merges: [], replaced: [], findingLinks: false };
+let memoryLinks = { links: [], merges: [], replaced: [], findingLinks: false, linkPass: null };
 
 // Affect & Receipts
 const affectMoodLabel = document.getElementById('affect-mood-label');
@@ -873,7 +873,7 @@ async function reloadMemory() {
     if (version !== libraryRequest) return;
     library = data.memories;
     recallWindow = data.recallWindow;
-    memoryLinks = { links: data.links || [], merges: data.merges || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks) };
+    memoryLinks = { links: data.links || [], merges: data.merges || [], replaced: data.replaced || [], findingLinks: Boolean(data.findingLinks), linkPass: data.linkPass || null };
     const aboutSteve = library.filter(item => item.about === 'steve').length;
     factsCount.textContent = `${library.length - aboutSteve} about you · ${aboutSteve} about Steve`;
     for (const [key, options] of [

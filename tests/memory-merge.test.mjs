@@ -123,3 +123,45 @@ test('a merged chat memory keeps every reaction tag and adds the feelings of the
   assert.deepEqual(memoryFeelings({ reactions: ['anger'], affect_json: JSON.stringify(mood(0.8, 0.05)) }).feelings, ['anger'],
     'an unmerged chat memory still shows only its reactions');
 });
+
+test('Find links & merges looks at every unlinked memory in batches, then across the whole library', async (t) => {
+  const root = makeTempWorkspace();
+  const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const links = await load('memory-links');
+  const previousKey = process.env.STEVE_OPENAI_API_KEY;
+  process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.STEVE_OPENAI_API_KEY;
+    else process.env.STEVE_OPENAI_API_KEY = previousKey;
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const ids = Array.from({ length: 45 }, (_, i) => memory.admitFact({ key: `thing_${i}`, fact: `The user collects thing number ${i}.` }).id);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const sent = JSON.parse(JSON.parse(options.body).messages[1].content);
+    calls.push(sent.focus || null);
+    const reply = calls.length === 1 ? { links: [{ from: sent.focus[0], to: sent.focus[1], relation: 'related', strength: 3, reason: 'Collections.' }],
+      merges: [{ ids: [sent.focus[2], sent.focus[3]], fact: 'The user collects things.', reason: 'Same.' }] } : { links: [], merges: [] };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: 'stop' }] });
+  });
+  const waitDone = async () => { while (links.linkPassStatus()?.running) await new Promise(resolve => setTimeout(resolve, 5)); return links.linkPassStatus(); };
+
+  let finished = null;
+  const started = links.startLinkPass({ onDone: status => { finished = status; } });
+  assert.deepEqual([started.running, started.total, started.whole], [true, 45, false]);
+  assert.equal(links.startLinkPass().busy, true, 'a second press while it runs does not start another');
+  const done = await waitDone();
+  assert.deepEqual([done.done, done.added, done.merges, done.error], [45, 1, 1, undefined]);
+  assert.deepEqual(calls.map(focus => focus.length), [40, 5], 'unlinked memories go 40 at a time');
+  assert.equal(new Set(calls.flat()).size, 45);
+  assert.equal(finished.running, false);
+  assert.equal(links.unlinkedMemoryIds().length, 0);
+
+  const again = links.startLinkPass();
+  assert.equal(again.whole, true, 'with nothing unlinked, it looks across the whole library');
+  await waitDone();
+  assert.equal(calls.at(-1), null);
+  assert.ok(ids.length);
+});

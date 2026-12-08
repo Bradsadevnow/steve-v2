@@ -324,6 +324,51 @@ export async function linkAfterReview(proposalId, { prepare } = {}) {
   }
 }
 
+/**
+ * Find links & merges, from the Memory map. Runs in the background: every memory the finder
+ * hasn't looked at yet, MAX_FOCUS at a time, each batch with its likeliest partners; when every
+ * memory has been looked at, one pass across the newest 150 instead. Nothing is approved here.
+ * `linkPassStatus()` reports progress; `onDone` runs when it ends.
+ */
+let pass = null;
+export const linkPassStatus = () => (pass ? { ...pass } : null);
+
+export function startLinkPass({ onDone } = {}) {
+  if (pass?.running || suggesting) return { busy: true, ...linkPassStatus() };
+  if (!getOpenAiConfig()) throw new Error('Configure Steve’s GPT connection before finding links.');
+  const unlinked = unlinkedMemoryIds();
+  pass = { running: true, total: unlinked.length, done: 0, added: 0, merges: 0, whole: !unlinked.length, startedAt: new Date().toISOString() };
+  const current = pass;
+  (async () => {
+    try {
+      if (current.whole) {
+        const result = await suggestMemoryLinks({ source: 'manual' });
+        current.added += result.added || 0;
+        current.merges += result.merges || 0;
+        return;
+      }
+      while (true) {
+        const batch = unlinkedMemoryIds().slice(0, MAX_FOCUS);
+        if (!batch.length) break;
+        const result = await suggestMemoryLinks({ focusIds: batch, source: 'manual' });
+        if (result.busy) throw new Error('Steve was already finding links. Try again in a moment.');
+        current.added += result.added || 0;
+        current.merges += result.merges || 0;
+        current.done = Math.min(current.total, current.done + batch.length);
+        // Every batch is marked as looked at; stop rather than loop if that ever fails.
+        if (unlinkedMemoryIds().includes(batch[0])) break;
+      }
+    } catch (error) {
+      current.error = error.message;
+    } finally {
+      current.running = false;
+      current.finishedAt = new Date().toISOString();
+      try { onDone?.(linkPassStatus()); } catch { /* the pass is finished either way */ }
+    }
+  })();
+  return linkPassStatus();
+}
+
 /** Approve or dismiss a suggested link. */
 export function reviewMemoryLink(id, decision) {
   if (!['approved', 'dismissed'].includes(decision)) throw new Error('Choose approve or dismiss.');

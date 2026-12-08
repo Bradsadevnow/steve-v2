@@ -860,6 +860,10 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 }
 .memory-link-row.is-pending { border-style: dashed; border-left-style: solid; background: #1d1527; }
 .memory-link-row.is-replaced { --relation: #f6c780; }
+.memory-find-links { white-space: nowrap; box-shadow: 0 0 14px #ff9fe044; }
+.memory-find-links.is-busy { animation: memory-find-shimmer 1.6s ease-in-out infinite; }
+@keyframes memory-find-shimmer { 50% { box-shadow: 0 0 22px #ff9fe0aa, 0 0 6px #c9a6ff88; filter: brightness(1.15); } }
+@media (prefers-reduced-motion: reduce) { .memory-find-links.is-busy { animation: none; } }
 .memory-link-row.is-merge {
   --relation: #ff9fe0;
   background: linear-gradient(135deg, #2a1530, #1d1527 60%);

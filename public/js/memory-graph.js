@@ -231,7 +231,7 @@ export class MemoryGraph {
     this.camera = { x: 0, y: 0, scale: 1, tx: 0, ty: 0, tscale: 1, manual: false };
     this.ui = Object.fromEntries([
       'sky', 'sky-canvas', 'sky-hint', 'reaction-legend', 'popup', 'fit', 'zoom-in', 'zoom-out', 'view-map', 'view-list', 'status',
-      'link-review', 'link-list', 'link-status',
+      'link-review', 'link-list', 'link-status', 'find-links',
     ].map(id => [id, document.getElementById(`memory-${id}`)]));
     this.list = document.getElementById('facts-list');
     this.canvas = this.ui['sky-canvas'];
@@ -253,6 +253,7 @@ export class MemoryGraph {
         this.syncLoop();
       });
     }
+    this.ui['find-links']?.addEventListener('click', () => this.findLinks());
     this.ui.fit.addEventListener('click', () => this.fit(true));
     this.ui['zoom-in'].addEventListener('click', () => this.zoom(1.3));
     this.ui['zoom-out'].addEventListener('click', () => this.zoom(1 / 1.3));
@@ -274,7 +275,7 @@ export class MemoryGraph {
     this.syncLoop();
   }
 
-  setLibrary({ items, all, links = [], merges = [], replaced = [], recallWindow, findingLinks = false }) {
+  setLibrary({ items, all, links = [], merges = [], replaced = [], recallWindow, findingLinks = false, linkPass = null }) {
     const approvedBefore = this.seenLinks;
     this.items = items;
     this.all = all;
@@ -314,7 +315,7 @@ export class MemoryGraph {
       this.selected = this.mergedInto;
       this.mergedInto = null;
     }
-    if (findingLinks) this.ui['link-status'].textContent = 'Steve is looking for links…';
+    this.showLinkPass(linkPass, findingLinks);
     this.draw();
     if (!this.camera.manual) this.fit(added === all.length);
     this.syncLoop();
@@ -363,7 +364,7 @@ export class MemoryGraph {
     this.ui['sky-hint'].textContent = !this.all.length ? 'Steve’s sky fills in as you approve memories.'
       : filtered && !this.items.length ? 'No memories match these filters.'
         : this.links.length ? 'Click a star to see its links. Drag to move around, pinch or Ctrl+scroll to zoom.'
-          : 'No links yet. Consolidate to let Steve suggest some.';
+          : 'No links yet. Press ✦ Find links & merges to let Steve suggest some.';
     this.renderLegend();
     this.renderList();
     this.renderReview();
@@ -638,6 +639,51 @@ export class MemoryGraph {
 
   unlink(link) {
     return this.request(`/api/memory/links/${link.id}`, 'DELETE');
+  }
+
+  // ✦ Find links & merges: start the background pass, then follow it until it's done.
+  async findLinks() {
+    const button = this.ui['find-links'];
+    if (button) button.disabled = true;
+    this.ui['link-status'].textContent = 'Steve is looking through his memories…';
+    const data = await this.request('/api/memory/links/find', 'POST', null, message => {
+      this.ui['link-status'].textContent = message;
+      if (button) button.disabled = false;
+    });
+    if (data && !this.reduced) this.sparkleSky(40);
+  }
+
+  showLinkPass(pass, findingLinks) {
+    const button = this.ui['find-links'];
+    const status = this.ui['link-status'];
+    clearTimeout(this.passTimer);
+    if (pass?.running || findingLinks) {
+      if (button) { button.disabled = true; button.classList.add('is-busy'); }
+      status.textContent = pass?.running && !pass.whole && pass.total
+        ? `Steve is looking for links and merges… ${pass.done} of ${pass.total} memories`
+        : 'Steve is looking for links and merges…';
+      this.passTimer = setTimeout(() => this.reload(), 2500);
+      this.wasFinding = true;
+      return;
+    }
+    if (button) { button.disabled = false; button.classList.remove('is-busy'); }
+    if (!this.wasFinding || !pass) return;
+    this.wasFinding = false;
+    if (pass.error) { status.textContent = pass.error; return; }
+    const found = [pass.added && `${pass.added} ${pass.added === 1 ? 'link' : 'links'}`, pass.merges && `${pass.merges} ${pass.merges === 1 ? 'merge' : 'merges'}`].filter(Boolean);
+    status.textContent = found.length ? `Steve found ${found.join(' and ')} to review below.` : 'Steve looked, and found nothing new worth linking or merging.';
+    if (found.length) this.sparkleSky(60);
+  }
+
+  // A shower of sparkles across the sky.
+  sparkleSky(count) {
+    if (this.reduced || !this.nodes.size) return;
+    const nodes = [...this.nodes.values()];
+    for (let index = 0; index < 8; index++) {
+      const node = nodes[Math.floor(Math.random() * nodes.length)];
+      this.burst(node.x, node.y, Math.ceil(count / 8));
+    }
+    this.syncLoop();
   }
 
   async reviewMerge(merge, decision) {
