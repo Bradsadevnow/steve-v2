@@ -56,7 +56,7 @@ export const SPEC = {
   // `player` is Steve's own music deck. `whimsy` is his stage bed music engine.
   // `web` and `youtube` are read-only labels (edge explorers name them as `what`;
   // no verb writes them).
-  state_scope: ['player/*', 'whimsy/*', 'web', 'youtube', 'prank'],
+  state_scope: ['player/*', 'whimsy/*', 'stage/*', 'web', 'youtube', 'prank'],
 
   groups: { crew: {} },
   principals: {
@@ -71,7 +71,7 @@ export const SPEC = {
   policy: [
     {
       id: 'steve-day-to-day', effect: 'allow', to: ['group:crew'],
-      verbs: ['web_search', 'rickroll'],
+      verbs: ['web_search', 'rickroll', 'stage_set', 'stage_prop', 'stage_clear'],
     },
   ],
 
@@ -110,6 +110,24 @@ export const SPEC = {
     rickroll: {
       label: 'Rickroll Brad (a rare prank; at most once an hour)', permitted: true, writes: false,
       what: 'prank', args: {},
+    },
+
+    stage_set: {
+      label: 'Switch the 3D Blender room set on stage', permitted: true, writes: true,
+      what: 'stage/scene', args: {
+        set_id: { type: 'str', pattern: '.*\\S.*', max_len: 80 },
+      },
+    },
+    stage_prop: {
+      label: 'Spawn a 3D Unicorn Warehouse prop onto the stage (optionally on an Anchor_*)', permitted: true, writes: true,
+      what: 'stage/scene', args: {
+        prop_id: { type: 'str', pattern: '.*\\S.*', max_len: 80 },
+        anchor: { type: 'str', pattern: '.*\\S.*', max_len: 80, optional: true },
+      },
+    },
+    stage_clear: {
+      label: 'Clear all spawned 3D props from the stage', permitted: true, writes: true,
+      what: 'stage/scene', args: {},
     },
 
     youtube_lookup: {
@@ -164,6 +182,7 @@ export const SPEC = {
  */
 import { webSearch } from './web-search.mjs';
 import { commonsImage } from './wikimedia.mjs';
+import { UW_PROP_CATALOG, UW_SET_CATALOG } from '../stage-props.mjs';
 
 export const RICKROLL = Object.freeze({ video_id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up' });
 
@@ -199,6 +218,15 @@ export const TOOLMETA = {
   whimsy_play: { kind: 'act_reversible', source: null },
   whimsy_stop: { kind: 'act_reversible', source: null },
   whimsy_volume: { kind: 'act_reversible', source: null },
+  stage_set: {
+    kind: 'act_reversible', source: null,
+    hint: `Available sets: ${UW_SET_CATALOG.map((s) => `${s.id} (${s.name})`).join(', ')}.`,
+  },
+  stage_prop: {
+    kind: 'act_reversible', source: null,
+    hint: `Props: ${UW_PROP_CATALOG.map((p) => p.id).join(', ')}. Break room anchors: Anchor_TableCenter, Anchor_TableLeft, Anchor_TableRight, Anchor_BackWallBanner, Anchor_BulletinBoard, Anchor_CounterLeft, Anchor_CounterRight, Anchor_MicrowaveTop, Anchor_FloorApronFront, Anchor_FloorApronRight.`,
+  },
+  stage_clear: { kind: 'act_reversible', source: null },
 };
 
 /** Fresh canonical tool state. In-memory for now; persisted under data/ later. */
@@ -206,11 +234,13 @@ export function seed() {
   return {
     player: { deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 } },
     whimsy: { bed: { playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true, updatedAt: 0 } },
+    stage: { scene: { set_id: 'hostage_studio', props: [] } },
   };
 }
 
 const deck = (state) => state.player.deck;
 const whimsy = (state) => state.whimsy.bed;
+const stageScene = (state) => state.stage.scene;
 
 /** The verbs. Plain functions over canonical state; only the gate may call them.
  * None validates anything — the gate already did. Each reversible write returns
@@ -281,5 +311,25 @@ export const VERBS = {
     w.volume = a.level;
     w.updatedAt = Date.now();
     return { volume: w.volume, undo };
+  },
+
+  stage_set: (state, what, a) => {
+    const s = stageScene(state);
+    const undo = { set_id: s.set_id };
+    s.set_id = a.set_id.trim();
+    return { set_id: s.set_id, undo };
+  },
+  stage_prop: (state, what, a) => {
+    const s = stageScene(state);
+    const undo = { props: [...s.props] };
+    const entry = { prop_id: a.prop_id.trim(), anchor: a.anchor ? a.anchor.trim() : null };
+    s.props = [...s.props.filter((p) => p.prop_id !== entry.prop_id), entry];
+    return { ...entry, undo };
+  },
+  stage_clear: (state) => {
+    const s = stageScene(state);
+    const undo = { props: [...s.props] };
+    s.props = [];
+    return { cleared: true, undo };
   },
 };

@@ -14,6 +14,7 @@ const chatOverlay = document.getElementById('chat-overlay');
 const captionBar = document.getElementById('caption-bar');
 const steveSpeech = document.getElementById('steve-speech');
 const movementOverlay = document.getElementById('stage-movement');
+const cardOverlay = document.getElementById('stage-card-overlay');
 const voiceButton = document.getElementById('stage-voice-button');
 const stageAudio = document.getElementById('stage-voice-audio');
 
@@ -341,7 +342,15 @@ function connectWebSocket() {
       runtime.setCatalog(msg.poses, false);
       if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];
+      if (msg.stageSet?.url) {
+        void runtime.loadStageSet(msg.stageSet.url).catch(err => console.warn('Set load:', err));
+      }
       applyState(msg.state, 'init');
+      if (Array.isArray(msg.stageProps)) {
+        for (const prop of msg.stageProps) {
+          void runtime.loadStageProp(prop.propId, prop.url, prop).catch(err => console.warn('Prop load:', err));
+        }
+      }
       if (avatarLoaded) {
         setStatus(`Live · ${msg.state?.activePose || 'neutral'}`, 'live', true);
       }
@@ -435,6 +444,43 @@ function connectWebSocket() {
     }
     if (msg.type === 'guest_performance' && avatarLoaded) {
       runtime.guest?.timeline.play(msg, performance.now());
+      return;
+    }
+    if (msg.type === 'stage_set' && msg.stageSet?.url) {
+      void runtime.loadStageSet(msg.stageSet.url)
+        .catch(err => setStatus(`Set load failed: ${err.message}`, 'error', false));
+      return;
+    }
+    if (msg.type === 'stage_prop') {
+      if (msg.action === 'clear') {
+        runtime.clearStageProps();
+      } else if (msg.action === 'remove' && msg.propId) {
+        runtime.unloadStageProp(msg.propId);
+      } else if (msg.prop?.propId && msg.prop?.url) {
+        void runtime.loadStageProp(msg.prop.propId, msg.prop.url, msg.prop)
+          .catch(err => setStatus(`Prop load failed: ${err.message}`, 'error', false));
+      }
+      return;
+    }
+    if (msg.type === 'stage_card') {
+      if (!cardOverlay) return;
+      if (!msg.card?.prompt) {
+        cardOverlay.hidden = true;
+        cardOverlay.innerHTML = '';
+        return;
+      }
+      cardOverlay.innerHTML = '';
+      const black = document.createElement('div');
+      black.className = 'stage-card-black';
+      black.textContent = msg.card.prompt;
+      cardOverlay.append(black);
+      if (msg.card.played) {
+        const white = document.createElement('div');
+        white.className = 'stage-card-white';
+        white.textContent = msg.card.played;
+        cardOverlay.append(white);
+      }
+      cardOverlay.hidden = false;
       return;
     }
     if (msg.type === 'stage_voice_audio') {

@@ -16,6 +16,7 @@
         <nav class="workspace-nav" aria-label="Cockpit views">
           <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
           <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
+          <button type="button" class="view-btn" data-view="cards" aria-pressed="false" aria-controls="cards-panel"><span class="sticker sticker-starters"><span>Cards</span></span></button>
           <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Stage</span></span></button>
           <button type="button" class="view-btn" data-view="memory-dreams" aria-pressed="false" aria-controls="memory-dreams-panel" aria-label="Memory">
             <span class="sticker sticker-memory"><span>Memory</span></span>
@@ -483,6 +484,56 @@
       </section>
       </section>
 
+      <section id="cards-panel" class="settings cards-page" aria-labelledby="cards-title" hidden>
+        <header class="cards-head">
+          <div>
+            <h1 id="cards-title">Cards</h1>
+            <p id="cards-round" class="subtext">No active round</p>
+          </div>
+          <div class="row cards-controls-bar">
+            <select id="cards-pack" aria-label="Card pack">
+              <option value="all">All cards</option>
+              <option value="uw">Unicorn Warehouse</option>
+              <option value="standard">Standard</option>
+            </select>
+            <button id="cards-draw-btn" class="btn primary sm" type="button">Draw Black Card</button>
+            <button id="cards-redraw-btn" class="btn quiet sm" type="button" disabled>Redraw hand</button>
+            <button id="cards-clear-stage-btn" class="btn quiet sm" type="button" disabled>Clear stage</button>
+          </div>
+        </header>
+        <p id="cards-status" class="subtext" role="status"></p>
+        <div class="cards-tabletop">
+          <button id="cards-deck-stack" class="cards-deck-stack" type="button" title="Draw Black Card">
+            <img src="/assets/uw/unicorn-mascot.webp" alt="" class="cards-deck-emblem" />
+            <span class="cards-deck-label">Draw Black</span>
+          </button>
+          <article class="cards-black-card" aria-label="Black prompt card">
+            <span class="cards-tag">Black Prompt</span>
+            <img id="cards-black-art" class="cards-card-art" alt="" hidden />
+            <p id="cards-black-prompt">Click the deck or “Draw Black Card” to start.</p>
+          </article>
+          <article class="cards-played-slot" aria-label="Your played card">
+            <span class="cards-tag">Your Card</span>
+            <img id="cards-played-art" class="cards-card-art" alt="" hidden />
+            <p id="cards-played-card" data-empty="true">Slap a White card from your hand below.</p>
+          </article>
+          <article class="cards-steve-card" aria-label="Steve's reaction">
+            <span class="cards-tag">Steve</span>
+            <p id="cards-steve-reply" class="cards-steve-reply">Waiting for the deal…</p>
+          </article>
+        </div>
+        <section class="cards-hand-section" aria-label="Your hand">
+          <div class="row" style="justify-content: space-between; align-items: center;">
+            <span class="field-label">Your Hand (click a card to play)</span>
+            <form id="cards-custom-form" class="row">
+              <input id="cards-custom-input" type="text" maxlength="200" placeholder="Or write your own White card…" aria-label="Custom white card" />
+              <button class="btn sm quiet" type="submit">Play custom</button>
+            </form>
+          </div>
+          <div id="cards-hand" class="cards-hand-grid"></div>
+        </section>
+      </section>
+
       <section id="reactions-panel" class="settings reactions-page" aria-labelledby="reactions-title" hidden>
         <div class="reactions-header">
           <h1 id="reactions-title">Stage</h1>
@@ -548,6 +599,33 @@
                 <label class="toggle"><span>Pose effects</span><input id="toggle-vfx" type="checkbox" checked /></label>
               </fieldset>
             </div>
+          </div>
+        </details>
+        <details id="stage-props-sheet" class="reaction-sheet stage-controls-sheet" open>
+          <summary class="tools-deck-head">
+            <span class="tools-deck-title-wrap">
+              <span class="field-label">Blender sets &amp; props</span>
+            </span>
+            <span id="stage-props-summary" class="subtext">Set &amp; anchored props</span>
+          </summary>
+          <div class="stage-controls-body">
+            <div class="row" style="flex-wrap: wrap; gap: 0.5rem; align-items: end;">
+              <label class="settings-field" style="min-width: 12rem;">
+                <span>Set</span>
+                <select id="stage-set-select"></select>
+              </label>
+              <label class="settings-field" style="min-width: 14rem;">
+                <span>Prop</span>
+                <select id="stage-prop-select"></select>
+              </label>
+              <label class="settings-field" style="min-width: 12rem;">
+                <span>Anchor</span>
+                <select id="stage-anchor-select"></select>
+              </label>
+              <button id="stage-prop-spawn" type="button" class="btn primary sm">+ Spawn prop</button>
+              <button id="stage-prop-clear" type="button" class="btn quiet sm">Clear props</button>
+            </div>
+            <div id="stage-active-props" class="row" style="flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;"></div>
           </div>
         </details>
         <div class="reaction-workspace">

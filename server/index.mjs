@@ -43,12 +43,22 @@ import { getPremiseDeckConfig, savePremiseDeckConfig } from './premise-deck.mjs'
 import { getStarterDeckConfig, saveStarterDeckConfig } from './starter-deck.mjs';
 import { createStageSpeech } from './speech.mjs';
 import { createVoiceEngine } from './voice-engine.mjs';
+import {
+  UW_PROP_CATALOG,
+  UW_SET_CATALOG,
+  clearStageProps,
+  getActiveStageSet,
+  listActiveStageProps,
+  removeStageProp,
+  setActiveStageSet,
+  spawnStageProp,
+} from './stage-props.mjs';
 import { createVoiceStream, stripSpeechTags } from './voice-stream.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { reactionCatalog } from './reactions.mjs';
 import { createStagePerformance } from './stage-performance.mjs';
 import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommittedBehaviorTurn, listBehaviorTurns, listToolReceipts, recordBehaviorEvent, recoverBehaviorTurns, saveBehaviorFeedback } from './behavior.mjs';
-import { applyDeckAction, applyWhimsyAction, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
+import { applyDeckAction, applyWhimsyAction, onStageAssetChange, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 import { addMemoryLink, isSuggestingLinks, linkAfterReview, listMemoryLinks, listReplacedMemories, removeMemoryLink, reviewMemoryLink } from './memory-links.mjs';
 
@@ -129,6 +139,7 @@ const MIME_TYPES = {
   '.vrma': 'model/gltf-binary',
   '.glb': 'model/gltf-binary',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.lol': 'text/plain; charset=utf-8',
@@ -1128,6 +1139,20 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const activity = changeActivity({ activityId: body.activity_id, action: body.action,
         payload: body.payload, end: body.end === true, expectedContextId: body.expected_context_id });
+      if (body.end === true || (activity?.activity_id === 'card_round' && body.action === 'clear_stage')) {
+        broadcast({ type: 'stage_card', card: null });
+      } else if (activity?.activity_id === 'card_round' && activity.context?.data?.prompt) {
+        const d = activity.context.data;
+        broadcast({
+          type: 'stage_card',
+          card: {
+            round: d.round || 1,
+            prompt: d.prompt,
+            promptArt: d.prompt_art || null,
+            played: d.played?.user || null,
+          },
+        });
+      }
       broadcastBrain();
       return sendJson(res, 200, { ok: true, activity, brain: getBrainSnapshot() });
     } catch (err) {
@@ -1179,6 +1204,46 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       updateStageSettings(body);
       return sendJson(res, 200, { ok: true, stage: state.stage });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'GET' && pathname === '/api/stage/sets') {
+    return sendJson(res, 200, { ok: true, catalog: UW_SET_CATALOG, active: getActiveStageSet() });
+  }
+  if (req.method === 'POST' && pathname === '/api/stage/sets') {
+    try {
+      const body = await readJsonBody(req);
+      const nextSet = setActiveStageSet(body.setId || body.nodeId || body.name);
+      if (!nextSet) return sendJson(res, 404, { ok: false, error: 'Unknown stage set.' });
+      broadcast({ type: 'stage_set', stageSet: nextSet });
+      return sendJson(res, 200, { ok: true, stageSet: nextSet });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
+    }
+  }
+  if (req.method === 'GET' && pathname === '/api/stage/props') {
+    return sendJson(res, 200, { ok: true, catalog: UW_PROP_CATALOG, active: listActiveStageProps() });
+  }
+  if (req.method === 'POST' && pathname === '/api/stage/props') {
+    try {
+      const body = await readJsonBody(req);
+      const action = String(body.action || 'spawn').toLowerCase();
+      if (action === 'clear') {
+        clearStageProps();
+        broadcast({ type: 'stage_prop', action: 'clear' });
+        return sendJson(res, 200, { ok: true, active: listActiveStageProps() });
+      }
+      if (action === 'remove') {
+        const removed = removeStageProp(body.propId || body.nodeId || body.name);
+        if (!removed) return sendJson(res, 404, { ok: false, error: 'Prop is not active on stage.' });
+        broadcast({ type: 'stage_prop', action: 'remove', propId: removed });
+        return sendJson(res, 200, { ok: true, propId: removed, active: listActiveStageProps() });
+      }
+      const prop = spawnStageProp(body.propId || body.nodeId || body.name, body);
+      if (!prop) return sendJson(res, 404, { ok: false, error: 'Unknown stage prop.' });
+      broadcast({ type: 'stage_prop', action: 'spawn', prop });
+      return sendJson(res, 200, { ok: true, prop, active: listActiveStageProps() });
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body.' });
     }
@@ -1258,6 +1323,26 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws' });
 onWhimsyChange((whimsy) => broadcast({ type: 'whimsy_state', whimsy }));
 
+onStageAssetChange((receipt) => {
+  const verb = receipt?.claim?.verb;
+  const args = receipt?.claim?.args || {};
+  if (verb === 'stage_set') {
+    const nextSet = setActiveStageSet(args.set_id);
+    if (nextSet) {
+      updateStageSettings({ background: 'room' });
+      broadcast({ type: 'stage_set', stageSet: nextSet });
+    }
+  } else if (verb === 'stage_prop') {
+    const prop = spawnStageProp(args.prop_id, { anchor: args.anchor });
+    if (prop) {
+      broadcast({ type: 'stage_prop', action: 'spawn', prop });
+    }
+  } else if (verb === 'stage_clear') {
+    clearStageProps();
+    broadcast({ type: 'stage_prop', action: 'clear' });
+  }
+});
+
 wss.on('connection', (ws) => {
   ws.role = 'unknown';
   clients.add(ws);
@@ -1269,6 +1354,8 @@ wss.on('connection', (ws) => {
       modelCatalog: getModelFacingCatalog(),
       reactions: reactionCatalog(),
       state,
+      stageSet: getActiveStageSet(),
+      stageProps: listActiveStageProps(),
       brain: getBrainSnapshot(),
       clients: getClientCounts(),
     }),

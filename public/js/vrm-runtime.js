@@ -57,7 +57,7 @@ const CAMERA_PRESETS = {
   face: { yOffset: 0.105, distance: 0.78, fov: 29 },
   bust: { yOffset: -0.01, distance: 1.24, fov: 30 },
   waist: { yOffset: -0.24, distance: 1.82, fov: 32 },
-  full: { yOffset: -0.60, distance: 3.18, fov: 35 },
+  full: { yOffset: -0.48, distance: 3.55, fov: 36 },
 };
 
 const DEG2RAD = Math.PI / 180;
@@ -134,6 +134,11 @@ export class SteveStageRuntime {
     this.headWorldY = 1.45;
     this.stageSetGroup = null;
     this.stageSetPromise = null;
+    this.stageSetUrl = '/models/hostage_studio.glb';
+    this.stageAnchors = new Map();
+    this.stageProps = new Map();
+    this.stagePropSpecs = new Map();
+    this.propCache = new Map();
     this.onAirGlowMaterial = null;
     this.mixer = null;
     this.vrmaCache = new Map();
@@ -584,12 +589,43 @@ export class SteveStageRuntime {
   async ensureStageSetLoaded() {
     if (this.stageSetGroup) return this.stageSetGroup;
     if (this.stageSetPromise) return this.stageSetPromise;
+    return this.loadStageSet(this.stageSetUrl);
+  }
+
+  indexStageAnchors(root) {
+    this.stageAnchors.clear();
+    if (!root) return;
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      if (obj.name && obj.name.startsWith('Anchor_')) {
+        this.stageAnchors.set(obj.name, obj);
+      }
+    });
+  }
+
+  resolveStageAnchor(anchorName) {
+    if (!anchorName) return null;
+    const key = anchorName.startsWith('Anchor_') ? anchorName : `Anchor_${anchorName}`;
+    return this.stageAnchors.get(key) || null;
+  }
+
+  async loadStageSet(url = '/models/hostage_studio.glb') {
+    const targetUrl = url || '/models/hostage_studio.glb';
+    if (this.stageSetGroup && this.stageSetUrl === targetUrl) return this.stageSetGroup;
+    this.stageSetUrl = targetUrl;
+
+    if (this.stageSetGroup) {
+      this.scene.remove(this.stageSetGroup);
+      this.stageSetGroup = null;
+      this.stageAnchors.clear();
+      this.onAirGlowMaterial = null;
+    }
 
     this.stageSetPromise = this.setLoader
-      .loadAsync('/models/hostage_studio.glb')
+      .loadAsync(targetUrl)
       .then((gltf) => {
         const root = gltf.scene;
-        root.name = 'HostageStudioSet';
+        root.name = `StageSet_${targetUrl.split('/').pop()}`;
         root.visible = this.stageSettings.background === 'room';
         root.traverse((obj) => {
           if (obj.isMesh && obj.name === 'Hostage_OnAirSign_Glow' && obj.material) {
@@ -597,22 +633,52 @@ export class SteveStageRuntime {
             this.onAirGlowMaterial = obj.material;
           }
         });
-        const neonBounce = new THREE.PointLight(0xff4fd8, 1.15, 4.5);
-        neonBounce.position.set(0.35, 1.55, -0.82);
-        root.add(neonBounce);
+        if (targetUrl.includes('hostage_studio')) {
+          const neonBounce = new THREE.PointLight(0xff4fd8, 1.15, 4.5);
+          neonBounce.position.set(0.35, 1.55, -0.82);
+          root.add(neonBounce);
+        }
 
         this.stageSetGroup = root;
         this.scene.add(root);
+        this.indexStageAnchors(root);
         this.updateStudioSign();
+        this.reattachAnchoredProps();
         return root;
       })
       .catch((err) => {
-        console.warn('Failed to load hostage_studio.glb:', err);
+        console.warn('Failed to load stage set:', targetUrl, err);
         this.stageSetPromise = null;
         return null;
       });
 
     return this.stageSetPromise;
+  }
+
+  reattachAnchoredProps() {
+    for (const [propId, spec] of this.stagePropSpecs.entries()) {
+      const propRoot = this.stageProps.get(propId);
+      if (!propRoot || !spec?.anchor) continue;
+      this.placePropObject(propRoot, spec);
+    }
+  }
+
+  placePropObject(propRoot, { anchor = null, position = [0, 0.8, 0.48], rotation = [0, 0, 0], scale = 1 } = {}) {
+    const anchorObj = this.resolveStageAnchor(anchor);
+    if (anchorObj) {
+      const worldPos = new THREE.Vector3();
+      anchorObj.getWorldPosition(worldPos);
+      propRoot.position.set(
+        worldPos.x + (position[0] ?? 0),
+        worldPos.y + (position[1] ?? 0),
+        worldPos.z + (position[2] ?? 0),
+      );
+    } else {
+      propRoot.position.set(position[0] ?? 0, position[1] ?? 0, position[2] ?? 0);
+    }
+    propRoot.rotation.set(rotation[0] ?? 0, rotation[1] ?? 0, rotation[2] ?? 0);
+    const s = typeof scale === 'number' && scale > 0 ? scale : 1;
+    propRoot.scale.set(s, s, s);
   }
 
   async setBackgroundRoomVisible(visible) {
@@ -633,6 +699,39 @@ export class SteveStageRuntime {
     this.onAirGlowMaterial.emissive.setHex(0xff2474);
     this.onAirGlowMaterial.emissiveIntensity = 2.0;
     this.onAirGlowMaterial.needsUpdate = true;
+  }
+
+  async loadStageProp(propId, url, spec = {}) {
+    if (!propId || !url) return null;
+    this.unloadStageProp(propId);
+    let template = this.propCache.get(url);
+    if (!template) {
+      const gltf = await this.setLoader.loadAsync(url);
+      template = gltf.scene;
+      this.propCache.set(url, template);
+    }
+    const propRoot = template.clone(true);
+    propRoot.name = `StageProp_${propId}`;
+    this.placePropObject(propRoot, spec);
+    this.scene.add(propRoot);
+    this.stageProps.set(propId, propRoot);
+    this.stagePropSpecs.set(propId, spec);
+    return propRoot;
+  }
+
+  unloadStageProp(propId) {
+    const existing = this.stageProps.get(propId);
+    if (existing) this.scene.remove(existing);
+    this.stageProps.delete(propId);
+    this.stagePropSpecs.delete(propId);
+  }
+
+  clearStageProps() {
+    for (const propRoot of this.stageProps.values()) {
+      this.scene.remove(propRoot);
+    }
+    this.stageProps.clear();
+    this.stagePropSpecs.clear();
   }
 
   triggerBurst(kind = 'fireworks') {

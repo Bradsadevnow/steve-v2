@@ -13,6 +13,7 @@ import { IdentityPanel } from './identity-panel.js';
 import { ToolsPanel } from './tools-panel.js';
 import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
+import { CardsControls } from './cards-controls.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
 initSparkle();
@@ -199,6 +200,7 @@ const conversation = document.getElementById('conversation');
 const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
+const cardsPanel = document.getElementById('cards-panel');
 const nerdstatsPanel = document.getElementById('nerdstats-panel');
 const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
@@ -239,6 +241,13 @@ imaginationSideInspectorBtn?.addEventListener('click', () => setImaginationSideb
 
 const imagination = new ImaginationPanel(document, {
   onSelectNode: () => setImaginationSidebar('inspector'),
+});
+const cards = new CardsControls(document, {
+  onActivityUpdated: brain => renderBrain(brain),
+  onSendTurn: async text => {
+    chatInput.value = text;
+    await sendChat();
+  },
 });
 
 function renderImaginationDreamList() {
@@ -509,6 +518,7 @@ function showView(requestedView) {
   tools.setVisible(view === 'chat' || view === 'nerdstats' || view === 'reactions');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
+  if (cardsPanel) cardsPanel.hidden = view !== 'cards';
   applyMemorySubview();
   applyDreamsSubview();
   for (const button of viewButtons) {
@@ -1145,6 +1155,8 @@ function renderBrain(brain) {
   currentBrain = brain;
   if (latest) updateChatCueCount(latest.trace_id, brain.replyPlayback?.cues?.length);
   renderActivity(brain);
+  cards.sync(brain.activity);
+  cards.setSteveReply(latest?.content || '');
 
   if (brain.llm) {
     syncThinkingLevel();
@@ -1501,6 +1513,12 @@ function connectWebSocket() {
       renderPoses();
       renderState(msg.state, msg.clients);
       renderBrain(msg.brain);
+      void refreshStageAssets();
+      return;
+    }
+
+    if (msg.type === 'stage_set' || msg.type === 'stage_prop') {
+      void refreshStageAssets();
       return;
     }
 
@@ -1725,5 +1743,152 @@ for (const member of castRoster) {
     syncCastBar('steve');
   });
 }
+
+const stageSetSelect = document.getElementById('stage-set-select');
+const stagePropSelect = document.getElementById('stage-prop-select');
+const stageAnchorSelect = document.getElementById('stage-anchor-select');
+const stagePropSpawnBtn = document.getElementById('stage-prop-spawn');
+const stagePropClearBtn = document.getElementById('stage-prop-clear');
+const stageActivePropsEl = document.getElementById('stage-active-props');
+const stagePropsSummary = document.getElementById('stage-props-summary');
+
+let stageSetCatalog = [];
+let stagePropCatalog = [];
+let stageActiveSet = null;
+let stageActiveProps = [];
+
+function renderStageAnchors(setDef) {
+  if (!stageAnchorSelect) return;
+  const prev = stageAnchorSelect.value;
+  stageAnchorSelect.innerHTML = '';
+  const defaultOpt = document.createElement('option');
+  defaultOpt.value = '';
+  defaultOpt.textContent = '(Default position)';
+  stageAnchorSelect.appendChild(defaultOpt);
+  for (const anchor of setDef?.anchors || []) {
+    const opt = document.createElement('option');
+    opt.value = anchor;
+    opt.textContent = anchor.replace(/^Anchor_/, '');
+    stageAnchorSelect.appendChild(opt);
+  }
+  if (prev && [...stageAnchorSelect.options].some(o => o.value === prev)) {
+    stageAnchorSelect.value = prev;
+  }
+}
+
+function renderStageAssetControls() {
+  if (stageSetSelect) {
+    stageSetSelect.innerHTML = '';
+    for (const s of stageSetCatalog) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.nodeId ? `${s.name} (${s.nodeId})` : s.name;
+      stageSetSelect.appendChild(opt);
+    }
+    if (stageActiveSet?.id) stageSetSelect.value = stageActiveSet.id;
+  }
+  renderStageAnchors(stageActiveSet);
+
+  if (stagePropSelect && !stagePropSelect.options.length) {
+    for (const p of stagePropCatalog) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.name} (${p.nodeId})`;
+      stagePropSelect.appendChild(opt);
+    }
+  }
+
+  if (stagePropsSummary) {
+    const setName = stageActiveSet?.name || 'Hostage Studio';
+    stagePropsSummary.textContent = `${setName} · ${stageActiveProps.length} prop${stageActiveProps.length === 1 ? '' : 's'} active`;
+  }
+
+  if (stageActivePropsEl) {
+    stageActivePropsEl.innerHTML = '';
+    for (const prop of stageActiveProps) {
+      const group = document.createElement('div');
+      group.className = 'cast-pill-group';
+
+      const pill = document.createElement('span');
+      pill.className = 'cast-pill active';
+      const anchorLabel = prop.anchor ? ` @ ${prop.anchor.replace(/^Anchor_/, '')}` : '';
+      pill.textContent = `${prop.name}${anchorLabel}`;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'cast-clear';
+      removeBtn.textContent = '×';
+      removeBtn.title = `Remove ${prop.name}`;
+      removeBtn.addEventListener('click', async () => {
+        await fetch('/api/stage/props', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'remove', propId: prop.propId }),
+        });
+        void refreshStageAssets();
+      });
+
+      group.append(pill, removeBtn);
+      stageActivePropsEl.appendChild(group);
+    }
+  }
+}
+
+async function refreshStageAssets() {
+  try {
+    const [setsRes, propsRes] = await Promise.all([
+      fetch('/api/stage/sets').then(r => r.json()),
+      fetch('/api/stage/props').then(r => r.json()),
+    ]);
+    if (setsRes?.ok) {
+      stageSetCatalog = setsRes.catalog || [];
+      stageActiveSet = setsRes.active || null;
+    }
+    if (propsRes?.ok) {
+      stagePropCatalog = propsRes.catalog || [];
+      stageActiveProps = propsRes.active || [];
+    }
+    renderStageAssetControls();
+  } catch (err) {
+    console.warn('Failed to load stage assets:', err);
+  }
+}
+
+stageSetSelect?.addEventListener('change', async () => {
+  const setId = stageSetSelect.value;
+  if (!setId) return;
+  await fetch('/api/stage/sets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ setId }),
+  });
+  await fetch('/api/stage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ background: 'room' }),
+  });
+  void refreshStageAssets();
+});
+
+stagePropSpawnBtn?.addEventListener('click', async () => {
+  const propId = stagePropSelect?.value;
+  if (!propId) return;
+  const anchor = stageAnchorSelect?.value || undefined;
+  await fetch('/api/stage/props', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'spawn', propId, anchor }),
+  });
+  void refreshStageAssets();
+});
+
+stagePropClearBtn?.addEventListener('click', async () => {
+  await fetch('/api/stage/props', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'clear' }),
+  });
+  void refreshStageAssets();
+});
 
 connectWebSocket();

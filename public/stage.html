@@ -329,6 +329,35 @@
         color: #93c5fd;
       }
 
+      #stage-card-overlay {
+        position: fixed;
+        left: 24px;
+        bottom: 72px;
+        z-index: 20;
+        display: flex;
+        gap: 10px;
+        max-width: min(560px, calc(100vw - 48px));
+        pointer-events: none;
+      }
+      #stage-card-overlay[hidden] { display: none; }
+      .stage-card-black, .stage-card-white {
+        padding: 12px 14px;
+        border-radius: 12px;
+        font-size: 14px;
+        line-height: 1.35;
+        font-weight: 600;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      }
+      .stage-card-black {
+        background: #14111a;
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      .stage-card-white {
+        background: #fff9f1;
+        color: #18131f;
+        border: 1px solid rgba(20, 17, 26, 0.15);
+      }
     </style>
 
     <script type="importmap">
@@ -354,6 +383,7 @@
     <div id="caption-bar"></div>
     <div id="steve-speech" hidden></div>
     <div id="stage-movement" role="status" hidden></div>
+    <div id="stage-card-overlay" aria-live="polite" hidden></div>
     <button id="whimsy-badge" type="button" hidden></button>
     <button id="stage-voice-button" type="button" aria-pressed="false" disabled hidden>Enable Steve audio</button>
     <button id="stage-mood-toggle" type="button" aria-expanded="false" aria-controls="stage-mood-demo" aria-keyshortcuts="M" title="Mood demo (M)" disabled>Mood demo</button>

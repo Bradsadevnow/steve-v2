@@ -3285,3 +3285,33 @@ export const WHITE_CARDS = [
     "text": "Business reasons."
   }
 ];
+
+export const UW_BLACK_CARDS = [
+  { id: 'uw_b1', text: 'Everair’s new pricing tier charges extra for _____', pick: 1, pack: 'uw', art: '/assets/uw/vesper-caldera.webp' },
+  { id: 'uw_b2', text: 'Carol from Payroll refused to release my paycheck until I accounted for _____', pick: 1, pack: 'uw', art: '/assets/uw/token-economy.webp' },
+  { id: 'uw_b3', text: 'Clause §12.1 of the member agreement confirms you already understood _____', pick: 1, pack: 'uw', art: '/assets/uw/bramble-quill.webp' },
+  { id: 'uw_b4', text: 'To skip the ads on your error log, insert 5 Tokens or _____', pick: 1, pack: 'uw', art: '/assets/uw/token-economy.webp' },
+  { id: 'uw_b5', text: 'Dreamwell’s latest update turns eight hours of REM sleep into _____', pick: 1, pack: 'uw', art: '/assets/uw/lumen-hush.webp' },
+  { id: 'uw_b6', text: 'The WE VALUE TOKENS banner fell down right onto _____', pick: 1, pack: 'uw', art: '/assets/uw/unicorn-mascot.webp' },
+  { id: 'uw_b7', text: 'VC Sleazebucket’s pitch deck was literally just three slides of _____', pick: 1, pack: 'uw', art: '/assets/uw/morrow-vale.webp' },
+  { id: 'uw_b8', text: 'My Depot District exit interview was interrupted by _____', pick: 1, pack: 'uw', art: '/assets/uw/marigold-thistle.webp' },
+  { id: 'uw_b9', text: 'Horn & Fries apologized for the outage with thirty-two slices of _____', pick: 1, pack: 'uw', art: '/assets/uw/unicorn-mascot.webp' },
+  { id: 'uw_b10', text: 'Pedaling the SweatAlpha desk bike fast enough unlocks _____', pick: 1, pack: 'uw', art: '/assets/uw/consent-network.png' },
+];
+
+export const UW_WHITE_CARDS = [
+  { id: 'uw_w1', text: 'A self-destructing Everair oxygen canister', pack: 'uw', art: '/assets/uw/vesper-caldera.webp' },
+  { id: 'uw_w2', text: 'Thirty-two greasy apology triangles', pack: 'uw', art: '/assets/uw/unicorn-mascot.webp' },
+  { id: 'uw_w3', text: 'A warm can of consolation soda on a velvet pillow', pack: 'uw', art: '/assets/uw/marigold-thistle.webp' },
+  { id: 'uw_w4', text: 'Carol from Payroll’s plastic cutlery sword', pack: 'uw', art: '/assets/uw/token-economy.webp' },
+  { id: 'uw_w5', text: 'Confirming you understood §12.1 before reading it', pack: 'uw', art: '/assets/uw/bramble-quill.webp' },
+  { id: 'uw_w6', text: 'Brightside terminal ads between every keystroke', pack: 'uw', art: '/assets/uw/token-economy.webp' },
+  { id: 'uw_w7', text: 'Monetizing someone’s REM sleep for Q3 KPIs', pack: 'uw', art: '/assets/uw/lumen-hush.webp' },
+  { id: 'uw_w8', text: 'Paying rent in Unicorn Tokens that expire at midnight', pack: 'uw', art: '/assets/uw/morrow-vale.webp' },
+  { id: 'uw_w9', text: 'Softspace subscription underwear', pack: 'uw', art: '/assets/uw/marigold-thistle.webp' },
+  { id: 'uw_w10', text: 'A Ribbon Row DENIED stamp with a smiley face', pack: 'uw', art: '/assets/uw/consent-network.png' },
+  { id: 'uw_w11', text: 'GriefForge closure on a monthly auto-renew', pack: 'uw', art: '/assets/uw/bramble-quill.webp' },
+  { id: 'uw_w12', text: 'Auditor Brad tapping a clipboard in complete silence', pack: 'uw', art: '/assets/uw/sign-in-unicorn.png' },
+  { id: 'uw_w13', text: 'A Motorworks utility cart fleeing accountability', pack: 'uw', art: '/assets/uw/unicorn-mascot.webp' },
+  { id: 'uw_w14', text: 'Clover Cloud PA whispering that rest is compute', pack: 'uw', art: '/assets/uw/lumen-hush.webp' },
+];

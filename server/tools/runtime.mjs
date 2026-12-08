@@ -162,6 +162,7 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
   const coordinator = new Coordinator(gate, TOOLMETA, clock ? { clock } : {});
   const undoneReceipts = new Set();
   const whimsyListeners = new Set();
+  const stageAssetListeners = new Set();
 
   function emitWhimsy() {
     const bed = gate.state.whimsy?.bed ? structuredClone(gate.state.whimsy.bed) : null;
@@ -169,10 +170,20 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     for (const fn of whimsyListeners) fn(bed);
   }
 
+  function emitStageAsset(receipt) {
+    for (const fn of stageAssetListeners) fn(receipt);
+  }
+
   function onWhimsyChange(fn) {
     if (typeof fn !== 'function') return () => {};
     whimsyListeners.add(fn);
     return () => whimsyListeners.delete(fn);
+  }
+
+  function onStageAssetChange(fn) {
+    if (typeof fn !== 'function') return () => {};
+    stageAssetListeners.add(fn);
+    return () => stageAssetListeners.delete(fn);
   }
 
   function attestationSummary() {
@@ -390,11 +401,15 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
     applyWhimsyAction,
     undoDeck,
     onWhimsyChange,
+    onStageAssetChange,
     /** Run a nomination line (plus its spoken rationale) through the gate. */
     run: async (nominationLine, rationale) => {
       const outcome = await coordinator.run(`${rationale || 'using a tool'}\n${nominationLine}`);
       if (outcome.decision === 'ACCEPT' && String(outcome.receipt?.claim?.what || '').startsWith('whimsy/')) {
         emitWhimsy();
+      }
+      if (outcome.decision === 'ACCEPT' && String(outcome.receipt?.claim?.what || '').startsWith('stage/')) {
+        emitStageAsset(outcome.receipt);
       }
       return outcome;
     },
@@ -406,12 +421,20 @@ export function createToolRuntime({ principal = 'steve', approvers = null, clock
 // tools are enabled.
 const _runtimes = new Map();
 const _sessionWhimsyListeners = new Set();
+const _sessionStageAssetListeners = new Set();
 
 /** Subscribe to Whimsy bed music state updates for the main session. */
 export function onWhimsyChange(fn) {
   if (typeof fn !== 'function') return () => {};
   _sessionWhimsyListeners.add(fn);
   return () => _sessionWhimsyListeners.delete(fn);
+}
+
+/** Subscribe to stage set/prop updates triggered by Steve's tool calls. */
+export function onStageAssetChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _sessionStageAssetListeners.add(fn);
+  return () => _sessionStageAssetListeners.delete(fn);
 }
 
 /** The tool runtime for a session, created once and reused. */
@@ -422,6 +445,9 @@ export function toolRuntimeFor(sessionId = 'main') {
     if (sessionId === 'main') {
       rt.onWhimsyChange((bed) => {
         for (const fn of _sessionWhimsyListeners) fn(bed);
+      });
+      rt.onStageAssetChange((receipt) => {
+        for (const fn of _sessionStageAssetListeners) fn(receipt);
       });
     }
     _runtimes.set(sessionId, rt);

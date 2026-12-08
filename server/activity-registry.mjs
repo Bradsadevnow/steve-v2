@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { BLACK_CARDS, WHITE_CARDS } from './card-round-deck.mjs';
+import { BLACK_CARDS, UW_BLACK_CARDS, UW_WHITE_CARDS, WHITE_CARDS } from './card-round-deck.mjs';
 import { getDefaultPremiseCards, getPremiseDeckConfig, premiseId } from './premise-deck.mjs';
 import { starterDeck } from './starter-deck.mjs';
 
@@ -91,8 +91,21 @@ const positionDeck = {
 };
 registerActivity(positionDeck);
 
-function dealWhiteHand(count = 4) {
-  const pool = WHITE_CARDS.slice();
+function blackPoolFor(pack = 'all') {
+  if (pack === 'uw') return UW_BLACK_CARDS;
+  if (pack === 'standard') return BLACK_CARDS;
+  return [...BLACK_CARDS, ...UW_BLACK_CARDS];
+}
+
+function whitePoolFor(pack = 'all') {
+  if (pack === 'uw') return UW_WHITE_CARDS;
+  if (pack === 'standard') return WHITE_CARDS;
+  return [...WHITE_CARDS, ...UW_WHITE_CARDS];
+}
+
+function dealWhiteHand(count = 4, pack = 'all', exclude = []) {
+  const blocked = new Set(exclude);
+  const pool = whitePoolFor(pack).filter(c => !blocked.has(c.text));
   const hand = [];
   while (hand.length < count && pool.length) {
     const idx = crypto.randomInt(pool.length);
@@ -110,41 +123,126 @@ const cardRound = {
     ? `New Card Round prompt: "${context.data.prompt}"\nYour dealt white cards:\n${(context.data.hand || []).map((c, i) => `${i + 1}. ${c}`).join('\n')}\nPlay the funniest card from your hand—or improvise a sharper answer of your own—and deliver the completed joke in your own voice, then dare them to top it.`
     : null,
   start: ({ payload }) => {
+    const pack = ['all', 'uw', 'standard'].includes(payload?.pack) ? payload.pack : 'all';
     const setup = {
       context: {
         summary: 'Ready for a Card Round.',
         objective: 'Fill in the blank with the funniest card from your hand—or riff a better one—and sell the bit.',
         rules: [],
-        data: { remaining_count: BLACK_CARDS.length },
+        data: {
+          pack,
+          round: 0,
+          scores: { user: 0, steve: 0 },
+          player_hand: dealWhiteHand(6, pack),
+          remaining_count: blackPoolFor(pack).length,
+        },
       },
-      state: { remaining: BLACK_CARDS.map((_, i) => i) },
+      state: {
+        pack,
+        round: 0,
+        scores: { user: 0, steve: 0 },
+        remaining: blackPoolFor(pack).map((_, i) => i),
+      },
     };
-    return payload?.draw === true ? cardRound.actions.draw.apply(setup) : setup;
+    return payload?.draw === true ? cardRound.actions.draw.apply({ ...setup, payload }) : setup;
   },
   actions: {
     draw: {
       label: 'Draw card round',
-      apply: ({ state }) => {
-        let remaining = Array.isArray(state.remaining) && state.remaining.length
+      apply: ({ context, state, payload }) => {
+        const pack = ['all', 'uw', 'standard'].includes(payload?.pack) ? payload.pack : (state.pack || 'all');
+        const deck = blackPoolFor(pack);
+        let remaining = Array.isArray(state.remaining) && state.remaining.length && pack === (state.pack || 'all')
           ? state.remaining
-          : BLACK_CARDS.map((_, i) => i);
+          : deck.map((_, i) => i);
         const pick = crypto.randomInt(remaining.length);
-        const card = BLACK_CARDS[remaining[pick]];
-        const hand = dealWhiteHand(4);
+        const card = deck[remaining[pick]];
+        const hand = dealWhiteHand(4, pack);
+        const playerHand = dealWhiteHand(6, pack, hand);
+        const whiteArt = Object.fromEntries(whitePoolFor(pack).filter(c => c.art).map(c => [c.text, c.art]));
         const nextRemaining = remaining.filter((_, i) => i !== pick);
+        const round = (state.round || 0) + 1;
+        const scores = state.scores || { user: 0, steve: 0 };
         return {
           context: {
             summary: `${card.text}\nHand: ${hand.join(' | ')}`,
-            objective: 'Deliver the funniest fill-in from your dealt hand (or riff a sharper one), then challenge the user to beat it.',
+            objective: 'Deliver the funniest fill-in from your dealt hand (or riff a sharper one), then react to whatever the player throws back.',
             rules: [
               'Pick one of your dealt white cards or invent a punchier answer in character—never explain the rules, just land the joke.',
               'Keep it snappy, conversational, and reactive to whatever they throw back next.',
             ],
-            data: { prompt_id: card.id, prompt: card.text, hand, remaining_count: nextRemaining.length },
+            data: {
+              pack,
+              round,
+              scores,
+              prompt_id: card.id,
+              prompt: card.text,
+              prompt_art: card.art || null,
+              hand,
+              player_hand: playerHand,
+              white_art: whiteArt,
+              played: null,
+              winner: null,
+              remaining_count: nextRemaining.length,
+            },
           },
-          state: { remaining: nextRemaining },
+          state: { ...state, pack, round, scores, remaining: nextRemaining },
         };
       },
+    },
+    redraw: {
+      label: 'Redraw player hand',
+      apply: ({ context, state }) => {
+        const pack = state.pack || context.data?.pack || 'all';
+        const playerHand = dealWhiteHand(6, pack, context.data?.hand || []);
+        return {
+          context: { ...context, data: { ...context.data, player_hand: playerHand } },
+          state,
+        };
+      },
+    },
+    play_card: {
+      label: 'Play white card',
+      apply: ({ context, state, payload }) => {
+        const text = String(payload?.text || '').trim().slice(0, 280);
+        if (!text) throw new Error('Choose or write a white card to play.');
+        if (!context.data?.prompt_id) throw new Error('Draw a Black card first.');
+        const pack = state.pack || context.data?.pack || 'all';
+        const currentHand = Array.isArray(context.data.player_hand) ? context.data.player_hand : [];
+        const remainingHand = currentHand.filter(c => c !== text);
+        const replacement = dealWhiteHand(Math.max(0, 6 - remainingHand.length), pack, [...remainingHand, ...(context.data.hand || [])]);
+        const nextHand = [...remainingHand, ...replacement];
+        return {
+          context: {
+            ...context,
+            data: {
+              ...context.data,
+              player_hand: nextHand,
+              played: { user: text },
+            },
+          },
+          state,
+        };
+      },
+    },
+    judge: {
+      label: 'Award round point',
+      apply: ({ context, state, payload }) => {
+        const winner = payload?.winner === 'steve' ? 'steve' : 'user';
+        const prev = state.scores || context.data?.scores || { user: 0, steve: 0 };
+        const scores = { user: prev.user + (winner === 'user' ? 1 : 0), steve: prev.steve + (winner === 'steve' ? 1 : 0) };
+        return {
+          context: { ...context, data: { ...context.data, scores, winner } },
+          state: { ...state, scores },
+        };
+      },
+    },
+    clear_stage: {
+      label: 'Clear card from stage',
+      apply: ({ context, state }) => ({
+        context: { ...context, data: { ...context.data, played: null, winner: null } },
+        state,
+      }),
     },
   },
 };
