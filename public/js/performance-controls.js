@@ -7,8 +7,10 @@ function actorLabel(actorId) {
 const STATUS_LABELS = {
   queued: 'Queued', playing: 'Playing', played: 'Played', interrupted: 'Interrupted', skipped: 'Skipped',
 };
-const QUEUE_LIMIT = 6;
-const LATEST_START_MS = 5000;
+// Matches the stage's generous limits (MAX_PERFORMANCE_CUES, MAX_CUE_START_MS in server/reactions.mjs).
+const QUEUE_LIMIT = 60;
+const LATEST_START_MS = 20000;
+const STACK_PX = 30;
 const DRAG_STEP_MS = 100;
 const seconds = ms => Number((ms / 1000).toFixed(3));
 
@@ -20,7 +22,7 @@ function scheduleRehearsal(queue) {
     const actor = cue.actor || 'steve';
     const regions = (cue.occupiedRegions ?? cue.regions ?? [cue.lane]).map(region => `${actor}:${region}`);
     cue.startMs = Math.max(cue.startMs, ...regions.map(region => ends.get(region) ?? 0));
-    if (cue.startMs > LATEST_START_MS) throw new Error('A move would start after 5 seconds. Try moving an earlier cue.');
+    if (cue.startMs > LATEST_START_MS) throw new Error(`A move would start after ${seconds(LATEST_START_MS)} seconds. Try moving an earlier cue.`);
     for (const region of regions) ends.set(region, cue.startMs + cue.durationMs);
   }
   return entries;
@@ -255,6 +257,7 @@ export class PerformanceControls {
     if (!next || this.queue.length >= QUEUE_LIMIT) return;
     const previous = this.queue.at(-1);
     const suggested = previous ? previous.startMs + (this.timing.value === 'together' ? 0 : previous.durationMs) : 0;
+    this.picked = this.queue.length;
     this.setQueue([...this.queue, { ...next, requestedStartMs: startMs ?? suggested }]);
   }
 
@@ -272,13 +275,21 @@ export class PerformanceControls {
 
   moveCue(index, requestedStartMs, focus) {
     if (!Number.isInteger(requestedStartMs) || requestedStartMs < 0 || requestedStartMs > LATEST_START_MS) {
-      this.showError('Choose a start between 0 and 5 seconds.');
+      this.showError(`Choose a start between 0 and ${seconds(LATEST_START_MS)} seconds.`);
       return false;
     }
     const next = this.queue.map((cue, i) => i === index ? { ...cue, requestedStartMs } : cue);
+    this.picked = index;
     const updated = this.setQueue(next);
-    if (updated && focus) this.sequence.children[index]?.querySelector(focus)?.focus({ preventScroll: true });
+    if (updated && focus) this.focusQueued(index, focus);
     return updated;
+  }
+
+  focusQueued(index, selector) {
+    const target = selector === '.cue-bar'
+      ? this.sequence.querySelector(`.cue-bar[data-index="${index}"]`)
+      : this.sequence.querySelector(`.cue-move-detail ${selector}`);
+    target?.focus({ preventScroll: true });
   }
 
   makeDraggable(element, getItem) {
@@ -386,7 +397,12 @@ export class PerformanceControls {
       ticks.push(tick);
     }
     this.axis.replaceChildren(...ticks);
-    this.sequence.replaceChildren(...this.queue.map((cue, index) => this.renderQueuedCue(cue, index)));
+    if (!Number.isInteger(this.picked) || this.picked >= this.queue.length) this.picked = this.queue.length - 1;
+    // Every move an actor makes shares one row; moves that overlap in time stack inside it.
+    const actors = [...new Set(this.queue.map(cue => cue.actor || 'steve'))];
+    const rows = actors.map(actorId => this.renderActorRow(actorId));
+    const picked = this.queue[this.picked];
+    this.sequence.replaceChildren(...rows, ...(picked ? [this.renderMoveDetail(picked, this.picked)] : []));
     const empty = this.queue.length === 0;
     this.sequence.hidden = this.sequenceActions.hidden = this.timelineHelp.hidden = this.timingField.hidden = this.count.hidden = empty;
     this.timelineEmpty.hidden = !empty;
@@ -394,29 +410,41 @@ export class PerformanceControls {
     this.renderButtons();
   }
 
-  renderQueuedCue(cue, index) {
-    const item = this.el('li', 'cue-timeline-row');
-    item.dataset.lane = cue.lane;
-    item.dataset.actor = cue.actor || 'steve';
-    const actorId = cue.actor || 'steve';
-    const actorName = actorLabel(actorId);
+  renderActorRow(actorId) {
+    const item = this.el('li', 'cue-timeline-row cue-actor-row');
+    item.dataset.actor = actorId;
+    const moves = this.queue.map((cue, index) => ({ cue, index })).filter(({ cue }) => (cue.actor || 'steve') === actorId)
+      .sort((a, b) => a.cue.startMs - b.cue.startMs || a.index - b.index);
     const label = this.el('div', 'cue-timeline-label');
-    const titleRow = this.el('div', 'cue-label-head');
-    const actorBtn = this.button(actorName, 'cue-actor-badge', () => {
-      const nextIdx = (ACTOR_CYCLE.indexOf(actorId) + 1) % ACTOR_CYCLE.length;
-      const nextActor = ACTOR_CYCLE[nextIdx];
-      this.setQueue(this.queue.map((item, i) => (i === index ? { ...item, actor: nextActor } : item)));
-    });
-    actorBtn.title = 'Click to switch actor';
-    titleRow.append(this.el('strong', '', cue.label), actorBtn);
-    label.append(titleRow, this.el('span', 'subtext',
-      `${Math.round(cue.intensity * 100)}%${cue.holdMs === undefined ? '' : ` · ${seconds(cue.holdMs)} s hold`}`));
+    label.append(this.el('strong', '', actorLabel(actorId)),
+      this.el('span', 'subtext', `${moves.length} ${moves.length === 1 ? 'move' : 'moves'}`));
     const track = this.el('div', 'cue-track');
-    const bar = this.button(`${seconds(cue.durationMs)} s`, 'cue-bar', () => item.querySelector('.cue-start-input')?.focus());
+    const stackEnds = [];
+    for (const { cue, index } of moves) {
+      let level = stackEnds.findIndex(endMs => endMs <= cue.startMs);
+      if (level < 0) level = stackEnds.length;
+      stackEnds[level] = cue.startMs + cue.durationMs;
+      track.append(this.renderBar(cue, index, level));
+    }
+    track.style.height = `${Math.max(1, stackEnds.length) * STACK_PX + 6}px`;
+    item.append(label, track, this.el('div', 'cue-timeline-controls'));
+    return item;
+  }
+
+  renderBar(cue, index, level) {
+    const bar = this.button(cue.label, 'cue-bar', () => {
+      this.picked = index;
+      this.renderSequence();
+      this.focusQueued(index, '.cue-bar');
+    });
+    bar.dataset.index = String(index);
+    bar.dataset.lane = cue.lane;
+    bar.classList.toggle('picked', index === this.picked);
     bar.style.left = `${cue.startMs / this.timelineMs * 100}%`;
     bar.style.width = `${cue.durationMs / this.timelineMs * 100}%`;
+    bar.style.top = `${3 + level * STACK_PX}px`;
     bar.setAttribute('aria-label', `${cue.label}, plays at ${seconds(cue.startMs)} seconds. Use left or right arrow to move it.`);
-    bar.title = `${cue.label} · ${seconds(cue.startMs)}–${seconds(cue.startMs + cue.durationMs)} s`;
+    bar.title = `${cue.label} · ${seconds(cue.startMs)}–${seconds(cue.startMs + cue.durationMs)} s${cue.holdMs ? ` · ${seconds(cue.holdMs)} s hold` : ''}`;
     this.makeDraggable(bar, event => ({ index, offsetMs: this.timeAt(event.clientX) - cue.startMs }));
     bar.addEventListener('keydown', event => {
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
@@ -425,7 +453,28 @@ export class PerformanceControls {
       const step = event.shiftKey ? 500 : DRAG_STEP_MS;
       this.moveCue(index, Math.max(0, Math.min(LATEST_START_MS, cue.requestedStartMs + direction * step)), '.cue-bar');
     });
-    track.append(bar);
+    return bar;
+  }
+
+  /** The picked move's own settings, under the shared rows. */
+  renderMoveDetail(cue, index) {
+    const item = this.el('li', 'cue-timeline-row cue-move-detail');
+    item.dataset.lane = cue.lane;
+    const actorId = cue.actor || 'steve';
+    item.dataset.actor = actorId;
+    const label = this.el('div', 'cue-timeline-label');
+    const titleRow = this.el('div', 'cue-label-head');
+    const actorBtn = this.button(actorLabel(actorId), 'cue-actor-badge', () => {
+      const nextActor = ACTOR_CYCLE[(ACTOR_CYCLE.indexOf(actorId) + 1) % ACTOR_CYCLE.length];
+      this.setQueue(this.queue.map((item, i) => (i === index ? { ...item, actor: nextActor } : item)));
+    });
+    actorBtn.title = 'Click to switch actor';
+    titleRow.append(this.el('strong', '', cue.label), actorBtn);
+    label.append(titleRow);
+    const info = this.el('div', 'cue-move-info subtext', [
+      `${Math.round(cue.intensity * 100)}%`, cue.holdMs === undefined ? null : `${seconds(cue.holdMs)} s hold`,
+      `${seconds(cue.durationMs)} s long`, cue.startMs > cue.requestedStartMs ? `plays at ${seconds(cue.startMs)} s (a body part was busy)` : null,
+    ].filter(Boolean).join(' · '));
     const controls = this.el('div', 'cue-timeline-controls');
     const input = this.el('input', 'cue-start-input');
     input.type = 'number';
@@ -442,16 +491,14 @@ export class PerformanceControls {
     const time = this.el('label', 'cue-start-label');
     time.append(input, this.el('span', 'subtext', 's'));
     const remove = this.button('×', 'btn quiet sm cue-remove', () => {
+      this.picked = Math.max(0, index - 1);
       this.setQueue(this.queue.filter((_, i) => i !== index));
-      const neighbor = this.sequence.children[Math.min(index, this.queue.length - 1)];
-      (neighbor?.querySelector('.cue-remove') || this.addButton).focus({ preventScroll: true });
+      if (this.queue.length) this.focusQueued(this.picked, '.cue-bar');
+      else this.addButton.focus({ preventScroll: true });
     });
     remove.setAttribute('aria-label', `Remove ${cue.label} from the sequence`);
     controls.append(time, remove);
-    if (cue.startMs > cue.requestedStartMs) {
-      controls.append(this.el('span', 'cue-wait subtext', `Plays at ${seconds(cue.startMs)} s`));
-    }
-    item.append(label, track, controls);
+    item.append(label, info, controls);
     return item;
   }
 

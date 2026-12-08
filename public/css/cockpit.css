@@ -1187,8 +1187,8 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   background: #ffc6f2; box-shadow: 0 0 9px #ff98dd; pointer-events: none; z-index: 1;
 }
 .cue-bar {
-  position: absolute; top: 50%; transform: translateY(-50%); padding: 3px 2px;
-  min-width: 6px; height: 25px; overflow: hidden; white-space: nowrap; cursor: grab;
+  position: absolute; top: 50%; transform: translateY(-50%); padding: 3px 6px;
+  min-width: 6px; height: 25px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: grab;
   font: 700 .72rem var(--label); text-align: center; color: #1d1125; user-select: none; touch-action: none;
   border: 1px solid color-mix(in srgb, var(--lane-color, #e5b6f1) 65%, #fff);
   border-radius: 6px; background: var(--lane-color, #e5b6f1);
@@ -1212,6 +1212,16 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .cue-start-label .cue-start-input { width: 4rem; padding: 3px 4px; font-size: .78rem; font-variant-numeric: tabular-nums; }
 .cue-remove { padding: 2px 6px; line-height: 1.35; }
 .cue-wait { flex-basis: 100%; font-size: .67rem; color: var(--amber); }
+/* One shared row per actor: bars sit at their stack level, and the picked one glitters. */
+.cue-timeline { min-width: max(520px, calc(var(--cue-seconds, 6) * 64px + 260px)); }
+.cue-actor-row .cue-track { min-height: 36px; }
+.cue-actor-row .cue-bar { transform: none; }
+.cue-bar.picked {
+  outline: 2px solid #fff4fc; outline-offset: 1px; z-index: 2;
+  box-shadow: 0 0 6px #fff, 0 0 16px color-mix(in srgb, var(--lane-color, #e5b6f1) 80%, transparent);
+}
+.cue-move-detail { margin-top: 2px; padding: 7px 0 2px; border-top: 1px dashed #614873; }
+.cue-move-info { font-size: .72rem; }
 .reaction-log { margin-top: 14px; }
 @media (max-width: 710px) {
   .reaction-workspace { grid-template-columns: minmax(0, 1fr); }

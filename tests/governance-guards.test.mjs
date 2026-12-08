@@ -562,11 +562,11 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.match(gesturePrompt, /Immediate reaction: joy, 4\/5/);
   const menu = gesturePrompt.split('\n\n---\n\n').find(section => section.startsWith('Gestures by body part\n'));
   const groups = JSON.parse(menu.match(/\n(\{\n[\s\S]*?\n\})\n/)[1]);
-  assert.deepEqual(Object.keys(groups), ['head', 'eyes', 'brows', 'authored']);
+  assert.deepEqual(Object.keys(groups), ['head', 'eyes', 'brows', 'authored', 'joy', 'curiosity'], 'the moves for how he feels join the menu');
   assert.ok(groups.authored.includes('double_take'));
   assert.deepEqual(groups.eyes, ['eyes_glance_left', 'eyes_glance_right']);
   assert.deepEqual(groups.brows, ['brow_raise']);
-  assert.match(menu, /"holdMs" \(0–2200\)/);
+  assert.match(menu, /"holdMs" \(0–6000\)/);
   assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['subtle_smirk'], 'a named mention never replaces the model’s selection');
 
   selectedCues = [{ id: 'double_take' }];
@@ -580,8 +580,8 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
     { id: 'eyes_glance_left', holdMs: 1200, startMs: 0, sentence: 1 }, { id: 'brow_raise', holdMs: 800, startMs: 0, sentence: 1 },
   ]);
   assert.match(gesturePrompt, /Add "sentence": N to land a cue on sentence N of your reply/);
-  assert.match(gesturePrompt, /Layer 2–3 moves on each sentence you gesture on, using different body parts/);
-  assert.match(gesturePrompt, /Use up to 9 entries/);
+  assert.match(gesturePrompt, /gesture on every sentence, layering 2–4 moves on different body parts/);
+  assert.match(gesturePrompt, /Use up to 60 entries/);
 
   selectedCues = [];
   await runGovernedTurn({ message: 'Could you give me a double take?',

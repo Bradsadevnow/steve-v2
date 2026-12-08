@@ -34,9 +34,9 @@ export const SCENE_ENTRANCES = {
 const actionsBrief = [
   '"reaction" is how Steve feels while telling that scene, one of: ' + APPRAISAL_FAMILIES.map(f => `${f.id} (${f.description})`).join(', ') + '. "intensity" is 1 to 5. Let the feeling change as the dream turns.',
   '"cues" are Steve’s actions while he tells the scene, from his real gesture catalog below.',
-  gestureMenu(liveGestureCatalog()),
+  gestureMenu(liveGestureCatalog(REACTIONS)),
   'In a scene, "sentence" counts the sentences of that scene’s lines, from 1. Where the rules above say "your reply", read "this scene’s lines".',
-  'Act the story out rather than decorate it: lean in and widen the eyes on a reveal, look up at something huge, shrug and grin on a punchline, glance away when it gets awkward. Gesture on most sentences, and give every scene at least one layered beat of 2–3 moves.',
+  'Act the story out rather than decorate it: lean in and widen the eyes on a reveal, look up at something huge, shrug and grin on a punchline, glance away when it gets awkward. Gesture on every sentence with layered beats of 2–4 moves, and hold a move when a feeling lingers.',
 ].join('\n');
 
 const scriptPrompt = [
@@ -122,7 +122,7 @@ export async function writeScript(dream, config) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { parsed, model } = await askJson(scriptPrompt, input, config, 3000);
+      const { parsed, model } = await askJson(scriptPrompt, input, config, 6000);
       return { script: validateScript(parsed), model };
     } catch (error) {
       lastError = error;
@@ -519,7 +519,7 @@ export async function redoActions(showId, n) {
   const config = getOpenAiConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection first.');
   const dream = getDb().prepare('SELECT title, summary FROM dreams WHERE id = ?').get(show.dreamId);
-  const { parsed } = await askJson(actionsPrompt, { dream: dream?.title, scene: n, of: SCENE_COUNT, lines: scene.lines }, config, 1200);
+  const { parsed } = await askJson(actionsPrompt, { dream: dream?.title, scene: n, of: SCENE_COUNT, lines: scene.lines }, config, 2400);
   // The voice was recorded with the old feeling; keep it, and change only what he does.
   const latest = getShow(showId)?.scenes[n - 1];
   if (!latest) throw new Error('That scene was not found.');

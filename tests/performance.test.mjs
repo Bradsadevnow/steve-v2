@@ -54,7 +54,7 @@ test('holds extend the plateau, preserve entry and exit, and drive the next beat
   assert.equal(shake.startMs, brow.durationMs);
   assert.equal(shake.durationMs, 920);
   assert.throws(() => scheduleCues([{ id: 'head_shake', holdMs: 1000 }]), /supported hold/);
-  assert.throws(() => scheduleCues([{ id: 'brow_raise', holdMs: 2201 }]), /supported hold/);
+  assert.throws(() => scheduleCues([{ id: 'brow_raise', holdMs: 6001 }]), /supported hold/);
   const [zeroHold] = scheduleCues([{ id: 'brow_raise', holdMs: 0 }]);
   assert.equal(zeroHold.tracks.brows.beats.length, 3);
 

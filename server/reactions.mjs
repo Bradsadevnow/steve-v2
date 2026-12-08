@@ -70,6 +70,63 @@ function cue(id, label, lane, durationMs, reactions, motion) {
   return { id, label, lane, regions: [lane], durationMs, reactions: reactions.split(' '), motion };
 }
 
+// The stage eases between beats with smoothstep; the server needs the same curve to find a move's peak.
+function beatAt(beats, progress) {
+  for (let index = 1; index < beats.length; index++) {
+    const [end, to] = beats[index];
+    if (progress > end) continue;
+    const [start, from] = beats[index - 1];
+    const t = end === start ? 1 : (progress - start) / (end - start);
+    return from + (to - from) * (t * t * (3 - 2 * t));
+  }
+  return 0;
+}
+
+// A track that swings back and forth (a nod, a laugh bounce, a shake) can't freeze at one peak.
+function swings(beats) {
+  if (beats.some(([, weight]) => weight < 0)) return true;
+  let turns = 0;
+  let direction = 0;
+  for (let index = 1; index < beats.length; index++) {
+    const step = Math.sign(beats[index][1] - beats[index - 1][1]);
+    if (step && direction && step !== direction) turns++;
+    if (step) direction = step;
+  }
+  return turns > 1;
+}
+
+/** Any move that settles into one peak can hold there: the hold stretches every track at that moment. */
+function withHold(entry) {
+  if (entry.holdTiming || !entry.tracks) return entry;
+  const tracks = Object.values(entry.tracks).filter(track => track.beats);
+  if (!tracks.length || tracks.some(track => swings(track.beats))) return entry;
+  const times = [...new Set(tracks.flatMap(track => track.beats.map(([time]) => time)))].filter(time => time > 0 && time < 1).sort((a, b) => a - b);
+  let peak = null;
+  let strongest = 0;
+  for (const time of times) {
+    const weight = tracks.reduce((sum, track) => sum + Math.abs(beatAt(track.beats, time)), 0);
+    if (weight > strongest + 1e-9) [peak, strongest] = [time, weight];
+  }
+  if (peak === null) return entry;
+  const enterMs = Math.round(entry.durationMs * peak);
+  return { ...entry, holdTiming: { enterMs, exitMs: entry.durationMs - enterMs, peak } };
+}
+
+function heldTracks(entry, holdMs) {
+  const { durationMs } = entry;
+  const total = durationMs + holdMs;
+  const { peak } = entry.holdTiming;
+  return Object.fromEntries(Object.entries(entry.tracks).map(([region, track]) => {
+    if (!track.beats || !holdMs) return [region, track];
+    const at = beatAt(track.beats, peak);
+    return [region, { ...track, beats: [
+      ...track.beats.filter(([time]) => time < peak).map(([time, weight]) => [time * durationMs / total, weight]),
+      [peak * durationMs / total, at], [(peak * durationMs + holdMs) / total, at],
+      ...track.beats.filter(([time]) => time > peak).map(([time, weight]) => [(time * durationMs + holdMs) / total, weight]),
+    ] }];
+  }));
+}
+
 const CUES = [
   cue('small_smile', 'Small smile', 'face', 900, 'joy.pleased_you_agreed joy.relieved_it_worked', { expressions: { happy: 0.66 } }),
   cue('satisfied_nod', 'Short nod', 'head', 650, 'joy.pleased_you_agreed curiosity.wants_your_reasoning', { bones: { head: [19, 0, 0], neck: [4, 0, 0] } }),
@@ -95,7 +152,7 @@ const CUES = [
   ...ANGER_CUES,
   ...ANXIETY_CUES,
   ...SADNESS_CUES,
-];
+].map(withHold);
 
 // Older replays and Stream Deck buttons resolve against the original definitions.
 // Offer one version of each movement in the catalog used for new selections.
@@ -130,10 +187,12 @@ for (const [retiredId, keptId] of retiredCues) {
 }
 const activeCues = CUES.filter(cue => !retiredCues.has(cue.id)).map(({ id }) => cuesById.get(id));
 const stageCues = [...INDEPENDENT_CUES, ...activeCues];
-// Room for 2–3 layered moves on each of three sentences.
-export const MAX_PERFORMANCE_CUES = 9;
+// Generous on purpose: room for 3–4 layered moves on every sentence of a long reply.
+export const MAX_PERFORMANCE_CUES = 60;
 /** The latest sentence a gesture can name. Later ones land on the reply's last sentence anyway. */
-export const MAX_CUE_SENTENCE = 20;
+export const MAX_CUE_SENTENCE = 40;
+/** How late in its sentence a move can start, after chained and held moves push it along. */
+export const MAX_CUE_START_MS = 20000;
 export const CUE_BODY_PARTS = [
   { id: 'head', label: 'Head' },
   { id: 'gaze', label: 'Eyes' },
@@ -148,8 +207,15 @@ const AUTHORED_MOVES = [
   'questioning_palm', 'confused_shrug', 'listening_lean', 'startled_jolt',
 ];
 
-export function liveGestureCatalog() {
-  return { cues: INDEPENDENT_CUES, bodyParts: CUE_BODY_PARTS, authored: AUTHORED_MOVES };
+/** Steve's live menu: body-part moves, the authored beats, and the whole-expression moves of the feelings named. */
+export function liveGestureCatalog(reactions = []) {
+  const shown = new Set([...INDEPENDENT_CUES.map(({ id }) => id), ...AUTHORED_MOVES]);
+  const feelings = [...new Set(reactions.map(reactionFamilyOf).filter(Boolean))].map(id => {
+    const cueIds = cuesForReaction(id).map(entry => entry.id).filter(cueId => !shown.has(cueId));
+    cueIds.forEach(cueId => shown.add(cueId));
+    return { id, cueIds };
+  }).filter(feeling => feeling.cueIds.length);
+  return { cues: INDEPENDENT_CUES, bodyParts: CUE_BODY_PARTS, authored: AUTHORED_MOVES, feelings };
 }
 
 export function rehearsalGestureCatalog(variant) {
@@ -198,7 +264,7 @@ export function scheduleCues(requested) {
     const startMs = request?.startMs ?? 0;
     const sentence = request?.sentence;
     if (!entry || !Number.isFinite(intensity) || intensity < (entry.intensity?.min ?? 0.1) || intensity > (entry.intensity?.max ?? 1)
-      || !Number.isInteger(startMs) || startMs < 0 || startMs > 5000
+      || !Number.isInteger(startMs) || startMs < 0 || startMs > MAX_CUE_START_MS
       || (sentence !== undefined && (!Number.isInteger(sentence) || sentence < 1 || sentence > MAX_CUE_SENTENCE))) {
       throw new Error('Choose a known cue with a valid intensity and start time.');
     }
@@ -213,6 +279,7 @@ export function scheduleCues(requested) {
     }
     const { enterMs, exitMs } = entry.holdTiming;
     const durationMs = enterMs + holdMs + exitMs;
+    if (!entry.independent) return { ...cue, holdMs, durationMs, tracks: heldTracks(entry, holdMs) };
     const beats = [[0, 0], [enterMs / durationMs, 1]];
     if (holdMs) beats.push([(enterMs + holdMs) / durationMs, 1]);
     beats.push([1, 0]);
@@ -227,7 +294,7 @@ export function scheduleCues(requested) {
     // Record which busy body parts pushed this move later than Steve asked for.
     entry.waitedFor = entry.startMs > entry.requestedStartMs
       ? regions.filter(region => (laneEnds.get(lane(entry, region)) || 0) > entry.requestedStartMs) : [];
-    if (entry.startMs > 5000) throw new Error('Keep the start of each cue within five seconds.');
+    if (entry.startMs > MAX_CUE_START_MS) throw new Error(`Keep the start of each cue within ${MAX_CUE_START_MS / 1000} seconds.`);
     for (const region of regions) laneEnds.set(lane(entry, region), entry.startMs + entry.durationMs);
   }
   return sequence.sort((a, b) => (a.sentence ?? 0) - (b.sentence ?? 0) || a.startMs - b.startMs || a.index - b.index);
@@ -258,7 +325,10 @@ export function governedCues(requested, rehearsalIds) {
       const before = scheduled.find(cue => cue.index === cues.length - 1);
       const previous = item.timing && before?.sentence === sentence ? before : null;
       const startMs = previous ? previous.startMs + (item.timing === 'then' ? previous.durationMs : 0) : 0;
-      const cue = { id, intensity: item.intensity, startMs, sentence, ...(item.holdMs !== undefined && { holdMs: item.holdMs }),
+      // A hold the move can't do is dropped, and a long one is trimmed, rather than losing the move.
+      const holdMs = cuesById.get(id).holdTiming && Number.isFinite(item.holdMs)
+        ? Math.min(MAX_HOLD_MS, Math.max(0, Math.round(item.holdMs))) : undefined;
+      const cue = { id, intensity: item.intensity, startMs, sentence, ...(holdMs !== undefined && { holdMs }),
         ...(item.timing && { timing: item.timing }) };
       scheduled = scheduleCues([...cues, cue]);
       cues.push(cue);

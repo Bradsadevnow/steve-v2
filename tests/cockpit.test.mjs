@@ -129,7 +129,12 @@ test('the Reactions timeline drops moves, preserves their requested timing, and 
   drag(cueButton('eyes_glance_left'), 20);
   assert.equal(controls.queue[2].startMs, 200, 'a compatible move may overlap');
 
-  const bar = get('cue-sequence').children[1].children[1].children[0];
+  const rows = get('cue-sequence').children.filter(row => row.className.includes('cue-actor-row'));
+  assert.equal(rows.length, 1, 'all of Steve’s moves share one row');
+  const barFor = index => rows[0].children[1].children.find(child => child.dataset.index === String(index));
+  assert.equal(rows[0].children[1].children.length, 3);
+  assert.equal(barFor(1).textContent, controls.queue[1].label, 'each bar names its move');
+  const bar = barFor(1);
   const originalTime = controls.queue[1].startMs;
   drag(bar, 250, originalTime / 10);
   assert.equal(controls.queue[1].requestedStartMs, 2500);
@@ -138,7 +143,11 @@ test('the Reactions timeline drops moves, preserves their requested timing, and 
   const preview = controls.queue.map(cue => [cue.id, cue.startMs]).sort((a, b) => a[1] - b[1]);
   assert.deepEqual(scheduleCues(sent.at(-1).cues).map(cue => [cue.id, cue.startMs]), preview);
 
-  const remove = get('cue-sequence').children[0].children[2].children[1];
+  const firstBar = get('cue-sequence').children[0].children[1].children.find(child => child.dataset.index === '0');
+  firstBar.listeners.click({ detail: 1 });
+  const detail = get('cue-sequence').children.find(row => row.className.includes('cue-move-detail'));
+  assert.equal(detail.children[0].children[0].children[0].textContent, controls.queue[0].label, 'clicking a bar opens its settings');
+  const remove = detail.children[2].children[1];
   remove.listeners.click();
   assert.deepEqual(controls.queue.map(cue => cue.id), ['head_shake', 'eyes_glance_left']);
 });

@@ -319,9 +319,11 @@ test('the entrance beat fits under the stage’s cue limit by replacing the scen
   for (const reaction of Object.keys(shows.SCENE_ENTRANCES)) {
     assert.equal(shows.sceneCuesWithEntrance({ reaction, cues: [] }).length, 2, `${reaction} has a real entrance move`);
   }
-  const busy = { reaction: 'excitement', cues: Array.from({ length: 9 }, (_, i) => ({ id: i % 2 ? 'head_shake' : 'eyes_glance_left', sentence: 1 + Math.floor(i / 3) })) };
+  const limit = 60;
+  const busy = { reaction: 'excitement', cues: Array.from({ length: limit }, (_, i) => ({ id: i % 2 ? 'head_shake' : 'eyes_glance_left', sentence: 1 + Math.floor(i / 3) })) };
   const cues = shows.sceneCuesWithEntrance(busy);
-  assert.equal(cues.length, 9);
+  assert.equal(cues.length, limit);
   assert.deepEqual(cues.slice(0, 2).map(cue => cue.id), ['double_take', 'brow_raise']);
-  assert.deepEqual(cues.map(cue => cue.sentence), [1, 1, 1, 2, 2, 2, 3, 3, 3], 'later sentences keep all their moves');
+  assert.equal(cues.filter(cue => cue.sentence === 1).length, 3, 'the entrance takes the place of opening moves');
+  assert.equal(cues.filter(cue => cue.sentence === 20).length, 3, 'later sentences keep all their moves');
 });

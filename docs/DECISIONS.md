@@ -57,3 +57,11 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** Six families named after the emotions (`joy`, `excitement`, `curiosity`, `anger`, `anxiety`, `sadness`), all offered to the appraiser. Each old family's sub-reactions and cues moved into its emotion (happy + amused → joy, excited + surprised → excitement, curious + confused → curiosity, annoyed + angry → anger, nervous → anxiety, sad → sadness), one cue file per family. Colours and glyphs come from the emotion colours in `public/js/feelings.js`. Saved data is not rewritten: `LEGACY_REACTION_FAMILIES` and `parseWithCurrentReactions` in `server/reactions.mjs`, and `feelingOf` in `public/js/feelings.js`, read old names as the new family.
 
 **Consequence.** One vocabulary and palette from the radar to the heatmap. Joy and Curiosity carry 18 cues, the rest 9, until Brad re-records and re-balances them. Voice delivery, speaking motion, dream-scene entrances and Whimsy genres are keyed by the six families; Joy speaks with the old Happy delivery, so the Amused "trying not to laugh" style is gone. Pose ids (happy, excited, annoyed…) are a separate system and are unchanged.
+
+## D-008 Generous performance budgets, feeling moves live, holds on most moves (2026-12-08, status: accepted)
+
+**Context.** Live, Steve chose from 16 of the 70 moves, at most 9 per reply (about three sentences of 2–3 moves), and only glances, head turns and brow raises could hold (2.2 s). Longer replies went still apart from the automatic speaking sway. Brad found the moves expressive enough and asked for very generous budgets rather than re-recording.
+
+**Decision.** Up to 60 moves over 40 sentences per reply or dream scene, starts up to 20 s into a sentence, and 4,096 reply tokens (4,800 thinking) so a long reply plus its moves fit. Each turn's menu adds the moves of his primary and secondary reaction families. Any move that settles into one peak can hold up to 6 s; the hold freezes every track at that peak.
+
+**Consequence.** The reaction now changes what Steve does onstage, not just affect and voice. The stage can get busy; the prompt wording ("2–4 moves on every sentence") is the knob, and the caps rarely bind. Prompt layout version 22.

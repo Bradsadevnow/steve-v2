@@ -2,7 +2,8 @@ import { expressionCue, layer } from './expression-cues.mjs';
 
 const limits = [0.35, 1];
 const hold = [[0, 0], [0.23, 1], [0.7, 1], [1, 0]];
-export const MAX_HOLD_MS = 2200;
+// Long enough to keep a lean, a smirk or a look through a whole sentence.
+export const MAX_HOLD_MS = 6000;
 
 export const INDEPENDENT_CUES = [
   expressionCue('eyes_glance_left', 'Eyes left', 'Move the eyes to the left and back.', 'Quiet', limits, 680, [], {

@@ -29,7 +29,7 @@ import { MAX_HOLD_MS } from './independent-cues.mjs';
 import { toolsEnabled, toolRuntimeFor, nominationIn, pictureFor, resultForPrompt } from './tools/runtime.mjs';
 
 const CONVERSATION_CONTRACT = readFileSync(new URL('./prompts/conversation.md', import.meta.url), 'utf8').trim();
-const PROMPT_LAYOUT_VERSION = 21;
+const PROMPT_LAYOUT_VERSION = 22;
 // How much of Steve's last reply joins the recall search.
 const RECALL_REPLY_CHARS = 400;
 // The exact system prompt of Steve's latest reply, kept in memory (never saved) so the Identity page can show it.
@@ -37,6 +37,7 @@ let lastPrompt = null;
 export const getLastPrompt = () => lastPrompt;
 export const getConversationPrompt = () => CONVERSATION_CONTRACT; // Bump when the arrangement or message formatting changes.
 const GESTURE_MENU = gestureMenu(liveGestureCatalog());
+const feelingMenu = appraisal => gestureMenu(liveGestureCatalog([appraisal?.reaction, appraisal?.secondaryReaction]));
 // The provider's output limit includes the reasoning tokens and the final reply together.
 const THINKING_LIMITS = {
   low: { tokens: 6000, timeoutMs: 120000 },
@@ -83,13 +84,14 @@ function activitySources(memory) {
   return [...new Set(memory.activity_refs.map(ref => ref.activity_id))].join(', ') || memory.source_scope;
 }
 
-export function gestureMenu({ cues, bodyParts, authored }) {
+export function gestureMenu({ cues, bodyParts, authored, feelings = [] }) {
   const groups = bodyParts.flatMap(part => {
     const name = part.id === 'gaze' ? 'eyes' : part.id;
     const ids = cues.filter(cue => cue.lane === part.id).map(cue => cue.id);
     return ids.length ? [`  ${JSON.stringify(name)}: ${JSON.stringify(ids)}`] : [];
   });
   if (authored) groups.push(`  "authored": ${JSON.stringify(authored)}`);
+  for (const feeling of feelings) groups.push(`  ${JSON.stringify(feeling.id)}: ${JSON.stringify(feeling.cueIds)}`);
   return [
     'Gestures by body part',
     '{',
@@ -98,16 +100,17 @@ export function gestureMenu({ cues, bodyParts, authored }) {
     `Use up to ${MAX_PERFORMANCE_CUES} entries like {"id":"cue_id"} in "cues", or leave it empty.`,
     ...(authored ? [
       'Use body-part moves for small expressions. Pick an authored cue for a whole performance beat.',
-      `On turns, glances, and brow raises, optional "holdMs" (0–${MAX_HOLD_MS}) sets time at the target. Use the normal timing if a hold is unnecessary.`,
+      ...(feelings.length ? [`The moves listed under ${feelings.map(({ id }) => `"${id}"`).join(' and ')} are whole expressions that fit that feeling. Use them freely.`] : []),
+      `Most moves take optional "holdMs" (0–${MAX_HOLD_MS}) to stay at their peak: keep a lean, a smirk or a look through a sentence. Moves that bounce or shake just play through.`,
     ] : []),
     'Add "sentence": N to land a cue on sentence N of your reply, counting from 1. It plays as you say that sentence. Without it, the cue lands on your first sentence.',
     'Within a sentence, use "timing":"then" to follow the previous cue or "timing":"together" to share its start. The stage staggers overlapping body parts.',
-    'Layer 2–3 moves on each sentence you gesture on, using different body parts (eyes, brows, head, arms) so they build one beat together, like a glance with a brow raise and a palm up. A single move on its own looks stiff.',
+    'Perform through the whole reply, not just the start: gesture on every sentence, layering 2–4 moves on different body parts (eyes, brows, head, face, arms, torso) so they build one beat together, like a glance with a brow raise and a palm up. Hold a move when a feeling lingers. A single move on its own looks stiff.',
     'Keep gesture directions out of dialogue.',
   ].join('\n');
 }
 
-function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts, appraisal, movementMenu = GESTURE_MENU, toolSection = null }) {
+function buildSystemPrompt({ anchors, identityContext, recalled, affect, moodLabel, catalog, activity, historyContexts, appraisal, movementMenu = feelingMenu(appraisal), toolSection = null }) {
   const identityParagraph = anchors.immutable_charter.join(' ');
 
   const catalogLines = catalog.map((p) => `- ${p.id}: ${p.description}`).join('\n');
@@ -439,7 +442,8 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
 
   try {
     const limits = summaryMode ? THINKING_LIMITS[effort] : enableThinking
-      ? { tokens: 2400, timeoutMs: 120000 } : { tokens: 1536, timeoutMs: 45000 };
+      // Room for a long reply and a move on every sentence after it.
+      ? { tokens: 4800, timeoutMs: 120000 } : { tokens: 4096, timeoutMs: 45000 };
     let streamedContent = '';
     let lastPreview = '';
     const options = {
