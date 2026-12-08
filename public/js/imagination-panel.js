@@ -207,13 +207,73 @@ export class ImaginationPanel {
 
   /** While a flesh-out runs, reload every few seconds so the sheets fill in live. */
   watchFleshOut() {
-    const running = Boolean(this.data.fleshOut?.running);
+    const running = Boolean(this.data.fleshOut?.running || this.data.anchorPaint?.running);
     if (running && !this.fleshTimer) {
       this.fleshTimer = setInterval(() => this.load(), 2500);
     } else if (!running && this.fleshTimer) {
       clearInterval(this.fleshTimer);
       this.fleshTimer = null;
     }
+  }
+
+  /** Paint an anchor for every node that has none, two at a time in the background. */
+  async paintAllAnchors() {
+    if (this.data.anchorPaint?.running) return;
+    this.anchorError = '';
+    try {
+      const res = await fetch('/api/imagination/paint-anchors', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not start painting anchors.');
+      this.setData(data);
+    } catch (err) {
+      this.anchorError = err.message;
+    }
+    this.renderInspector();
+  }
+
+  /** The anchor card on the overview: how many nodes still lack art, progress while painting, and the button. */
+  renderAnchorCard(doc) {
+    const card = doc.createElement('div');
+    card.className = 'imagination-flesh imagination-anchors';
+    const status = this.data.anchorPaint || {};
+    const missing = this.data.nodes.filter(n => !n.anchorUrl).length;
+    const line = doc.createElement('p');
+    line.className = 'subtext';
+    if (status.running) {
+      card.dataset.running = 'true';
+      const now = status.current?.length ? ` · ${status.current.join(', ')}` : '';
+      line.textContent = `Painting anchors ${status.done}/${status.total}${now}…`;
+      const bar = doc.createElement('div');
+      bar.className = 'imagination-flesh-bar';
+      bar.style.setProperty('--progress', `${Math.round(100 * (status.done || 0) / Math.max(1, status.total || 1))}%`);
+      card.append(line, bar);
+    } else {
+      line.textContent = missing
+        ? `${missing} of ${this.data.nodes.length} nodes have no anchor art yet.`
+        : 'Every node has anchor art.';
+      card.append(line);
+      if (status.finishedAt && status.total) {
+        const done = doc.createElement('p');
+        done.className = 'subtext';
+        done.textContent = `Last run: ${status.total - status.failed} of ${status.total} painted${status.failed ? `, ${status.failed} failed` : ''}.`;
+        card.append(done);
+      }
+      if (missing) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary sm imagination-flesh-btn';
+        btn.textContent = '🖌 Paint all missing anchors';
+        btn.addEventListener('click', () => this.paintAllAnchors());
+        card.append(btn);
+      }
+    }
+    for (const error of [...(status.running ? [] : status.errors || []), this.anchorError].filter(Boolean)) {
+      const e = doc.createElement('p');
+      e.className = 'error-msg';
+      e.textContent = error;
+      card.append(e);
+    }
+    return card;
   }
 
   /** The sheet card on the overview: how many nodes still have gaps, and the button. */
@@ -274,6 +334,7 @@ export class ImaginationPanel {
       totalNodes: data.totalNodes ?? (data.nodes || []).length,
       sections: data.sections || {},
       fleshOut: data.fleshOut || null,
+      anchorPaint: data.anchorPaint || null,
     };
     this.watchFleshOut();
     const validIds = new Set(this.data.nodes.map(n => n.id));
@@ -757,7 +818,7 @@ export class ImaginationPanel {
         ? `${this.data.nodes.length} nodes · ${this.data.edges.length} links · ${anchored} anchor${anchored === 1 ? '' : 's'} ready`
         : 'No imagination world yet. Click Seed from dreams to build from Steve’s dreams.';
       this.inspector.append(summary);
-      if (this.data.nodes.length) this.inspector.append(this.renderFleshCard(doc));
+      if (this.data.nodes.length) this.inspector.append(this.renderFleshCard(doc), this.renderAnchorCard(doc));
 
       const visibleNodes = this.data.nodes.filter(n => matching.has(n.id));
       for (const group of ROLE_GROUPS) {

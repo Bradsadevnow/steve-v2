@@ -11,6 +11,11 @@ import {
   ensureImaginationTables,
   extendImaginationFromDream,
   fleshOutNode,
+  ANCHOR_STYLE,
+  anchorPaintStatus,
+  buildAnchorPrompt,
+  isPaintingAnchors,
+  startPaintAnchors,
   fleshOutStatus,
   isFleshingOut,
   getImaginationSnapshot,
@@ -132,7 +137,7 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
     );
     assert.equal(extra.applied.length, 1);
 
-    // Paint concept art using faked OpenAI Images API (opaque for places, transparent for characters/artifacts)
+    // Paint concept art using faked OpenAI Images API (wide for places, square plain-background references otherwise)
     let capturedBody = null;
     globalThis.fetch = async (_url, opts) => {
       capturedBody = JSON.parse(opts.body);
@@ -143,13 +148,17 @@ test('seedImaginationFromDreams and extendImaginationFromDream write verbatim lo
     const breakRoom = getImaginationSnapshot({ dataDir: root, db }).nodes.find(n => n.name === 'Break Room');
     const painted = await paintImaginationAnchor(breakRoom.id, { dataDir: root, db, config });
     assert.match(painted.anchorUrl, new RegExp(`/api/imagination/anchors/${breakRoom.id}`));
-    assert.match(capturedBody.prompt, /Pissa Banner/, 'place prompt includes connected artifacts');
-    assert.equal(capturedBody.background, undefined, 'place stays opaque');
+    assert.ok(capturedBody.prompt.startsWith(ANCHOR_STYLE), 'anchors use their own 2D cel style');
+    assert.doesNotMatch(capturedBody.prompt, /Pissa Banner/, 'connected nodes stay out of the anchor');
+    assert.match(capturedBody.prompt, /empty place/);
+    assert.equal(capturedBody.size, '1536x1024');
+    assert.equal(capturedBody.background, undefined);
     assert.ok(fs.existsSync(anchorImagePath(breakRoom.id, root)));
 
     const boss = getImaginationSnapshot({ dataDir: root, db }).nodes.find(n => n.name === 'Fifth Boss');
     await paintImaginationAnchor(boss.id, { dataDir: root, db, config });
-    assert.equal(capturedBody.background, 'transparent', 'character uses transparent background');
+    assert.equal(capturedBody.background, undefined, 'references sit on a plain painted background');
+    assert.match(capturedBody.prompt, /full-body figure/);
     assert.equal(capturedBody.size, '1024x1024');
   } finally {
     globalThis.fetch = origFetch;
@@ -336,5 +345,101 @@ test('extending from a dream shows full sheets only for the nodes the dream ment
     assert.match(system, /place: layout, look, light/);
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('anchor prompts use only how a node looks, and paint-all paints just the missing ones', async () => {
+  const db = makeDb();
+  applyAisfMutations([
+    'CREATE(character, Carol from Payroll)', 'CREATE(artifact, Token Ledger)', 'CREATE(place, Break Room)',
+    'SHEET(Carol from Payroll, look, A cardigan and a lanyard of tiny ledger keys.)',
+    'SHEET(Carol from Payroll, habits, Taps her keys before speaking.)',
+    'SHEET(Token Ledger, look, A mint-green book.)',
+    'CONSTRAIN(Carol from Payroll, compensation law, money may arrive as pizza)',
+    'RELATE(Carol from Payroll, guards, Token Ledger)',
+  ].join('\n'), { db });
+  const carol = db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Carol from Payroll'").get();
+  const prompt = buildAnchorPrompt(carol);
+  assert.match(prompt, /lanyard of tiny ledger keys/);
+  assert.doesNotMatch(prompt, /Taps her keys|pizza|Token Ledger/, 'no habits, rules or neighbours');
+  assert.match(buildAnchorPrompt(db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Token Ledger'").get()), /has no face/);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-anchors-'));
+  try {
+    fs.mkdirSync(path.dirname(anchorImagePath(carol.id, root)), { recursive: true });
+    fs.writeFileSync(anchorImagePath(carol.id, root), 'already painted');
+    const painted = [];
+    let failOnce = true;
+    const paint = async id => {
+      const name = db.prepare('SELECT name FROM imagination_nodes WHERE id = ?').get(id).name;
+      if (name === 'Break Room' && failOnce) { failOnce = false; throw new Error('refused'); }
+      painted.push(name);
+      fs.writeFileSync(anchorImagePath(id, root), 'png');
+    };
+    const config = { apiKey: 'test' };
+    const run = startPaintAnchors({ dataDir: root, db, config, paint });
+    assert.equal(run.started, true);
+    assert.equal(run.total, 2, 'nodes that already have art are skipped');
+    assert.equal(isPaintingAnchors(), true);
+    assert.equal(startPaintAnchors({ dataDir: root, db, config, paint }).busy, true, 'one run at a time');
+    await run.finished;
+    assert.deepEqual(painted, ['Token Ledger'], 'characters and artifacts first; a failure does not stop the run');
+    const status = anchorPaintStatus();
+    assert.deepEqual([status.running, status.done, status.failed], [false, 2, 1]);
+    assert.match(status.errors[0], /Break Room: refused/);
+    const again = startPaintAnchors({ dataDir: root, db, config, paint });
+    assert.equal(again.total, 1, 'the failed one is still missing and can be retried');
+    await again.finished;
+    assert.equal(startPaintAnchors({ dataDir: root, db, config, paint }).started, false, 'nothing left to paint');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a refused anchor is retried once from a plain visual rewrite, and the sheet is left alone', async () => {
+  const db = makeDb();
+  applyAisfMutations([
+    'CREATE(place, Air Counter)',
+    'SHEET(Air Counter, look, Chrome mouthpieces and Self-Destructing O2 Canisters; return is not possible.)',
+  ].join('\n'), { db });
+  const node = db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Air Counter'").get();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-refused-'));
+  const images = [];
+  let chat = null;
+  let refuseAll = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (String(url).includes('/images/')) {
+      images.push(body.prompt);
+      if (images.length === 1 || refuseAll) {
+        return Response.json({ error: { message: 'Your request was rejected by the safety system.', code: 'moderation_blocked' } }, { status: 400 });
+      }
+      return Response.json({ data: [{ b64_json: Buffer.from('png').toString('base64') }] });
+    }
+    chat = JSON.parse(body.messages[1].content);
+    return Response.json({ model: 'fake-gpt', choices: [{ message: { content: JSON.stringify({ description: 'A white kiosk with a rack of cobalt canisters and chrome fittings.' }) }, finish_reason: 'stop' }] });
+  };
+  try {
+    const config = { apiKey: 'test', model: 'fake-gpt' };
+    const painted = await paintImaginationAnchor(node.id, { dataDir: root, db, config });
+    assert.equal(painted.softened, true);
+    assert.equal(images.length, 2);
+    assert.match(images[0], /Self-Destructing/);
+    assert.match(chat.description, /Self-Destructing/, 'the rewrite starts from the sheet');
+    assert.match(images[1], /white kiosk with a rack of cobalt canisters/);
+    assert.ok(images[1].startsWith(ANCHOR_STYLE), 'the style and framing are kept');
+    assert.doesNotMatch(images[1], /Self-Destructing|mouthpiece/);
+    assert.ok(fs.existsSync(anchorImagePath(node.id, root)));
+    assert.equal(readSheet(db.prepare('SELECT * FROM imagination_nodes WHERE id = ?').get(node.id)).look,
+      'Chrome mouthpieces and Self-Destructing O2 Canisters; return is not possible.', 'the sheet is untouched');
+
+    refuseAll = true;
+    images.length = 0;
+    await assert.rejects(() => paintImaginationAnchor(node.id, { dataDir: root, db, config }), /refused this anchor twice/);
+    assert.equal(images.length, 2, 'only one retry');
+  } finally {
+    globalThis.fetch = origFetch;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

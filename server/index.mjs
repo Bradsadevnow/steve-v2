@@ -33,7 +33,7 @@ import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
 import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
-import { anchorImagePath, getImaginationSnapshot, isFleshingOut, paintImaginationAnchor, seedImaginationFromDreams, startFleshOut } from './imagination.mjs';
+import { anchorImagePath, getImaginationSnapshot, isFleshingOut, paintImaginationAnchor, seedImaginationFromDreams, startFleshOut, startPaintAnchors } from './imagination.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
 import { deleteSnapshot, listSnapshots, restoreSnapshot, takeSnapshot } from './memory-snapshots.mjs';
 import { deleteMemoryExchange, extractMemoryExchange, getMemoryExchange, listMemoryExchanges } from './memory-extraction.mjs';
@@ -854,6 +854,12 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && pathname === '/api/imagination/flesh-out') {
         const started = startFleshOut();
         started.finished?.then(() => broadcastBrain()).catch(error => console.warn('Imagination flesh-out:', error.message));
+        const { finished: _, ...status } = started;
+        return sendJson(res, started.started ? 202 : 200, { ok: true, ...status, ...getImaginationSnapshot() });
+      }
+      if (req.method === 'POST' && pathname === '/api/imagination/paint-anchors') {
+        const started = startPaintAnchors();
+        started.finished?.then(() => broadcastBrain()).catch(error => console.warn('Imagination anchors:', error.message));
         const { finished: _, ...status } = started;
         return sendJson(res, started.started ? 202 : 200, { ok: true, ...status, ...getImaginationSnapshot() });
       }

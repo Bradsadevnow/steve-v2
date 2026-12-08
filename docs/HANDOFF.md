@@ -25,12 +25,13 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 
 ## Session log
 
-### Session 11: 2026-12-07: Imagination sheets and flesh-out
+### Session 11: 2026-12-07: Imagination sheets, flesh-out and anchor art
 
 - **Brad's request:** imagination nodes said too little about what a place looks like or who a character is.
 - **Built:** a `sheet_json` column and `SHEET_SECTIONS` per type in `imagination.mjs`; the AISF verb `SHEET` (rewrites a section, logs a `sheet` revision, rejects unknown sections). DESCRIBE is now a one-line tagline; CONSTRAIN is for world rules, not looks. Dream extension sends full sheets only for nodes the dream names (by name or alias). Anchor art uses the visual sections. `POST /api/imagination/flesh-out` runs `startFleshOut` in the background: snapshot first (no snapshot, no run), then `fleshOutNode` per node with gaps, never overwriting a written section; the memory-busy guard covers it. The inspector shows the sheet, older notes folded away, and a flesh-out card with progress.
 - **Guard:** `seedImaginationFromDreams` now returns before any reset when there are no dreams, so re-seeding after the memory reset can't wipe the 55 nodes.
-- **Verified:** 193 tests. On a throwaway database copy with the real model: flesh-out took its snapshot and filled 24+ of 55 nodes with no failures (about 6–10 s each); the UW Break Room and Carol from Payroll sheets matched their notes and rules. **Not run on Steve's real data** — that is Brad's button.
+- **Verified:** 193 tests. On a throwaway database copy with the real model: flesh-out took its snapshot and filled 24+ of 55 nodes with no failures (about 6–10 s each); the UW Break Room and Carol from Payroll sheets matched their notes and rules. **Not run on Steve's real data**; Brad then ran it himself: 55 of 55, no failures.
+- **Anchor art:** `ANCHOR_STYLE` in `imagination.mjs` (2D anime cel chibi, each subject's own colours rather than pastel, no faces on objects) replaces `HOUSE_STYLE` for anchors only; the dream slideshow is unchanged, by Brad's choice, until anchors are wired into it. Prompts now use only the look sections (no rules, habits or connected nodes); characters and objects sit on a plain off-white background instead of a transparent one. Places needed an explicit "cute diorama" line: the grim sheet text otherwise produced a realistic room. `startPaintAnchors` and `POST /api/imagination/paint-anchors` paint every node without a picture, two at a time, characters first. Test-painted Carol from Payroll, UW Break Room and the WE VALUE TOKENS banner on a database copy; all three read as one style. On the real run 54 of 55 painted; the picture check refused Everair AirLink Counter twice (`self-harm`: breathing valves, mouthpieces, "Self-Destructing O2 Canisters", "return is not possible"). Added a fallback: on a refusal, `plainVisualDescription` has GPT restate only the look in neutral visual terms and the anchor is retried once; the sheet is untouched. That counter painted on the database copy after one refusal. 195 tests.
 
 ### Session 10: 2026-12-07: Memory reset and links after review
 

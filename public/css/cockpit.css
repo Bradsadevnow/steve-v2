@@ -2001,3 +2001,5 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .imagination-flesh-bar::after { content: ""; display: block; height: 100%; width: var(--progress, 0%); border-radius: inherit; background: linear-gradient(90deg, #38c6ff, #d17dff, #ff74c8, #ffc933); background-size: 200% 100%; box-shadow: 0 0 12px #d17dff; transition: width .6s ease; animation: imagination-shimmer 2.4s linear infinite; }
 @keyframes imagination-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .imagination-flesh-bar::after { animation: none; } }
+.imagination-anchors { border-color: color-mix(in srgb, #38c6ff 45%, var(--border)); background: color-mix(in srgb, #38c6ff 6%, var(--well)); }
+.imagination-anchors .imagination-flesh-btn { box-shadow: 0 0 14px color-mix(in srgb, #38c6ff 40%, transparent); }

@@ -277,7 +277,7 @@ async function voice(showId) {
 
 // ---------- Pictures ----------
 
-class Refused extends Error {}
+export class Refused extends Error {}
 
 export function picturePrompt(palette, image, shot = 'wide') {
   const framing = shot === 'detail'
