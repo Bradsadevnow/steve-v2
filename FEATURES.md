@@ -8,9 +8,9 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 | --- | --- |
 | **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), see a card for each search or rickroll under his reply, and leave rehearsal notes. |
 | **Starters** | Choose a format (**Ask a question**, **Defend a position**, or **Card round**), pick topics or draw order, edit cards, and look up recent questions. |
-| **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
+| **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), **Blender sets & props** launcher (23 sets, 21 props, `Anchor_*` snapping), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
 | **Memory** | Browse the memory sky, review suggestions and links, approve **Identity** notes, run consolidation, and manage snapshots. |
-| **Dreams & Imagination** | Explore Steve’s **Imagination** constellation/tree with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below. |
+| **Dreams & Imagination** | Explore Steve’s **Imagination** constellation/tree (expands live on new consolidation dreams) with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below (using up to 16 labeled UW anchor PNGs via `gpt-image-2` `/v1/images/edits`). |
 | **NerdStats** | Inspect turns, behavior heatmaps, mood/playback trends, and tool receipts/attestation. |
 | **Settings** | Set Sparkle level, model, voice, diagnostics, and live 6-emotion readouts. |
 

@@ -172,7 +172,7 @@ async function execute(runId, config, snapshot, trigger) {
       if (!dreamResult?.id) return { skipped: 'No new dream to extend imagination.' };
       const row = d.prepare('SELECT id, title, summary FROM dreams WHERE id = ?').get(dreamResult.id);
       if (!row) return { skipped: 'Dream record missing.' };
-      const res = await extendImaginationFromDream(row, config, { allowCreate: false });
+      const res = await extendImaginationFromDream(row, config, { allowCreate: true });
       return { applied: res.applied.length, rejected: res.rejected.length };
     });
     await step(steps, 'identity', () => proposeIdentity(runId, config));

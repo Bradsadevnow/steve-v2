@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { DREAMS_DIR, getDb } from './memory.mjs';
+import { anchorImagePath } from './imagination.mjs';
 import { governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES } from './reactions.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { gestureMenu } from './turn.mjs';
@@ -287,21 +288,85 @@ export function picturePrompt(palette, image, shot = 'wide') {
     + `${framing} No words, letters, captions or logos anywhere in the picture.`;
 }
 
-/** One picture from the OpenAI Images API, as PNG bytes. A content refusal throws Refused. */
-export async function generateDreamImage(prompt, config, { size = IMAGE_SIZE, background = null } = {}) {
-  const res = await fetch('https://api.openai.com/v1/images/generations', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-    body: JSON.stringify({
-      model: DREAM_IMAGE_MODEL,
-      prompt,
-      size,
-      quality: 'medium',
-      n: 1,
-      ...(background ? { background } : {}),
-    }),
-  });
+/** Collect up to `maxAnchors` (OpenAI max 16) existing anchor PNG references for UW nodes linked to this dream or mentioned in the scene. */
+export function resolveSceneAnchorImages(dreamId, sceneText = '', { db = getDb(), maxAnchors = 16 } = {}) {
+  try {
+    const text = String(sceneText || '').toLowerCase();
+    const nodes = db.prepare('SELECT id, type, name, aliases_json FROM imagination_nodes').all();
+    const linkedIds = new Set(
+      dreamId
+        ? db.prepare('SELECT node_id FROM imagination_dream_nodes WHERE dream_id = ?').all(dreamId).map(r => r.node_id)
+        : [],
+    );
+    const scored = [];
+    for (const node of nodes) {
+      const imgPath = anchorImagePath(node.id);
+      if (!fs.existsSync(imgPath)) continue;
+      let aliases = [];
+      try { aliases = JSON.parse(node.aliases_json || '[]'); } catch { aliases = []; }
+      const names = [node.name, ...aliases].filter(Boolean).map(n => String(n).toLowerCase());
+      const mentioned = names.some(n => text.includes(n));
+      const linked = linkedIds.has(node.id);
+      if (!mentioned && !linked) continue;
+      const priority = (mentioned ? 10 : 0) + (node.type === 'character' ? 3 : node.type === 'place' ? 2 : 1);
+      scored.push({ imgPath, name: node.name, type: node.type, priority });
+    }
+    scored.sort((a, b) => b.priority - a.priority);
+    const unique = [];
+    const seen = new Set();
+    for (const item of scored) {
+      if (seen.has(item.imgPath)) continue;
+      seen.add(item.imgPath);
+      unique.push({ imgPath: item.imgPath, name: item.name, type: item.type });
+      if (unique.length >= Math.min(16, maxAnchors)) break;
+    }
+    return unique;
+  } catch {
+    return [];
+  }
+}
+
+/** One picture from the OpenAI Images API, as PNG bytes. Uses /v1/images/edits when anchor references are supplied. */
+export async function generateDreamImage(prompt, config, { size = IMAGE_SIZE, background = null, referencePaths = [] } = {}) {
+  const refs = (referencePaths || [])
+    .map(r => (typeof r === 'string' ? { imgPath: r, name: path.basename(r, path.extname(r)), type: 'asset' } : r))
+    .filter(r => r && typeof r.imgPath === 'string' && fs.existsSync(r.imgPath))
+    .slice(0, 16);
+  let res;
+  if (refs.length > 0) {
+    const legend = refs.map((r, idx) => `[${idx + 1}] ${r.type}: ${r.name}`).join('; ');
+    const form = new FormData();
+    form.append('model', DREAM_IMAGE_MODEL);
+    form.append('prompt', `${prompt} Reference images (${refs.length}): ${legend}. Keep strict visual continuity with these attached character, place, and prop references.`);
+    form.append('size', size);
+    form.append('quality', 'medium');
+    form.append('n', '1');
+    if (background) form.append('background', background);
+    for (const ref of refs) {
+      const bytes = fs.readFileSync(ref.imgPath);
+      form.append('image[]', new Blob([bytes], { type: 'image/png' }), path.basename(ref.imgPath));
+    }
+    res = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+      body: form,
+    });
+  } else {
+    res = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+      body: JSON.stringify({
+        model: DREAM_IMAGE_MODEL,
+        prompt,
+        size,
+        quality: 'medium',
+        n: 1,
+        ...(background ? { background } : {}),
+      }),
+    });
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const message = json?.error?.message || `HTTP ${res.status}`;
@@ -334,15 +399,16 @@ async function paintShot(showId, n, shot, config) {
   let image = previous.image || scene.image;
   try {
     let png;
+    const referencePaths = resolveSceneAnchorImages(show.dreamId, `${show.title || ''} ${scene.lines || ''} ${image}`);
     try {
-      png = await generateDreamImage(picturePrompt(show.palette, image, shot), config);
+      png = await generateDreamImage(picturePrompt(show.palette, image, shot), config, { referencePaths });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       const { parsed } = await askJson(gentlerPrompt, { image }, config, 400);
       image = clean(parsed?.image, 600);
       if (!image) throw error;
       try {
-        png = await generateDreamImage(picturePrompt(show.palette, image, shot), config);
+        png = await generateDreamImage(picturePrompt(show.palette, image, shot), config, { referencePaths });
       } catch (second) {
         if (second instanceof Refused) {
           saveShot(showId, n, shot, { image, imageStatus: previous.imageStatus === 'ready' ? 'ready' : 'fallback',

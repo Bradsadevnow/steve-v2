@@ -16,6 +16,8 @@ import {
   spawnStageProp,
 } from '../server/stage-props.mjs';
 import { createToolRuntime } from '../server/tools/runtime.mjs';
+import { generateDreamImage, resolveSceneAnchorImages } from '../server/dream-show.mjs';
+import { anchorImagePath } from '../server/imagination.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -93,4 +95,50 @@ test('Steve tool runtime accepts stage_set, stage_prop, and stage_clear nominati
   assert.equal(events[1].verb, 'stage_prop');
   assert.equal(events[1].args.anchor, 'Anchor_TableCenter');
   assert.equal(events[2].verb, 'stage_clear');
+});
+
+test('Dream Theater resolves existing anchor PNGs and routes reference images to /v1/images/edits', async () => {
+  const sampleAnchor = anchorImagePath(185);
+  assert.ok(fs.existsSync(sampleAnchor), 'Expected anchor 185 PNG to exist');
+
+  const fakeDb = {
+    prepare(sql) {
+      if (sql.includes('imagination_nodes')) {
+        return {
+          all: () => [
+            { id: 185, type: 'place', name: 'UW Break Room', aliases_json: '[]' },
+            { id: 195, type: 'artifact', name: 'Executive Velvet Pillow', aliases_json: '[]' },
+          ],
+        };
+      }
+      return { all: () => [] };
+    },
+  };
+  const refs = resolveSceneAnchorImages(null, 'Inside UW Break Room with the Executive Velvet Pillow', { db: fakeDb });
+  assert.equal(refs.length, 2);
+  assert.equal(refs[0].imgPath, sampleAnchor);
+  assert.equal(refs[0].name, 'UW Break Room');
+
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      json: async () => ({ data: [{ b64_json: Buffer.from('fakepng').toString('base64') }] }),
+    };
+  };
+  try {
+    const outEdit = await generateDreamImage('Test scene', { apiKey: 'sk-test' }, { referencePaths: refs });
+    assert.equal(outEdit.toString(), 'fakepng');
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/images/edits');
+    assert.ok(calls[0].init.body instanceof FormData);
+    assert.match(calls[0].init.body.get('prompt'), /\[1\] place: UW Break Room/);
+
+    const outGen = await generateDreamImage('Test scene', { apiKey: 'sk-test' }, { referencePaths: [] });
+    assert.equal(outGen.toString(), 'fakepng');
+    assert.equal(calls[1].url, 'https://api.openai.com/v1/images/generations');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

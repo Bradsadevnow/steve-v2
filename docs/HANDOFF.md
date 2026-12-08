@@ -4,7 +4,7 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-07. Checkout `main` at `afdc0a8`. Uncommitted in the working tree: Brad's Card round cockpit controls and art (`controls.html`, `controls.js`, `cards-controls.js`, `stage.js`, `stage.html`, `activity-registry.mjs`, `card-round-deck.mjs`, `public/assets/uw/`, parts of `index.mjs` and `cockpit.css`, `tests/cockpit.test.mjs`).
+Last updated: 2026-12-08. Checkout `main` at current HEAD (`bfd850b` + Session 12 Dream Theater & docs updates).
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
@@ -28,6 +28,14 @@ Next planned (Brad, Session 11): use the anchors as reference images for Dream T
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 12: 2026-12-08: Blender 3D sets & props, Stage launcher, Steve stage verbs, and anchor-grounded Dream Theater
+
+- **3D Unicorn Warehouse Assets:** Built and exported **21 props** (`public/models/props/*.glb`, saved in `blender/uw_props_stage.blend`; cut `Motorworks Utility Cart` #224 from assets and `steve.db` at Brad's request) and **22 Places** (`public/models/sets/*.glb`, with `blender/uw_break_room.blend` + `blender/textures/`), each featuring standardized `Anchor_*` Empty nodes, custom joke signage, framed posters/screens, overflowing `§12.1` wastebaskets, and accent string lights.
+- **Stage Runtime & Cockpit Controls:** Added `server/stage-props.mjs` (`UW_PROP_CATALOG`, `UW_SET_CATALOG`, `Anchor_*` normalization), `loadStageSet` / `indexStageAnchors` / `loadStageProp` in `public/js/vrm-runtime.js`, `stage_set` / `stage_prop` handlers in `public/js/stage.js`, `/api/stage/sets` + `/api/stage/props` in `server/index.mjs`, and the **Blender sets & props** launcher in `public/controls.html` & `public/js/controls.js` (Stage tab). Verified live on `/stage` (`1280x720`) with `full` camera framing (`distance: 3.55, fov: 36`).
+- **Steve Tool Verbs (`stage_set`, `stage_prop`, `stage_clear`):** Added to `server/tools/steve-boundary.mjs`, `server/tools/runtime.mjs`, and `server/index.mjs` (`onStageAssetChange`) so Steve can switch Blender sets and snap props onto `Anchor_*` points through the Warden gate.
+- **Anchor-Grounded Dream Theater & Expanding World:** Updated `server/dream-show.mjs` (`resolveSceneAnchorImages` + `generateDreamImage`) to pass up to 16 labeled Unicorn Warehouse anchor PNGs (`image[]` via `FormData`) to OpenAI `/v1/images/edits` (`gpt-image-2`), falling back to `/v1/images/generations` when no anchors match. Switched live consolidation in `server/consolidation.mjs` to `{ allowCreate: true }` so new dreams keep expanding the world.
+- **Verified:** `node --test tests/*.test.mjs` ran 200/200 passing (`tests/stage-props.test.mjs` covers all 21 prop GLBs, all 23 set GLBs, tool nominations, and `/v1/images/edits` routing).
 
 ### Session 11: 2026-12-07: Imagination sheets, flesh-out and anchor art
 
