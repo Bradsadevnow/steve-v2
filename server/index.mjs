@@ -33,7 +33,7 @@ import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from 
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
-import { getConsolidation, maybeAutoConsolidate, onRunDream, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { getBedtime, getConsolidation, onRunDream, onRunStep, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
 import { anchorImagePath, getImaginationSnapshot, isFleshingOut, paintImaginationAnchor, seedImaginationFromDreams, startFleshOut, startPaintAnchors } from './imagination.mjs';
 import { dealDaydream, getDaydream, playDaydream, redrawDaydreamHand } from './daydream.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
@@ -68,16 +68,35 @@ initMemoryStore();
 initAffect();
 recoverBehaviorTurns();
 
-/** After a review or extraction, Steve consolidates on his own once enough reviewed conversations pile up. */
+/** After a review or extraction, Steve may now be due for bed: the cockpit and stage hear about it at once. */
 function autoConsolidate() {
   try {
-    const started = maybeAutoConsolidate();
-    if (!started) return;
-    console.log(`Consolidation run #${started.runId} started on its own.`);
-    started.done.then(() => { updateMemoryIndex(); broadcastBrain(); });
+    if (getBedtime().due) broadcastBrain();
   } catch (error) {
-    console.warn('Automatic consolidation:', error.message);
+    console.warn('Bedtime check:', error.message);
   }
+}
+
+/** Why Steve can't chat because of bedtime, or '' if he can. */
+function bedtimeBlockReason() {
+  const bedtime = getBedtime();
+  if (bedtime.running) return 'Steve is asleep, dreaming. He’ll be back when he wakes up.';
+  if (bedtime.due) return 'Steve is too sleepy to chat. Tuck him in first.';
+  return '';
+}
+
+/** Tuck Steve in: the consolidation run, as an event the cockpit and stage both follow. */
+function startBedtime(trigger = 'bedtime') {
+  const started = startConsolidation({ trigger });
+  if (started.busy) return started;
+  showPlayer.stop('Steve went to bed.');
+  console.log(`Bedtime: consolidation run #${started.runId} started.`);
+  started.done.then(run => {
+    updateMemoryIndex();
+    broadcastBrain();
+    broadcast({ type: 'bedtime_wake', run });
+  });
+  return started;
 }
 
 /** Why memory can't be swapped out right now, or '' if it can. */
@@ -243,6 +262,8 @@ const stagePerformance = createStagePerformance({
 // Dream Theater: every consolidation dream gets a show; Brad starts each one himself.
 setShowVoiceEngine(voiceEngine);
 onRunDream(dreamId => queueShowForDream(dreamId));
+// Each step of a run reaches the cockpit and stage as it happens, so bedtime plays out live.
+onRunStep(() => broadcastBrain());
 const showPlayer = createShowPlayer({
   send(message) {
     if (!streamingStageLive()) return false;
@@ -498,6 +519,7 @@ function getBrainSnapshot() {
     identityRevision: getLatestIdentityRevision(),
     receipts: getRecentReceipts(15),
     sleepRunning: isSleepRunning(),
+    bedtime: getBedtime(),
   };
 }
 
@@ -761,16 +783,21 @@ const server = http.createServer(async (req, res) => {
     }
   }
   const identityReview = pathname.match(/^\/api\/identity-proposals\/([1-9][0-9]*)\/review$/u);
-  if (pathname === '/api/consolidation' || pathname === '/api/consolidation/run' || identityReview) {
+  if (pathname === '/api/consolidation' || pathname === '/api/consolidation/run' || pathname === '/api/bedtime' || identityReview) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
       return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
     }
     try {
       if (req.method === 'GET' && pathname === '/api/consolidation') return sendJson(res, 200, { ok: true, ...getConsolidation() });
+      if (req.method === 'POST' && pathname === '/api/bedtime') {
+        const started = startBedtime();
+        if (started.busy) return sendJson(res, 409, { ok: false, error: 'Steve is already asleep.' });
+        return sendJson(res, 202, { ok: true, runId: started.runId, bedtime: getBedtime() });
+      }
       if (req.method === 'POST' && pathname === '/api/consolidation/run') {
-        const started = startConsolidation();
+        // Consolidate from the Memory tab is bedtime too, early: same ritual on the cockpit and stage.
+        const started = startBedtime('manual');
         if (started.busy) return sendJson(res, 409, { ok: false, error: 'Steve is already consolidating. Give it a moment.' });
-        started.done.then(() => { updateMemoryIndex(); broadcastBrain(); });
         return sendJson(res, 202, { ok: true, runId: started.runId, ...getConsolidation() });
       }
       if (req.method === 'POST' && identityReview) {
@@ -1077,6 +1104,9 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req);
       if (chatsInProgress) return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish his current reply.' });
+      // Bedtime: once he's due, nothing reaches him until someone tucks him in and he wakes up.
+      const sleepy = bedtimeBlockReason();
+      if (sleepy) return sendJson(res, 423, { ok: false, bedtime: true, error: sleepy });
       streaming = body.stream === true;
       if (streaming) {
         res.writeHead(200, {

@@ -11,6 +11,9 @@ import {
   compileWhimsySession,
   dreamGenreForReaction,
   grooveTempoFor,
+  LULLABY_GENRE,
+  LULLABY_MODULATION,
+  lullabyFor,
 } from '../public/js/stage-whimsy.js';
 
 const VENDOR_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/whimsy');
@@ -189,5 +192,41 @@ test('affectModulationFor is read-only, bounded, and slews smoothly without repl
   assert.equal(player.transport.score.name, initialScoreName);
   assert.equal(player.transport.genre, initialGenre);
 
+  player.applyState({ playing: false });
+});
+
+test('bedtime plays the conversation’s own theme as a lullaby, then hands back its song', async () => {
+  assert.deepEqual(lullabyFor({ phrase: 'velvet midnight rain', volume: 60 }),
+    { phrase: 'velvet midnight rain', genre: LULLABY_GENRE, volume: 26, tempo: null, isLullaby: true, theme: 'velvet midnight rain' });
+  assert.equal(lullabyFor({}).theme, null, 'with no conversation music it still has something to play');
+
+  const ctx = makeFakeAudioContext();
+  const badge = { hidden: true, textContent: '', classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {} };
+  const player = new StageWhimsyPlayer({
+    badgeEl: badge,
+    baseUrl: VENDOR_DIR,
+    createContext: () => ctx,
+    fetchImpl: async (url) => ({ ok: true, text: async () => fs.readFileSync(url, 'utf8') }),
+    setIntervalFn: () => 1,
+    clearIntervalFn: () => {},
+    setTimeoutFn: () => 0,
+    clearTimeoutFn: () => {},
+  });
+  player.applyState({ playing: true, phrase: 'velvet midnight rain', genre: 'neo_soul', volume: 35, dreamAutoScore: true });
+  await new Promise(r => setTimeout(r, 40));
+  const theme = player.transport.score.name;
+
+  player.startLullaby();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(player.transport.score.name, theme, 'same seed, same melody');
+  assert.equal(player.transport.genre, LULLABY_GENRE, 'rearranged as a lullaby');
+  assert.equal(badge.textContent, `☾ Lullaby: ${theme}`);
+  player.slewAffect(1);
+  assert.equal(player.affectCurrent.tempoFactor, LULLABY_MODULATION.tempoFactor, 'slower');
+  assert.equal(player.affectCurrent.percDrive, 0, 'no drums');
+
+  player.endLullaby();
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(player.transport.genre, 'neo_soul', 'his song comes back when he wakes');
   player.applyState({ playing: false });
 });

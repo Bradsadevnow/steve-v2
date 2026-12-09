@@ -153,6 +153,20 @@ export function affectModulationFor(affect) {
   return { tempoFactor, mutation, consonanceStrictness, gainFactor, sparsity, percDrive, chimeLift };
 }
 
+// Bedtime's closing theme (Brad, 2026-12-09): the conversation's own seed, so the melody is its theme, played as a
+// lullaby: slower, sparse, no drums, sweet consonant harmony and lifted chimes. Fixed while he sleeps, whatever his mood.
+export const LULLABY_GENRE = 'silent_film_lydian';
+export const LULLABY_MODULATION = Object.freeze({
+  tempoFactor: 0.68, mutation: 0, consonanceStrictness: 9, gainFactor: 0.82, sparsity: 0.62, percDrive: 0, chimeLift: 1,
+});
+
+/** The lullaby spec for a conversation's music: same phrase (same melody), lullaby arrangement. */
+export function lullabyFor(bedState = {}) {
+  const phrase = String(bedState.phrase || '').trim() || 'whimsy';
+  const volume = Math.min(Number(bedState.volume ?? 35) || 26, 26);
+  return { phrase, genre: LULLABY_GENRE, volume, tempo: null, isLullaby: true, theme: bedState.phrase ? phrase : null };
+}
+
 export async function loadWhimsySpells(baseUrl = '/whimsy', fetchImpl = globalThis.fetch) {
   const entries = await Promise.all(SPELL_FILES.map(async ([key, file]) => {
     const res = await fetchImpl(`${baseUrl}/${file}`);
@@ -244,6 +258,7 @@ export class StageWhimsyPlayer {
 
   effectiveSpec() {
     if (this.dreamOverride) return this.dreamOverride;
+    if (this.lullaby) return this.lullaby;
     if (this.bedState?.playing && this.bedState?.phrase) {
       return {
         phrase: this.bedState.phrase,
@@ -292,6 +307,18 @@ export class StageWhimsyPlayer {
     void this.syncPlayback(this.effectiveSpec());
   }
 
+  /** Bedtime: the conversation's theme as a lullaby while Steve sleeps (a dream show still takes over if one plays). */
+  startLullaby() {
+    this.lullaby = lullabyFor(this.bedState);
+    void this.syncPlayback(this.effectiveSpec());
+  }
+
+  endLullaby() {
+    if (!this.lullaby) return;
+    this.lullaby = null;
+    void this.syncPlayback(this.effectiveSpec());
+  }
+
   endDream() {
     if (!this.dreamOverride) return;
     this.dreamOverride = null;
@@ -313,7 +340,7 @@ export class StageWhimsyPlayer {
 
   slewAffect(alpha = 0.28) {
     const cur = this.affectCurrent;
-    const target = this.affectTarget;
+    const target = this.lullaby && !this.dreamOverride ? LULLABY_MODULATION : this.affectTarget;
     for (const key of ['tempoFactor', 'mutation', 'consonanceStrictness', 'gainFactor', 'sparsity', 'percDrive', 'chimeLift']) {
       cur[key] += (target[key] - cur[key]) * alpha;
     }
@@ -578,6 +605,13 @@ export class StageWhimsyPlayer {
     this.badgeEl.classList?.remove?.('needs-gesture');
     const name = this.transport?.score?.name || spec.phrase;
     const genreLabel = WHIMSY_GENRE_LABELS[spec.genre] || spec.genre;
+    if (spec.isLullaby) {
+      // Named for the conversation's theme, so the closing reads as its song.
+      const theme = spec.theme ? this.transport?.score?.name || spec.theme : null;
+      this.badgeEl.textContent = theme ? `☾ Lullaby: ${theme}` : '☾ Lullaby';
+      this.badgeEl.classList?.toggle?.('ducked', this.ducked);
+      return;
+    }
     const prefix = spec.isDream ? '✦ Dream score' : '♪';
     this.badgeEl.textContent = `${prefix}: ${name} · ${genreLabel}`;
     this.badgeEl.classList?.toggle?.('ducked', this.ducked);

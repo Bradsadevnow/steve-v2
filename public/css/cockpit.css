@@ -2323,3 +2323,128 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 
 /* Stage tab: the chat-box toggle warns that the box is part of what streams. */
 .stage-chat-note { display: block; font-size: .72rem; color: #ffb38a; font-weight: 600; }
+
+/* ---------- Bedtime: the lock card in Chat, the night sky while he sleeps, and the good-morning card ---------- */
+.composer:has(#bedtime-lock:not([hidden])) .chat-input-row { display: none; }
+.bedtime-lock {
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px;
+  background: radial-gradient(120% 140% at 0% 0%, #3a2a6bcc, #160f2ee6 60%), #130d26;
+  border: 1px solid #b59cff66;
+  box-shadow: 0 0 0 1px #ffffff0d inset, 0 0 26px #8f7bff44, 0 0 60px #ff74c81f;
+  animation: bedtime-breathe 4.5s ease-in-out infinite;
+}
+.bedtime-lock h3 { margin: 0 0 2px; font: 800 1.05rem var(--label); color: #e9dcff; text-shadow: 0 0 12px #b59cff88; }
+.bedtime-lock .subtext { margin: 0; }
+.bedtime-lock-text { flex: 1; min-width: 0; }
+.bedtime-lock-moon { font-size: 2rem; filter: drop-shadow(0 0 10px #ffe9a8aa); animation: bedtime-bob 3.2s ease-in-out infinite; }
+.bedtime-lock .error-msg:empty { display: none; }
+.bedtime-tuck {
+  flex: none; padding: 10px 18px; border: 0; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(135deg, #b9a4ff, #ff9fd6 55%, #ffd59e);
+  color: #241338; font: 800 .98rem var(--label);
+  box-shadow: 0 0 16px #c7a8ff99, 0 0 32px #ff9fd655;
+  transition: transform .15s ease, box-shadow .2s ease;
+}
+.bedtime-tuck:hover:not(:disabled) { transform: translateY(-1px) scale(1.03); box-shadow: 0 0 22px #c7a8ffcc, 0 0 44px #ff9fd688; }
+.bedtime-tuck:disabled { opacity: .55; cursor: default; }
+@keyframes bedtime-breathe { 50% { box-shadow: 0 0 0 1px #ffffff0d inset, 0 0 34px #8f7bff77, 0 0 80px #ff74c833; } }
+@keyframes bedtime-bob { 50% { transform: translateY(-4px) rotate(-6deg); } }
+
+.bedtime-overlay {
+  position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(90% 70% at 70% 10%, #3b2a7a, transparent 60%), radial-gradient(80% 80% at 10% 100%, #5a1f5f99, transparent 60%), #0b0820f2;
+  animation: bedtime-fade-in .9s ease both;
+}
+.bedtime-overlay[hidden] { display: none; }
+.bedtime-overlay[data-phase="awake"] {
+  background: radial-gradient(90% 70% at 50% 0%, #ffcf8f66, transparent 60%), radial-gradient(80% 80% at 10% 100%, #ff8fcf55, transparent 60%), #2a1838f2;
+  transition: background 1.2s ease;
+}
+.bedtime-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.bedtime-sky::before, .bedtime-sky::after {
+  content: ''; position: absolute; inset: -50%;
+  background-image: radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 20%, #ffe9ff, transparent),
+    radial-gradient(1.5px 1.5px at 40% 80%, #e2d6ff, transparent), radial-gradient(1px 1px at 85% 65%, #fff, transparent),
+    radial-gradient(2px 2px at 55% 45%, #ffd7f0, transparent), radial-gradient(1px 1px at 10% 70%, #fff, transparent);
+  background-size: 260px 260px; animation: bedtime-drift 90s linear infinite, bedtime-twinkle 3.5s ease-in-out infinite;
+}
+.bedtime-sky::after { background-size: 410px 410px; animation-duration: 140s, 5s; animation-delay: 0s, -2s; opacity: .7; }
+.bedtime-moon {
+  position: absolute; top: 9%; right: 12%; font-size: clamp(3rem, 8vw, 6rem);
+  filter: drop-shadow(0 0 24px #ffe9a8) drop-shadow(0 0 60px #b59cff99); animation: bedtime-bob 6s ease-in-out infinite;
+}
+[data-phase="awake"] .bedtime-moon { opacity: 0; transform: translateY(-40px); transition: opacity 1s ease, transform 1s ease; }
+.bedtime-zzz {
+  position: absolute; left: 50%; bottom: 18%; font: 900 2rem var(--label); color: #d8c8ff; text-shadow: 0 0 14px #b59cff;
+  opacity: 0; animation: bedtime-zzz 4.2s ease-in infinite;
+}
+.bedtime-zzz:nth-child(3) { animation-delay: 1.4s; font-size: 2.6rem; }
+.bedtime-zzz:nth-child(4) { animation-delay: 2.8s; font-size: 3.3rem; }
+[data-phase="awake"] .bedtime-zzz { display: none; }
+@keyframes bedtime-zzz {
+  0% { opacity: 0; transform: translate(-40px, 0) rotate(-12deg) scale(.6); }
+  20% { opacity: .95; }
+  100% { opacity: 0; transform: translate(140px, -46vh) rotate(18deg) scale(1.3); }
+}
+@keyframes bedtime-drift { to { transform: translate(120px, 60px); } }
+@keyframes bedtime-twinkle { 50% { opacity: .45; } }
+@keyframes bedtime-fade-in { from { opacity: 0; } }
+
+.bedtime-card {
+  position: relative; width: min(560px, 100%); padding: 26px 28px 20px; border-radius: 26px;
+  background: linear-gradient(160deg, #2a1f4fd9, #170f2fe6); border: 1px solid #c5b0ff55;
+  box-shadow: 0 0 0 1px #ffffff12 inset, 0 0 40px #8f7bff55, 0 30px 80px #0009; backdrop-filter: blur(14px);
+  animation: bedtime-rise .8s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+.bedtime-card h2 {
+  margin: 0; text-align: center; font: 900 clamp(1.5rem, 3vw, 2.1rem) var(--label);
+  background: linear-gradient(90deg, #d9c8ff, #ffb8e6, #ffe2a8, #d9c8ff); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: bedtime-shimmer 6s linear infinite;
+  filter: drop-shadow(0 0 12px #b59cff88);
+}
+.bedtime-subtitle { margin: 6px 0 16px; text-align: center; color: #cbbbe8; }
+.bedtime-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bedtime-step {
+  display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px;
+  background: #ffffff08; border: 1px solid #ffffff10; color: #8f84ad; transition: background .5s ease, color .5s ease, box-shadow .5s ease;
+}
+.bedtime-step-glyph { font-size: 1.3rem; text-align: center; filter: grayscale(.8) opacity(.6); transition: filter .5s ease; }
+.bedtime-step-label { font-weight: 700; }
+.bedtime-step-outcome { font-size: .82rem; color: #ffd9f0; text-align: right; }
+.bedtime-step[data-state="now"] {
+  color: #fff; background: linear-gradient(90deg, #6b4bd833, #ff74c833); border-color: #d5b8ff77;
+  box-shadow: 0 0 18px #b59cff55; animation: bedtime-now 1.8s ease-in-out infinite;
+}
+.bedtime-step[data-state="now"] .bedtime-step-glyph { filter: none; animation: bedtime-bob 1.6s ease-in-out infinite; }
+.bedtime-step[data-state="done"] { color: #e7ffef; background: #5cf2b414; border-color: #7cf5c255; }
+.bedtime-step[data-state="done"] .bedtime-step-glyph { filter: drop-shadow(0 0 6px #7cf5c2); }
+.bedtime-step[data-state="done"] .bedtime-step-label::after { content: ' ✓'; color: #7cf5c2; }
+.bedtime-step[data-state="failed"] { color: #ffd2c2; background: #ff8a6a14; border-color: #ff9a7a55; }
+.bedtime-step[data-state="failed"] .bedtime-step-glyph { filter: none; }
+@keyframes bedtime-now { 50% { box-shadow: 0 0 30px #ff9fd677; } }
+@keyframes bedtime-rise { from { opacity: 0; transform: translateY(24px) scale(.96); } }
+@keyframes bedtime-shimmer { to { background-position: 300% 0; } }
+
+.bedtime-wake { margin-top: 16px; text-align: center; animation: bedtime-rise .7s ease both; }
+.bedtime-dream-title { margin: 0 0 10px; font: 800 1.15rem var(--label); color: #ffe7b0; text-shadow: 0 0 14px #ffcf8f99; }
+.bedtime-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.bedtime-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+  background: #ffffff12; border: 1px solid #ffd2f055; color: #ffeefa; font-size: .85rem; box-shadow: 0 0 10px #ff9fd633;
+}
+.bedtime-wake-actions { justify-content: center; margin-top: 14px; gap: 10px; }
+.bedtime-actions { justify-content: center; margin-top: 14px; }
+
+.bedtime-overlay.is-mini { inset: auto 18px 18px auto; padding: 0; background: none; animation: none; }
+.bedtime-overlay.is-mini .bedtime-sky, .bedtime-overlay.is-mini .bedtime-card { display: none; }
+.bedtime-pill {
+  padding: 10px 18px; border-radius: 999px; border: 1px solid #c5b0ff77; cursor: pointer;
+  background: linear-gradient(135deg, #2a1f4f, #3a1f4a); color: #efe6ff; font: 700 .9rem var(--label);
+  box-shadow: 0 0 20px #8f7bff77; animation: bedtime-breathe 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bedtime-lock, .bedtime-lock-moon, .bedtime-moon, .bedtime-sky::before, .bedtime-sky::after, .bedtime-card h2,
+  .bedtime-step[data-state="now"], .bedtime-step[data-state="now"] .bedtime-step-glyph, .bedtime-pill { animation: none; }
+  .bedtime-zzz { display: none; }
+}

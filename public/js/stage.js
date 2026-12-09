@@ -2,9 +2,10 @@ import { SteveStageRuntime } from '/js/vrm-runtime.js';
 import { StageVoice } from '/js/stage-voice.js';
 import { StageMoodDemo } from '/js/stage-mood-demo.js';
 import { sparkleLevel } from '/js/sparkle.js';
-import { DreamFrame } from '/js/dream-frame.js';
+import { DreamWindow } from '/js/dream-window.js';
 import { StageSpeechBubble } from '/js/stage-speech.js';
 import { StageWhimsyPlayer } from '/js/stage-whimsy.js';
+import { StageBedtime } from '/js/stage-bedtime.js';
 
 const canvas = document.getElementById('stage-canvas');
 const statusPill = document.getElementById('status-pill');
@@ -77,10 +78,19 @@ voice.onSentence = (turnId, sentence) => {
   dreamFrame.hear(turnId, sentence);
 };
 let lastSwirlAt = -Infinity;
-// Dream shows play their pictures in the bottom third while Steve tells the dream.
-const dreamFrame = new DreamFrame(document, { sparkle: sparkleLevel });
+// Dream shows turn the stage into a window into his imagination: the dream fills the stage behind him and
+// the characters and things he names materialize beside him.
+const dreamFrame = new DreamWindow(document, {
+  sparkle: sparkleLevel,
+  onActive: on => {
+    document.body.classList.toggle('dream-window-on', on);
+    runtime.setDreamBackdrop(on);
+  },
+});
 const speechBubble = new StageSpeechBubble(steveSpeech);
 const whimsy = new StageWhimsyPlayer({ badgeEl: document.getElementById('whimsy-badge') });
+// Bedtime: when Steve is tucked in from the cockpit, the stage goes to night and he sleeps until the run is done.
+const bedtime = new StageBedtime(document, { runtime, whimsy, isReady: () => avatarLoaded });
 voiceButton.addEventListener('click', () => { void whimsy.unlock(); });
 document.addEventListener('pointerdown', () => { void whimsy.unlock(); }, { once: true });
 document.addEventListener('keydown', () => { void whimsy.unlock(); }, { once: true });
@@ -264,6 +274,13 @@ const stageChatInput = document.getElementById('stage-chat-input');
 const stageChatSend = document.getElementById('stage-chat-send');
 const stageChatStatus = document.getElementById('stage-chat-status');
 
+/** The stage chat box naps with him: it says so instead of taking messages while he's due for bed or asleep. */
+function renderStageChatSleep(state) {
+  const sleepy = Boolean(state?.due || state?.running);
+  stageChatInput.disabled = stageChatSend.disabled = sleepy;
+  stageChatInput.placeholder = state?.running ? 'Shhh… Steve is sleeping 💤' : sleepy ? 'Steve is sleepy… tuck him in from the cockpit 💤' : 'Say something to Steve…';
+}
+
 function renderStageChat(enabled) {
   if (stageChat.hidden !== !enabled) stageChat.hidden = !enabled;
   document.body.classList.toggle('stage-chat-on', enabled);
@@ -287,7 +304,7 @@ stageChat.addEventListener('submit', async event => {
     stageChatStatus.textContent = error.message;
   } finally {
     stageChat.dataset.busy = 'false';
-    stageChatSend.disabled = false;
+    stageChatSend.disabled = stageChatInput.disabled;
     stageChatInput.focus({ preventScroll: true });
   }
 });
@@ -300,6 +317,7 @@ async function boot() {
   try {
     await runtime.loadAvatar('/assets/Steve.vrm');
     avatarLoaded = true;
+    if (bedtime.asleep) runtime.setSleeping(true);
     setStatus('Steve ready', 'live', true);
   } catch (err) {
     console.error(err);
@@ -371,6 +389,10 @@ function connectWebSocket() {
     if (msg.type === 'stage_mood_demo_toggle') {
       if (avatarLoaded) moodDemo.togglePreview();
       return;
+    }
+    if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.bedtime) {
+      bedtime.apply(msg.brain.bedtime);
+      renderStageChatSleep(msg.brain.bedtime);
     }
     if ((msg.type === 'init' || msg.type === 'brain_update') && msg.brain?.affect?.mood) runtime.vfx.setMood(msg.brain.affect.mood);
     if ((msg.type === 'init' || msg.type === 'brain_update') && !moodDemo.active && msg.brain?.affect) {

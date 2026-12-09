@@ -59,7 +59,8 @@ function sinceLastRun(d) {
   };
 }
 
-// Steve consolidates on his own once this many conversations are extracted and fully reviewed since the last run.
+// Bedtime (Brad, 2026-12-09): once this many conversations are extracted and fully reviewed since the last run, Steve
+// is due for bed. He no longer consolidates on his own: chat waits until someone tucks him in, so everyone sees it.
 export const AUTO_EVERY = 5;
 const AUTO_RETRY_MS = 30 * 60 * 1000;
 
@@ -72,23 +73,40 @@ function reviewedSinceLastRun(d, scope = sinceLastRun(d)) {
 }
 
 /**
- * Starts a run if enough reviewed conversations have piled up. Called after you review or extract.
- * Returns the started run, or null. A run that failed recently isn't retried automatically for a while.
+ * Whether Steve is due for bed: enough reviewed conversations since the last run, a GPT connection to run it, and no
+ * run going. A run that failed outright lets chat carry on for a while before bedtime comes back, so nobody is stuck.
  */
-export function maybeAutoConsolidate({ every = AUTO_EVERY, dataDir = DATA_DIR } = {}) {
-  if (active || !getOpenAiConfig()) return null;
+export function isBedtimeDue({ every = AUTO_EVERY } = {}) {
+  if (active || !getOpenAiConfig()) return false;
   const d = getDb();
-  if (reviewedSinceLastRun(d).length < every) return null;
+  if (reviewedSinceLastRun(d).length < every) return false;
   const last = d.prepare('SELECT status, started_at FROM consolidation_runs ORDER BY id DESC LIMIT 1').get();
-  if (last?.status === 'failed' && Date.now() - Date.parse(last.started_at) < AUTO_RETRY_MS) return null;
-  return startConsolidation({ dataDir, trigger: 'auto' });
+  return !(last?.status === 'failed' && Date.now() - Date.parse(last.started_at) < AUTO_RETRY_MS);
 }
+
+/** Bedtime for the cockpit and stage: due, asleep (with the step he's on), and how the last run went. */
+export function getBedtime() {
+  const d = getDb();
+  const last = describeRun(d.prepare('SELECT * FROM consolidation_runs ORDER BY id DESC LIMIT 1').get());
+  return {
+    every: AUTO_EVERY, ready: reviewedSinceLastRun(d).length, due: isBedtimeDue(),
+    running: Boolean(active), runId: active?.runId ?? null, step: active?.step ?? null, steps: RUN_STEPS,
+    lastRun: last && { id: last.id, status: last.status, error: last.error, finishedAt: last.finishedAt, trigger: last.steps.trigger ?? null,
+      exchanges: last.exchanges, memories: last.memories, steps: last.steps },
+  };
+}
+
+let stepListener = null;
+/** Called whenever a run starts, moves to its next step, or ends, e.g. to update the bedtime ritual live. */
+export function onRunStep(listener) { stepListener = listener; }
+const announceStep = () => { try { stepListener?.(); } catch { /* the ritual is extra; the run goes on */ } };
 
 export function getConsolidation() {
   const d = getDb();
   const pending = sinceLastRun(d);
   return {
     auto: { every: AUTO_EVERY, ready: reviewedSinceLastRun(d, pending).length },
+    due: isBedtimeDue(),
     running: Boolean(active),
     step: active?.step ?? null,
     available: Boolean(getOpenAiConfig()),
@@ -116,12 +134,14 @@ export function startConsolidation({ dataDir = DATA_DIR, trigger = 'manual' } = 
   const runId = Number(d.prepare("INSERT INTO consolidation_runs (started_at, status, steps_json) VALUES (?, 'running', ?)")
     .run(new Date().toISOString(), JSON.stringify({ snapshot: snapshot.name, trigger })).lastInsertRowid);
   active = { runId, step: 'self' };
-  const done = execute(runId, config, snapshot.name, trigger).finally(() => { active = null; });
+  announceStep();
+  const done = execute(runId, config, snapshot.name, trigger).finally(() => { active = null; announceStep(); });
   return { runId, done };
 }
 
 async function step(steps, name, work) {
   active.step = name;
+  announceStep();
   try {
     steps[name] = await work();
   } catch (error) {

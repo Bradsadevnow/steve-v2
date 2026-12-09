@@ -11,7 +11,7 @@ Steve runs as one Node server with a cockpit at `/controls` and a browser-render
 | Voice | `server/voice-engine.mjs` (local VoxCPM2), `server/voice-stream.mjs`, `public/js/stage-voice.js`, `public/js/lip-sync.js` |
 | Stage & Whimsy | `public/stage.html`, `public/js/stage.js`, `public/js/vrm-runtime.js`, `public/js/affect-posture.js`, `public/js/ambient-motion.js`, `public/js/stage-whimsy.js`, `public/js/speaking-motion.js`, `public/js/vfx-layer.js` |
 | Memory, identity, and imagination | `server/memory.mjs` (schema), `server/memory-recall.mjs`, `server/memory-links.mjs`, `server/consolidation.mjs`, `server/memory-snapshots.mjs`, `server/imagination.mjs`, `public/js/imagination-panel.js` |
-| Dreams and Dream Theater | `server/consolidation.mjs` (writes dreams), `server/dream-show.mjs`, `public/js/dream-controls.js`, `public/js/dream-frame.js`, [spec](../notes/dream-theater.md) |
+| Dreams and Dream Theater | `server/consolidation.mjs` (writes dreams), `server/dream-show.mjs`, `public/js/dream-controls.js`, `public/js/dream-window.js`, [spec](../notes/dream-theater.md) |
 | Cockpit | `public/controls.html`, `public/js/controls.js`, `public/css/cockpit.css`, one module per panel in `public/js/` |
 | Tools (Steve's hands) | `server/tools/` (`gate.mjs` kernel, `steve-boundary.mjs` boundary+verbs, `destructive-guard.mjs`, `coordinator.mjs`, `web-search.mjs`, `wikimedia.mjs`, `runtime.mjs`), wired into `server/turn.mjs`; cockpit `public/js/tools-panel.js` + `/api/tools` in `server/index.mjs`. Spec: [notes/steve-tools.md](../notes/steve-tools.md). See the tool contract below. |
 | Sparkle | `public/js/sparkle.js` (cockpit), `public/js/vfx-layer.js` (stage particles) |
@@ -28,8 +28,8 @@ Steve runs as one Node server with a cockpit at `/controls` and a browser-render
 | Stream Deck | `content/stream-deck/` | Button art and labels. |
 | Dream pictures | Wide and detail images under `data/dreams/shows/<id>/` | Style is the `HOUSE_STYLE` constant in `server/dream-show.mjs`: chibi and adorable, ever and always. Image model is `DREAM_IMAGE_MODEL`. |
 | Imagination anchors | `data/imagination/anchors/<id>.png` | One reference picture per node. Style is `ANCHOR_STYLE` in `server/imagination.mjs` (2D anime cel chibi, the subject's own colours, no faces on objects), painted from the sheet's look sections. Painted on demand when a show needs them (`missingShowAnchors`, `SHOW_ANCHOR_CAP` 12 in `server/dream-show.mjs`), then sent as references with every scene picture (`resolveSceneAnchorImages`). |
-| Dream frame on stage | `public/js/dream-frame.js` (its CSS is inside the module) | Bottom-third slideshow: border in the scene's feeling colour, crossfade, drift, star bursts. |
-| Feeling colours | `[data-feeling]` rules in `public/css/cockpit.css`, `FEELING_COLORS` in `dream-frame.js`, `MOOD_COLORS` in `vfx-layer.js` | Keep these in step when changing the palette. Memory stars use the chat's reaction tags, else the mood stamp (`memoryFeelings` in `memory-graph.js`, with `RESTING_MOOD` in `feelings.js` kept in step with `AFFECT_BASELINE`). |
+| Imagination window on stage | `public/js/dream-window.js` (its CSS is inside the module), `sceneMentions` and `castShow` in `server/dream-show.mjs`, `setDreamBackdrop` in `vrm-runtime.js` | The scene's picture fills the stage behind Steve (the 3D set and props hide); world pieces each sentence brings up appear as thought bubbles. `dream_scene` carries `sentenceStartsMs` and `mentions`. |
+| Feeling colours | `[data-feeling]` rules in `public/css/cockpit.css`, `FEELING_COLORS` in `dream-window.js`, `MOOD_COLORS` in `vfx-layer.js` | Keep these in step when changing the palette. Memory stars use the chat's reaction tags, else the mood stamp (`memoryFeelings` in `memory-graph.js`, with `RESTING_MOOD` in `feelings.js` kept in step with `AFFECT_BASELINE`). |
 
 ## Contracts to preserve
 

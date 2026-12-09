@@ -28,13 +28,13 @@ For optional local streaming voice and Dream Theater narration on Vulkan, set `S
 2. Go to **Chat** and click **Draw**. Steve opens in character. Type a reply to keep talking or change the subject.
 3. On the stage, click **Enable Steve audio** to hear him. His voice streams phrase by phrase while he writes, and his gestures land on the sentence he is saying.
 4. Click the reaction on a reply to see what Steve picked up on, what he recalled, and which cues the stage played.
-5. Open **Dreams**, pick a dream, and press **▶ Play on stage**. He tells it to chat while the slideshow plays in the bottom third.
+5. Open **Dreams**, pick a dream, and press **▶ Play on stage**. He tells it to chat while the stage becomes the dream behind him and the characters he brings up appear beside him.
 
 ## How it works
 
 Each activity gives Steve something to do while the same conversation and identity carry forward. A turn appraises the moment, recalls useful memories, streams dialogue, and sends validated gestures to the stage. His voice is recorded locally with VoxCPM2 as he writes. His primary reaction guides his face, voice tone and mood.
 
-Every 5 reviewed conversations, **consolidation** runs. It snapshots his memory first, finds memories about Steve himself, links related memories, writes one dream, and proposes identity notes for review. Every consolidation dream becomes a **Dream Theater** show. GPT writes four scenes with his lines, feelings and gestures, then the image model paints a wide shot and a close-up for each scene while Steve’s voice records the narration.
+Every 5 reviewed conversations Steve gets sleepy and chat waits until you **tuck him in**; then **consolidation** runs as a bedtime show on the cockpit and stage. It snapshots his memory first, finds memories about Steve himself, links related memories, writes one dream, and proposes identity notes for review. Every consolidation dream becomes a **Dream Theater** show. GPT writes four scenes with his lines, feelings and gestures, then the image model paints a wide shot and a close-up for each scene while Steve’s voice records the narration.
 
 The cockpit and stage sparkle: mood-tinted glitter, a cursor trail, and bursts when things happen. Set the level, or turn it off, in Settings.
 

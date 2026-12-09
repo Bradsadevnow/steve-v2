@@ -163,6 +163,15 @@
               <summary id="thinking-summary">Reasoning summary</summary>
               <div id="thinking-text"></div>
             </details>
+            <section id="bedtime-lock" class="bedtime-lock" aria-labelledby="bedtime-lock-title" hidden>
+              <div class="bedtime-lock-moon" aria-hidden="true">🌙</div>
+              <div class="bedtime-lock-text">
+                <h3 id="bedtime-lock-title">Steve’s eyes are getting heavy…</h3>
+                <p class="subtext"><span id="bedtime-ready"></span>. Tuck him in so he can sleep and dream on them.</p>
+                <p id="bedtime-lock-status" class="error-msg" role="alert"></p>
+              </div>
+              <button id="bedtime-tuck" class="btn bedtime-tuck" type="button">💤 Tuck him in</button>
+            </section>
             <div class="chat-input-row">
               <input id="chat-input" type="text" aria-label="Message Steve" placeholder="Message Steve…" autocomplete="off" />
               <button id="ptt-btn" class="btn quiet sm" type="button" aria-pressed="false" title="Push to Talk">Mic</button>
@@ -1228,6 +1237,31 @@
         </div>
       </footer>
     </dialog>
+    <div id="bedtime-overlay" class="bedtime-overlay" role="dialog" aria-modal="false" aria-labelledby="bedtime-title" hidden>
+      <div class="bedtime-sky" aria-hidden="true">
+        <span class="bedtime-moon">🌙</span>
+        <span class="bedtime-zzz">z</span><span class="bedtime-zzz">z</span><span class="bedtime-zzz">Z</span>
+      </div>
+      <div id="bedtime-card" class="bedtime-card">
+        <h2 id="bedtime-title">Shhh… Steve is sleeping</h2>
+        <p id="bedtime-subtitle" class="bedtime-subtitle"></p>
+        <ol id="bedtime-steps" class="bedtime-steps"></ol>
+        <div id="bedtime-wake" class="bedtime-wake" hidden>
+          <p id="bedtime-dream-title" class="bedtime-dream-title"></p>
+          <div id="bedtime-chips" class="bedtime-chips"></div>
+          <p id="bedtime-missed" class="subtext"></p>
+          <div class="row bedtime-wake-actions">
+            <button id="bedtime-watch" class="btn bedtime-tuck" type="button" disabled>▶ Watch his dream</button>
+            <span id="bedtime-watch-status" class="subtext" role="status"></span>
+          </div>
+        </div>
+        <div class="row bedtime-actions">
+          <button id="bedtime-minimize" class="btn quiet sm" type="button">Watch from the corner</button>
+          <button id="bedtime-done" class="btn quiet sm" type="button" hidden>Back to chat</button>
+        </div>
+      </div>
+      <button id="bedtime-pill" class="bedtime-pill" type="button" hidden><span id="bedtime-pill-text">💤 Steve is asleep</span></button>
+    </div>
     <script type="module" src="/js/controls.js"></script>
     <script type="module" src="/js/premise-editor.js"></script>
   </body>

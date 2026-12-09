@@ -947,15 +947,24 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   memory.admitFact({ key: 'souls_games_interest', fact: 'The user plays Dark Souls games.' });
   assert.deepEqual(consolidation.getConsolidation().waiting, { conversations: 1, memories: 2, selfBacklog: 1 });
 
-  // One reviewed conversation isn't enough to start a run on its own; at a threshold of one it is.
+  // Bedtime: one reviewed conversation doesn't make him due at five; at a threshold of one it does. Nothing starts on its own.
   assert.deepEqual(consolidation.getConsolidation().auto, { every: 5, ready: 1 });
-  assert.equal(consolidation.maybeAutoConsolidate(), null);
-  const first = consolidation.maybeAutoConsolidate({ every: 1 });
+  assert.equal(consolidation.isBedtimeDue(), false);
+  assert.equal(consolidation.isBedtimeDue({ every: 1 }), true);
+  assert.equal(consolidation.getBedtime().running, false, 'being due never starts a run by itself');
+  const announced = [];
+  consolidation.onRunStep(() => announced.push(consolidation.getBedtime().step));
+  const first = consolidation.startConsolidation({ trigger: 'bedtime' });
+  assert.equal(consolidation.getBedtime().running, true);
+  assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'asleep is not due');
   assert.equal(consolidation.startConsolidation().busy, true, 'one run at a time');
   const run = await first.done;
+  consolidation.onRunStep(null);
+  assert.deepEqual(announced, ['self', 'self', 'links', 'dream', 'imagination', 'identity', null], 'every step reaches the ritual, then the wake');
   assert.equal(run.status, 'complete');
-  assert.equal(run.steps.trigger, 'auto');
-  assert.equal(consolidation.maybeAutoConsolidate({ every: 1 }), null, 'covered conversations do not start another run');
+  assert.equal(run.steps.trigger, 'bedtime');
+  assert.equal(consolidation.getBedtime().lastRun.id, run.id);
+  assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'covered conversations do not make him sleepy again');
   assert.match(run.steps.snapshot, /before-consolidation$/, 'every run snapshots Steve first');
   assert.ok(fs.existsSync(path.join(root, 'data', 'snapshots', run.steps.snapshot, 'steve.db')));
   assert.deepEqual(calls, { self: 1, links: 1, dream: 1, identity: 1 });

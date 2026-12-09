@@ -5,6 +5,7 @@ import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
 import { DreamControls } from './dream-controls.js';
 import { TurnDrawer } from './turn-drawer.js';
+import { Bedtime } from './bedtime.js';
 import { MemoryGraph, memoryFeelings, memoryLabel } from './memory-graph.js';
 import { appendMemoryEvidence, MemoryConversations } from './memory-conversations.js';
 import { ConsolidationPanel } from './consolidation-panel.js';
@@ -150,14 +151,15 @@ let dialogueDraft = '';
 let previewFrame = null;
 
 function syncChatAvailability() {
-  sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy;
+  // Bedtime: chat waits while Steve is due for bed or asleep.
+  sendChatBtn.disabled = chatInFlight || preferencesBusy || activityBusy || clearBusy || bedtime.locked;
   retryChatBtn.disabled = sendChatBtn.disabled;
   retryChatBtn.hidden = failedChat === null;
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
-  chatInput.disabled = chatInFlight;
+  chatInput.disabled = chatInFlight || bedtime.locked;
   thinkingEffort.disabled = chatInFlight || preferencesBusy || !currentBrain?.llm;
   sleepBtn.disabled = chatInFlight || Boolean(currentBrain?.sleepRunning);
-  starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy);
+  starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy || bedtime.locked);
 }
 
 function flushPreview() {
@@ -209,6 +211,8 @@ const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
 const dreamsImaginationPanel = document.getElementById('dreams-imagination-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
 const behavior = new BehaviorControls(document, () => showView('chat'));
+// Every five reviewed conversations Steve gets sleepy; chat locks until he's tucked in and wakes up.
+const bedtime = new Bedtime(document, { onLockChange: () => syncChatAvailability() });
 const dreams = new DreamControls(document, {
   onSelectDream: dream => {
     imagination.setDreamFilter(dream?.id ?? null, dream?.title ?? '');
@@ -1218,6 +1222,7 @@ function renderBrain(brain) {
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
   if (latest) turnDrawer.followLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
+  bedtime.render(brain.bedtime);
   if (!latest && currentBrain?.stmTurns?.some(turn => turn.trace_id)) turnDrawer.close({ focus: false });
   currentBrain = brain;
   if (latest) updateChatCueCount(latest.trace_id, brain.replyPlayback?.cues?.length);

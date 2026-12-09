@@ -86,6 +86,10 @@ export class SteveStageRuntime {
     this.idleWeight = 1;
     this.listening = false;
     this.listeningWeight = 0;
+    // Bedtime: a yawn, eyes closing, head drooping and slow breaths; a bright pop when he wakes.
+    this.sleeping = false;
+    this.sleepWeight = 0;
+    this.sleepChangedAt = -10;
     this.motionOverlays = MOTION_OVERLAY_BONES.map(name => ({ name, node: null, baseGain: 1, base: new THREE.Quaternion() }));
     this.canvas = canvas;
     this.poses = {};
@@ -681,8 +685,18 @@ export class SteveStageRuntime {
     propRoot.scale.set(s, s, s);
   }
 
+  /**
+   * Dream shows turn the stage into a window into his imagination: the 3D set and props step aside so the dream's
+   * pictures show behind him, and come back when the show ends.
+   */
+  setDreamBackdrop(on) {
+    this.dreamBackdrop = Boolean(on);
+    if (this.stageSetGroup) this.stageSetGroup.visible = !this.dreamBackdrop && this.stageSettings.background === 'room';
+    for (const propRoot of this.stageProps.values()) propRoot.visible = !this.dreamBackdrop;
+  }
+
   async setBackgroundRoomVisible(visible) {
-    if (!visible) {
+    if (!visible || this.dreamBackdrop) {
       if (this.stageSetGroup) this.stageSetGroup.visible = false;
       return;
     }
@@ -713,6 +727,7 @@ export class SteveStageRuntime {
     const propRoot = template.clone(true);
     propRoot.name = `StageProp_${propId}`;
     this.placePropObject(propRoot, spec);
+    propRoot.visible = !this.dreamBackdrop;
     this.scene.add(propRoot);
     this.stageProps.set(propId, propRoot);
     this.stagePropSpecs.set(propId, spec);
@@ -732,6 +747,14 @@ export class SteveStageRuntime {
     }
     this.stageProps.clear();
     this.stagePropSpecs.clear();
+  }
+
+  /** Bedtime on the stage: true starts a yawn and lets him drift off; false wakes him with a happy pop. */
+  setSleeping(sleeping) {
+    const next = Boolean(sleeping);
+    if (next === this.sleeping) return;
+    this.sleeping = next;
+    this.sleepChangedAt = this.elapsed;
   }
 
   triggerBurst(kind = 'fireworks') {
@@ -1003,6 +1026,17 @@ export class SteveStageRuntime {
       if (key === 'sad' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.sadness) * 0.52;
       if (key === 'angry' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.anger) * 0.08;
       if (key === 'surprised' && this.stageSettings.idleMotion) goal += Math.max(0, this.mood.excitement) * 0.16;
+      // Bedtime: a big yawn as he goes down, a soft relaxed face asleep, and a beaming one as he wakes.
+      const sleepAge = this.elapsed - this.sleepChangedAt;
+      const yawn = this.sleeping && sleepAge < 2.4 ? Math.sin((sleepAge / 2.4) * Math.PI) : 0;
+      const waking = !this.sleeping && sleepAge < 2.2 ? Math.sin((sleepAge / 2.2) * Math.PI) : 0;
+      if (this.sleepWeight > 0 || yawn) {
+        if (key === 'happy') goal *= 1 - Math.max(this.sleepWeight, yawn);
+        if (key === 'relaxed') goal += this.sleepWeight * 0.55;
+        if (key === 'aa') goal = Math.max(goal, yawn * 0.85);
+        if (key === 'oh') goal = Math.max(goal, yawn * 0.35);
+      }
+      if (waking && key === 'happy') goal = Math.max(goal, waking * 0.9);
 
       // Dynamic laugh mouth pulse while laughing is active
       if (key === 'aa' && motion.laughBounce) {
@@ -1052,7 +1086,10 @@ export class SteveStageRuntime {
       blinkWeight = Math.min(blinkWeight, maxBlink);
     }
 
-    mgr.setValue('blink', blinkWeight);
+    // Asleep his eyes stay shut, and they squeeze shut through the yawn.
+    const yawnAge = this.elapsed - this.sleepChangedAt;
+    const yawnSqueeze = this.sleeping && yawnAge < 2.4 ? Math.sin((yawnAge / 2.4) * Math.PI) * 0.9 : 0;
+    mgr.setValue('blink', Math.max(blinkWeight, this.sleepWeight, yawnSqueeze));
   }
 
   updateGaze(dt, poseDef, now) {
@@ -1164,6 +1201,22 @@ export class SteveStageRuntime {
 
         if (ox !== 0 || oy !== 0 || oz !== 0) {
           this._euler.set(ox * DEG2RAD, oy * DEG2RAD, oz * DEG2RAD, 'XYZ');
+          this._motionQuat.setFromEuler(this._euler);
+          this._combinedQuat.multiply(this._motionQuat);
+        }
+      }
+
+      // Asleep: head droops and tips to one side, and his chest rises and falls slowly.
+      if (this.sleepWeight > 0) {
+        const s = this.sleepWeight;
+        const breath = Math.sin(t * 1.15);
+        let sx = 0, sz = 0;
+        if (boneName === 'head') { sx = 14 * s + breath * 1.2 * s; sz = 9 * s; }
+        else if (boneName === 'neck') sx = 9 * s;
+        else if (boneName === 'chest') sx = 3 * s + breath * 2.2 * s;
+        else if (boneName === 'spine') sx = 4 * s;
+        if (sx || sz) {
+          this._euler.set(sx * DEG2RAD, 0, sz * DEG2RAD, 'XYZ');
           this._motionQuat.setFromEuler(this._euler);
           this._combinedQuat.multiply(this._motionQuat);
         }
@@ -1324,6 +1377,11 @@ export class SteveStageRuntime {
       const idleTarget = this.stageSettings.idleMotion ? 1 : 0;
       this.idleWeight = THREE.MathUtils.lerp(this.idleWeight, idleTarget, dampFactor(dt, 300));
       if (Math.abs(this.idleWeight - idleTarget) < 0.001) this.idleWeight = idleTarget;
+      // He drifts off slowly after the yawn and wakes a little quicker.
+      const sleepAge = this.elapsed - this.sleepChangedAt;
+      const sleepTarget = this.sleeping && sleepAge > 1.2 ? 1 : 0;
+      this.sleepWeight = THREE.MathUtils.lerp(this.sleepWeight, sleepTarget, dampFactor(dt, this.sleeping ? 1800 : 700));
+      if (Math.abs(this.sleepWeight - sleepTarget) < 0.001) this.sleepWeight = sleepTarget;
       const listeningTarget = this.listening ? idleTarget : 0;
       this.listeningWeight = THREE.MathUtils.lerp(this.listeningWeight, listeningTarget, dampFactor(dt, 320));
       if (Math.abs(this.listeningWeight - listeningTarget) < 0.001) this.listeningWeight = listeningTarget;

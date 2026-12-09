@@ -10,6 +10,7 @@ import { StarterControls } from '../public/js/starter-controls.js';
 import { BehaviorControls, moodRibbon, movementStats, movePattern, peakOverlap } from '../public/js/behavior-controls.js';
 import { DreamControls } from '../public/js/dream-controls.js';
 import { TurnDrawer } from '../public/js/turn-drawer.js';
+import { Bedtime, stepOutcome, wakeSummary } from '../public/js/bedtime.js';
 import { MemoryGraph, feelingThreads, linksOf, memoryFeelings, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
@@ -228,6 +229,71 @@ test('the Chat turn sidebar draws the whole story with live playback, follows th
   assert.equal(get('turn-drawer-story').hidden, true);
   drawer.followLatest({ id: 'newest', number: 31 });
   assert.equal(drawer.shown, null, 'a closed sidebar never opens itself');
+});
+
+test('bedtime locks chat when Steve is due, plays each step, and wakes him with what he dreamed', async (t) => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const locks = [];
+  const bedtime = new Bedtime({ getElementById: get, createElement: () => new Element() }, { onLockChange: locked => locks.push(locked) });
+  get('bedtime-lock').hidden = get('bedtime-overlay').hidden = true;
+  const base = { every: 5, steps: ['self', 'links', 'dream', 'imagination', 'identity'], lastRun: null };
+
+  bedtime.render({ ...base, ready: 4, due: false, running: false, step: null });
+  assert.equal(bedtime.locked, false);
+  assert.equal(get('bedtime-lock').hidden, true);
+
+  // The fifth reviewed conversation makes him sleepy: chat locks and the card offers to tuck him in.
+  bedtime.render({ ...base, ready: 5, due: true, running: false, step: null });
+  assert.equal(bedtime.locked, true);
+  assert.deepEqual(locks, [true]);
+  assert.equal(get('bedtime-lock').hidden, false);
+  assert.equal(get('bedtime-ready').textContent, '5 conversations since his last dream');
+
+  const posted = [];
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    posted.push([url, options?.method || 'GET']);
+    if (url === '/api/bedtime') return Promise.resolve(Response.json({ ok: true, bedtime: { ...base, ready: 5, due: false, running: true, step: 'self' } }));
+    return Promise.resolve(Response.json({ ok: true, shows: [{ id: 12, dreamId: 40, status: 'ready' }], making: null }));
+  });
+  await get('bedtime-tuck').listeners.click();
+  assert.deepEqual(posted[0], ['/api/bedtime', 'POST']);
+  assert.equal(get('bedtime-overlay').hidden, false, 'the night sky comes up');
+  assert.equal(get('bedtime-lock').hidden, true);
+  assert.equal(bedtime.locked, true, 'still no chat while he sleeps');
+
+  bedtime.render({ ...base, ready: 5, due: false, running: true, step: 'dream' });
+  const states = get('bedtime-steps').children.map(row => row.dataset.state);
+  assert.deepEqual(states, ['done', 'done', 'now', 'waiting', 'waiting']);
+  assert.equal(get('bedtime-steps').children[2].children[1].textContent, 'Dreaming…');
+  assert.equal(get('bedtime-pill-text').textContent, '💤 Steve is asleep · Dreaming');
+
+  // He wakes: chat opens, the card shows the dream and what changed, and Watch waits for the show.
+  const run = { id: 7, status: 'complete', exchanges: 5, steps: {
+    self: { conversations: 1, proposals: 2 }, links: { added: 3, merges: 1 }, dream: { id: 40, title: 'The Mustard Ladder' },
+    imagination: { applied: 2, rejected: 0 }, identity: { error: 'GPT timed out' } } };
+  bedtime.render({ ...base, ready: 0, due: false, running: false, step: null, lastRun: run });
+  assert.equal(bedtime.locked, false);
+  assert.deepEqual(locks, [true, false]);
+  assert.equal(get('bedtime-title').textContent, '☀️ Good morning, Steve!');
+  assert.equal(get('bedtime-dream-title').textContent, 'He dreamed “The Mustard Ladder”');
+  assert.deepEqual(get('bedtime-steps').children.map(row => row.dataset.state), ['done', 'done', 'done', 'done', 'failed']);
+  assert.equal(get('bedtime-missed').textContent, 'Didn’t finish: Who he’s becoming');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(get('bedtime-watch').disabled, false, 'the show is ready');
+  await get('bedtime-watch').listeners.click();
+  assert.deepEqual(posted.at(-1), ['/api/dreams/shows/12/play', 'POST']);
+  assert.equal(get('bedtime-overlay').hidden, true);
+  bedtime.close();
+
+  assert.deepEqual(wakeSummary(run).chips.map(chip => chip.text), ['Slept on 5 conversations', '3 new links', '1 merge to review',
+    '2 world pieces grew', '2 self-memories to review']);
+  assert.equal(stepOutcome('links', { skipped: 'Every memory has already been through a link pass.' }).text, 'Nothing new');
+  assert.equal(stepOutcome('identity', { unchanged: true }).text, 'Still himself');
+  assert.equal(wakeSummary({ status: 'failed', steps: {} }).failed, true);
 });
 
 test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
@@ -531,7 +597,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const frames = new Map(); let frameId = 0;
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
+    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, Bedtime, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, DaydreamDeck, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf, feelingLabel,

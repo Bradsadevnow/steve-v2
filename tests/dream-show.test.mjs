@@ -225,6 +225,48 @@ test('without a ready voice engine a show waits for its voice, and redo actions 
   assert.ok(updated.scenes[1].voiceMs > 0);
 });
 
+test('a voiced show is cast once: GPT says which world pieces each sentence brings up, and the stage gets them', async (t) => {
+  const { root, memory, shows } = await setup(t);
+  const imagination = await import(pathToFileURL(path.join(root, 'server', 'imagination.mjs')).href);
+  const db = memory.getDb();
+  imagination.ensureImaginationTables(db);
+  const now = new Date().toISOString();
+  const add = (name, type) => Number(db.prepare('INSERT INTO imagination_nodes (name, type, details, created_at) VALUES (?, ?, ?, ?)')
+    .run(name, type, `${name} details`, now).lastInsertRowid);
+  const sword = add('Blade of Fiscal Responsibility', 'artifact');
+  const elsewhere = add('Faraway Mall', 'place');
+  const dream = memory.recordDream({ title: 'Surcharge', summary: 'A fee for everything.' });
+  db.prepare('INSERT INTO imagination_dream_nodes (dream_id, node_id, created_at) VALUES (?, ?, ?)').run(dream.id, sword, now);
+  // The sword has a painted anchor; the mall has neither an anchor nor a link to this dream.
+  fs.mkdirSync(path.join(root, 'data', 'imagination', 'anchors'), { recursive: true });
+  fs.writeFileSync(imagination.anchorImagePath(sword, path.join(root, 'data')), PNG);
+  const casts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (isImage(url)) return picture();
+    const body = JSON.parse(options.body);
+    const asked = JSON.parse(body.messages.at(-1).content);
+    if (asked.pieces) {
+      casts.push(asked);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ scenes: [
+        { n: 2, sentences: [{ sentence: 2, ids: [sword, elsewhere, 999] }] },
+      ] }) }, finish_reason: 'stop' }] });
+    }
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ palette: 'gold', scenes: [scene(1), scene(2), scene(3), scene(4)] }) }, finish_reason: 'stop' }] });
+  });
+  shows.setShowVoiceEngine(fakeEngine());
+  await shows.startShow(dream.id).done;
+  const [made] = shows.getShowConsole().shows;
+  assert.equal(made.status, 'ready');
+  assert.equal(casts.length, 1, 'casting is one chat call, made once the voice numbers the sentences');
+  assert.deepEqual(casts[0].pieces.map(piece => [piece.name, Boolean(piece.about)]), [['Blade of Fiscal Responsibility', true]]);
+  assert.deepEqual(casts[0].scenes[0].sentences.map(item => item.sentence), [1, 2, 3]);
+  const show = shows.getShow(made.id);
+  assert.deepEqual(show.scenes.map(item => item.cast), [[], [{ sentence: 2, ids: [sword] }], [], []], 'only pieces it was offered are kept');
+  const beats = shows.sceneMentions(show.scenes[1], { db, dreamId: dream.id, painted: id => id === sword });
+  assert.deepEqual(beats.map(beat => [beat.sentence, beat.pieces.map(piece => piece.name)]), [[2, ['Blade of Fiscal Responsibility']]]);
+  assert.equal(await shows.castShow(made.id), true, 'casting again is allowed by hand');
+});
+
 test('the player streams each scene as its own voice turn, acts it out, and moves on when the stage has played it', async (t) => {
   const { memory, shows } = await setup(t);
   t.mock.method(globalThis, 'fetch', async url => isImage(url) ? picture() : Response.json({ choices: [{ message: {
@@ -261,6 +303,7 @@ test('the player streams each scene as its own voice turn, acts it out, and move
   assert.deepEqual(start.scenes.map(item => item.detailImage?.split('?')[0]), [1, 2, 3, 4].map(n => `/api/dreams/shows/${showId}/scene-${n}-detail.png`));
   assert.deepEqual(broadcasts.find(m => m.type === 'dream_scene'), {
     type: 'dream_scene', showId, n: 1, turnId, durationMs: show.scenes[0].voiceMs, detailAtMs: shows.detailCutMs(show.scenes[0]),
+    sentenceStartsMs: show.scenes[0].sentenceStartsMs, mentions: [],
   });
   assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 3000, 6600, 8000] }), 6600);
   assert.equal(shows.detailCutMs({ voiceMs: 12000, sentenceStartsMs: [0, 2200, 9600] }), 6000);
