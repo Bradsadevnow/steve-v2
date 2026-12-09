@@ -217,6 +217,9 @@ const dreams = new DreamControls(document, {
 });
 const imaginationSideDreamsBtn = document.getElementById('imagination-side-dreams');
 const imaginationSideInspectorBtn = document.getElementById('imagination-side-inspector');
+const imaginationSideDaydreamsBtn = document.getElementById('imagination-side-daydreams');
+const imaginationDrawerLabel = document.getElementById('imagination-drawer-label');
+const imaginationAssetsLabel = document.getElementById('imagination-assets-label');
 const imaginationDreamDrawer = document.getElementById('imagination-dream-drawer');
 const imaginationInspector = document.getElementById('imagination-inspector');
 const imaginationDreamList = document.getElementById('imagination-dream-list');
@@ -226,33 +229,50 @@ const imaginationDreamAssetsCount = document.getElementById('imagination-dream-a
 const imaginationDreamAssets = document.getElementById('imagination-dream-assets');
 let imaginationSidebarMode = 'dreams';
 
+// The sidebar beside the constellation: the Dream library, the Daydreams (played cards), or the Inspector.
+// Dreams and daydreams share one drawer, each listing only its own kind.
 function setImaginationSidebar(mode) {
-  imaginationSidebarMode = mode === 'inspector' ? 'inspector' : 'dreams';
-  if (imaginationDreamDrawer) imaginationDreamDrawer.hidden = imaginationSidebarMode !== 'dreams';
-  if (imaginationInspector) imaginationInspector.hidden = imaginationSidebarMode !== 'inspector';
-  imaginationSideDreamsBtn?.classList.toggle('active', imaginationSidebarMode === 'dreams');
-  imaginationSideDreamsBtn?.setAttribute('aria-pressed', String(imaginationSidebarMode === 'dreams'));
-  imaginationSideInspectorBtn?.classList.toggle('active', imaginationSidebarMode === 'inspector');
-  imaginationSideInspectorBtn?.setAttribute('aria-pressed', String(imaginationSidebarMode === 'inspector'));
+  const previous = imaginationSidebarMode;
+  imaginationSidebarMode = ['inspector', 'daydreams'].includes(mode) ? mode : 'dreams';
+  const drawer = imaginationSidebarMode !== 'inspector';
+  if (imaginationDreamDrawer) imaginationDreamDrawer.hidden = !drawer;
+  if (imaginationInspector) imaginationInspector.hidden = drawer;
+  for (const [btn, name] of [[imaginationSideDreamsBtn, 'dreams'], [imaginationSideDaydreamsBtn, 'daydreams'], [imaginationSideInspectorBtn, 'inspector']]) {
+    btn?.classList.toggle('active', imaginationSidebarMode === name);
+    btn?.setAttribute('aria-pressed', String(imaginationSidebarMode === name));
+  }
+  const daydreams = imaginationSidebarMode === 'daydreams';
+  if (imaginationDrawerLabel) imaginationDrawerLabel.textContent = daydreams ? 'Select a daydream' : 'Select a dream';
+  if (imaginationAssetsLabel) imaginationAssetsLabel.textContent = daydreams ? 'Cast of this daydream' : 'Assets in this dream';
+  if (drawer && previous !== imaginationSidebarMode) renderImaginationDreamList();
 }
 
 imaginationSideDreamsBtn?.addEventListener('click', () => setImaginationSidebar('dreams'));
+imaginationSideDaydreamsBtn?.addEventListener('click', () => setImaginationSidebar('daydreams'));
 imaginationSideInspectorBtn?.addEventListener('click', () => setImaginationSidebar('inspector'));
 
 const imagination = new ImaginationPanel(document, {
   onSelectNode: () => setImaginationSidebar('inspector'),
 });
 // The card game lives under the constellation now, as the Daydream deck (2026-12-09).
-new DaydreamDeck(document);
+new DaydreamDeck(document, { onChanged: () => void dreams.load().then(() => renderImaginationDreamList()) });
 
 function renderImaginationDreamList() {
   if (!imaginationDreamList) return;
-  const list = dreams.state?.dreams || [];
+  const daydreams = imaginationSidebarMode === 'daydreams';
+  const list = (dreams.state?.dreams || []).filter(dream => Boolean(dream.daydream) === daydreams);
+  const shows = dreams.state?.shows || [];
   imaginationDreamList.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('p');
+    empty.className = 'subtext cute-empty';
+    empty.textContent = daydreams ? 'No daydreams yet. Play a card in the Daydream deck below ✨' : 'No dreams yet. Sweet ones are coming.';
+    imaginationDreamList.append(empty);
+  }
   for (const dream of list) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'dream-choice';
+    btn.className = daydreams ? 'dream-choice daydream-choice' : 'dream-choice';
     const active = imagination.activeDreamId === dream.id;
     btn.setAttribute('aria-pressed', String(active));
     const title = document.createElement('strong');
@@ -261,6 +281,38 @@ function renderImaginationDreamList() {
     meta.className = 'subtext';
     meta.textContent = new Date(dream.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
     btn.append(title, meta);
+    if (daydreams) {
+      if (dream.card) {
+        const card = document.createElement('span');
+        card.className = 'daydream-choice-card';
+        card.textContent = dream.card;
+        btn.append(card);
+      }
+      const show = shows.find(item => item.dreamId === dream.id);
+      if (show) {
+        const badge = document.createElement('span');
+        badge.className = 'dream-choice-badge';
+        badge.dataset.status = show.status === 'ready' ? 'ready' : '';
+        badge.textContent = show.status === 'ready' ? 'Show ready' : show.status === 'failed' ? 'Show failed' : 'Show in progress';
+        meta.append(' · ', badge);
+      }
+      if (show?.status === 'ready') {
+        const play = document.createElement('span');
+        play.className = 'btn sm sticker-action daydream-choice-play';
+        play.setAttribute('role', 'button');
+        play.tabIndex = 0;
+        play.textContent = '▶ Play on stage';
+        const start = async event => {
+          event.stopPropagation();
+          const response = await fetch(`/api/dreams/shows/${show.id}/play`, { method: 'POST' });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) play.textContent = data.error || 'Couldn’t start it';
+        };
+        play.addEventListener('click', start);
+        play.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') void start(event); });
+        btn.append(play);
+      }
+    }
     btn.addEventListener('click', () => {
       imagination.setDreamFilter(dream.id, dream.title || '');
       dreams.dreamId = dream.id;

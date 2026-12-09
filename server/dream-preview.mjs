@@ -1,5 +1,7 @@
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
-import { getDb, recordDream } from './memory.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DREAMS_DIR, getDb, recordDream } from './memory.mjs';
 import { getConsolidation } from './consolidation.mjs';
 
 const dreamPrompt = [
@@ -21,7 +23,7 @@ export function getDreamConsole() {
     OR tags_json LIKE '%"daydream"%' ORDER BY id DESC LIMIT 100`).all()
     .map(row => ({
       id: row.id, title: row.title, dream: row.summary, motifs: JSON.parse(row.motifs_json),
-      sourceExchangeId: row.source_exchange_id, runId: row.consolidation_run_id, daydream: row.tags_json.includes('"daydream"'), model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
+      sourceExchangeId: row.source_exchange_id, runId: row.consolidation_run_id, ...daydreamOf(row), model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
     }));
   const consolidation = getConsolidation();
   return {
@@ -31,6 +33,17 @@ export function getDreamConsole() {
     failures: [...failures].map(([exchangeId, error]) => ({ exchangeId, error })),
     available: Boolean(getOpenAiConfig()),
   };
+}
+
+/** A daydream's mark and the card it came from: from its tags, or the first daydreams' file header. */
+function daydreamOf(row) {
+  const tags = JSON.parse(row.tags_json || '[]');
+  if (!tags.includes('daydream')) return {};
+  let card = tags.find(tag => typeof tag === 'string' && tag.startsWith('card: '))?.slice(6) || null;
+  if (!card) {
+    try { card = /Daydream from the card “(.+?)”/u.exec(fs.readFileSync(path.join(DREAMS_DIR, row.dream_file), 'utf8'))?.[1] || null; } catch { card = null; }
+  }
+  return { daydream: true, card };
 }
 
 export async function writeTrainingDream(exchangeId) {

@@ -2264,3 +2264,14 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 @media (prefers-reduced-motion: reduce) {
   .daydream-deck::before, .daydream-title, .daydream-go, .daydream-bar span, .daydream-deck[data-working="true"] .daydream-steve-card { animation: none; }
 }
+
+/* Daydreams tab beside the constellation */
+.daydream-choice { border-color: #ff74c844; background: linear-gradient(145deg, #2b1d33, #1f1729); }
+.daydream-choice strong::before { content: '✨ '; }
+.daydream-choice[aria-pressed="true"] { border-color: var(--pink); background: linear-gradient(145deg, #5a2f55, #352541); box-shadow: 0 0 16px #ff74c833; }
+.daydream-choice-card {
+  display: block; margin-top: 4px; padding: 6px 8px; border-radius: 8px;
+  background: #fff9f1; color: #18131f; font-size: .76rem; font-weight: 600; line-height: 1.3; text-align: left;
+  box-shadow: 0 3px 8px #0006; transform: rotate(-0.4deg);
+}
+.daydream-choice-play { margin-top: 6px; align-self: flex-start; }

@@ -736,16 +736,17 @@
           <div class="imagination-side-wrap">
             <div class="imagination-side-toggle" role="group" aria-label="Sidebar view">
               <button id="imagination-side-dreams" class="btn sm quiet active" type="button" aria-pressed="true">Dream library</button>
+              <button id="imagination-side-daydreams" class="btn sm quiet" type="button" aria-pressed="false">✨ Daydreams</button>
               <button id="imagination-side-inspector" class="btn sm quiet" type="button" aria-pressed="false">Inspector</button>
             </div>
             <aside id="imagination-dream-drawer" class="card imagination-dream-drawer" aria-label="Dream library filter">
               <div class="row" style="justify-content: space-between; align-items: center;">
-                <span class="field-label">Select a dream</span>
+                <span id="imagination-drawer-label" class="field-label">Select a dream</span>
                 <button id="imagination-dream-clear" class="btn sm quiet" type="button" hidden>Show all</button>
               </div>
               <div id="imagination-dream-list" class="dream-archive"></div>
               <div id="imagination-dream-assets-wrap" class="imagination-dream-assets-wrap" hidden>
-                <div class="field-label">Assets in this dream <span id="imagination-dream-assets-count" class="subtext"></span></div>
+                <div class="field-label"><span id="imagination-assets-label">Assets in this dream</span> <span id="imagination-dream-assets-count" class="subtext"></span></div>
                 <div id="imagination-dream-assets" class="imagination-dream-assets"></div>
               </div>
             </aside>

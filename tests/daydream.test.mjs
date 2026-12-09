@@ -78,6 +78,7 @@ test('playing a card writes a daydream cast from the world, then makes its show'
   assert.match(sent.imagination, /Carol from Payroll/, 'and pieces of his world to cast');
   const [listed] = dreams.getDreamConsole().dreams;
   assert.equal(listed.daydream, true, 'the daydream joins the dream library');
+  assert.equal(listed.card, status.filled, 'and keeps the card it came from');
   assert.deepEqual(db.prepare('SELECT node_id FROM imagination_dream_nodes WHERE dream_id = ?').all(status.dreamId).map(r => r.node_id), [carol],
     'the pieces it names are its cast');
   const show = shows.getShowConsole().shows.find(item => item.dreamId === status.dreamId);
@@ -85,4 +86,23 @@ test('playing a card writes a daydream cast from the world, then makes its show'
   assert.equal(show.scenes.length, 4);
   assert.ok(fs.existsSync(imagination.anchorImagePath(carol)), 'its cast gets an anchor on the way');
   assert.equal(status.showId, show.id);
+});
+
+test('a daydream’s cast is every world piece it names: place, characters and props', async (t) => {
+  const { memory, daydream, imagination } = await setup(t);
+  const db = memory.getDb();
+  imagination.ensureImaginationTables(db);
+  const now = new Date().toISOString();
+  const add = (name, type, aliases = []) => db.prepare('INSERT INTO imagination_nodes (name, type, details, aliases_json, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(name, type, '', JSON.stringify(aliases), now);
+  add('Blade of Fiscal Responsibility', 'artifact');
+  add('Gerald, Lord of the Quarterly Review', 'character');
+  add('Horn & Fries', 'place');
+  add('Keeper', 'character');
+  add('Craig', 'character', ['Craigbot']);
+  add('Unicorn Warehouse Market', 'place');
+  const text = 'At Horn & Fries, GERALD, LORD OF THE QUARTERLY REVIEW raised the blade of fiscal responsibility. The keeper of the fryer shrugged. Craigbot beeped.';
+  assert.deepEqual(daydream.daydreamCast(text, ['Unicorn Warehouse Market', 'Not In The World'], db).map(node => node.name),
+    ['Horn & Fries', 'Unicorn Warehouse Market', 'Gerald, Lord of the Quarterly Review', 'Craig', 'Blade of Fiscal Responsibility'],
+    'names in any case, aliases, and listed names count; a one-word name only as written, so “the keeper” is not Keeper');
 });

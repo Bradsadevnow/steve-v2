@@ -15,8 +15,9 @@ const DONE = new Set(['ready', 'needs_voice', 'failed']);
 const STEP_SHARE = { writing: 0.12, scripting: 0.25, anchors: 0.45, producing: 0.75, voicing: 0.9, ready: 1, needs_voice: 1 };
 
 export class DaydreamDeck {
-  constructor(document) {
+  constructor(document, { onChanged } = {}) {
     this.document = document;
+    this.onChanged = onChanged || null;   // a daydream finished (or failed): the lists beside the constellation refresh
     const get = id => document.getElementById(id);
     this.root = get('daydream-deck');
     this.packEl = get('daydream-pack');
@@ -114,6 +115,7 @@ export class DaydreamDeck {
     } else if (!working && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+      this.onChanged?.();
     }
   }
 
