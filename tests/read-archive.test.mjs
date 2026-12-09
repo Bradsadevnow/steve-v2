@@ -118,3 +118,34 @@ test('merging folds the same fact from several chunks and keeps every source and
   assert.deepEqual(lists.imagination[0].sheet, { look: 'Cape.', voice: 'Flat.' });
   assert.equal(lists.imagination[0].lore, 'Ruins big moments.');
 });
+
+test('Steve’s keep pass: folds tell one story with every mood, singles stay, unlisted picks are let go', async () => {
+  const { applyKeep, combineMoods, orderByMeaning } = await import('../tools/read-archive.mjs');
+  const happy = { ...RESTING, joy: 0.8 };
+  const sad = { ...RESTING, sadness: 0.6 };
+  const entry = (key, fact, mood, extra = {}) => ({ key, fact, category: 'preference', affect: mood, said_by: 'brad', sources: [{ chunk: 1, lines: [1, 1], mood }], ...extra });
+  const batch = [
+    entry('rubik_two_minutes', 'The user solved a Rubik’s Cube in about two minutes.', happy),
+    entry('rubik_algorithms', 'The user learned Rubik’s Cube algorithms years ago.', sad, { category: 'general' }),
+    entry('likes_pbj', 'The user loved PB&Js.', happy),
+    entry('trivia', 'The user downloaded a file.', mood()),
+  ];
+  const { kept, problems } = applyKeep(batch, { keep: [
+    { ids: ['n1', 'n2'], fact: 'The user learned Rubik’s Cube algorithms and could solve one in about two minutes.' },
+    { ids: ['n3'] },
+    { ids: ['n3'] },
+    { ids: ['n9'] },
+    { ids: ['n4', 'n1'], fact: 'reuses n1' },
+  ] }, 'brad');
+  const unworded = applyKeep(batch, { keep: [{ ids: ['n3', 'n4'] }] }, 'brad');
+  assert.deepEqual(unworded.kept.map(e => e.key), ['likes_pbj', 'trivia'], 'a fold with no wording keeps its pieces as written');
+  assert.equal(kept.length, 2, 'trivia (n4) is let go; reused and unknown ids are refused');
+  assert.equal(problems.length, 3);
+  assert.equal(kept[0].key, 'rubik_two_minutes');
+  assert.deepEqual(kept[0].folded.length, 2);
+  assert.equal(kept[0].sources.length, 2);
+  assert.deepEqual([kept[0].affect.sadness, kept[0].moods[0].joy], [0.6, 0.8], 'the fold keeps both feelings, strongest first');
+  assert.equal(kept[1].fact, 'The user loved PB&Js.');
+  assert.equal(combineMoods([batch[0], batch[2]]).length, 1, 'identical stamps count once');
+  assert.deepEqual(orderByMeaning([[1, 0], [0, 1], [0.9, 0.1]]), [0, 2, 1], 'neighbours in meaning sit together');
+});

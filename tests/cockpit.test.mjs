@@ -337,6 +337,8 @@ test('feeling threads join each reaction into its own constellation and light up
     'a chosen star reaches every memory that shares its feeling');
   assert.deepEqual(pairs(feelingThreads(positions, reactions, { feeling: 'curious' })), ['curious 1-4 lit'],
     'choosing a reaction keeps only its threads');
+  assert.deepEqual(pairs(feelingThreads(positions, reactions, { selected: 3, spokes: 1 }).filter(thread => thread.lit)), ['sad 2-3 lit'],
+    'with a spoke limit, a chosen star reaches only its nearest kin');
 });
 
 test('clicking a memory opens its card, where links are reviewed, and the list does the same', async () => {

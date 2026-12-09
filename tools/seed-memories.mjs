@@ -5,7 +5,7 @@
 //   node tools/seed-memories.mjs data/seed/user-seed.json --check    validate only, write nothing
 //
 // A seed file has "about" ("user" or "steve"), "moods" (named six-emotion presets) and "entries"
-// ({ key, fact, category, mood or affect, confidence? }). Every entry goes through admitFact, the
+// ({ key, fact, category, mood or affect, moods? (extra stamps), confidence? }). Every entry goes through admitFact, the
 // one writer chat extraction uses, so seeds look like any other memory: same keys, categories,
 // dedupe and supersede rules. Seeds are marked source_scope 'seed' (or the file's "source", e.g. 'archive') (and provenance 'seeded' for
 // the user), have no source turns, and carry the mood given here as their mood stamp.
@@ -47,7 +47,12 @@ const entries = (seed.entries || []).map((entry, index) => {
   else if (!EMOTION_KEYS.every(key => Number.isFinite(affect[key]) && affect[key] >= 0 && affect[key] <= 1)) {
     problems.push(`${where}: a mood needs all six emotions between 0 and 1`);
   }
-  return { ...entry, affect };
+  // Extra mood stamps (a memory folded from several picks keeps every feeling), stored in moods_json like merges.
+  const moods = Array.isArray(entry.moods) ? entry.moods : [];
+  if (moods.some(mood => !EMOTION_KEYS.every(key => Number.isFinite(mood?.[key]) && mood[key] >= 0 && mood[key] <= 1))) {
+    problems.push(`${where}: each extra mood needs all six emotions between 0 and 1`);
+  }
+  return { ...entry, affect, moods };
 });
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`${entries.length} ${about} entries look right.`);
@@ -60,6 +65,8 @@ console.log(`Snapshot: ${snapshot.name ?? snapshot}`);
 let added = 0, already = 0, replaced = 0, restamped = 0;
 const restamp = db.prepare(`UPDATE ltm_facts SET affect_json = ?, confidence = ?
   WHERE id = ? AND source_scope = ? AND (affect_json IS NOT ? OR confidence <> ?)`);
+const stampMoods = db.prepare('UPDATE ltm_facts SET moods_json = ? WHERE id = ? AND source_scope = ?');
+const moodsJson = moods => (moods.length ? JSON.stringify(moods.map(mood => Object.fromEntries(EMOTION_KEYS.map(key => [key, mood[key]])))) : null);
 db.exec('BEGIN');
 try {
   for (const entry of entries) {
@@ -70,6 +77,7 @@ try {
       confidence: entry.confidence ?? 0.8, sourceScope: scope, affect: entry.affect,
     });
     if (!saved) throw new Error(`Could not save ${entry.key}.`);
+    stampMoods.run(moodsJson(entry.moods), saved.id, scope);
     if (saved.id > before) { added++; if (saved.supersededIds?.length) replaced++; continue; }
     already++;
     const affect = JSON.stringify(Object.fromEntries(EMOTION_KEYS.map(key => [key, entry.affect[key]])));

@@ -39,6 +39,8 @@ const REPLACED_COLOR = '#f6c780';
 // A suggested merge rings its memories in this glittery pink.
 const MERGE_COLOR = '#ff9fe0';
 const LABEL_ALL_UNDER = 24;
+// A chosen star reaches this many of its nearest kin per feeling.
+const FEELING_SPOKES = 6;
 const LABEL_LIMIT = 30;
 const MAX_GLITTER = 500;
 
@@ -69,9 +71,9 @@ export function linksOf(links, id) {
 /**
  * Colored threads between memories that share a reaction. Each feeling is drawn as its own
  * constellation: the shortest set of threads that joins all of its memories. A chosen star
- * also reaches out to every memory that shares one of its feelings; those threads are lit.
+ * also reaches out to memories that share one of its feelings (its nearest `spokes` per feeling); those threads are lit.
  */
-export function feelingThreads(positions, reactions, { selected = null, feeling = null } = {}) {
+export function feelingThreads(positions, reactions, { selected = null, feeling = null, spokes = Infinity } = {}) {
   const groups = new Map();
   for (const [id, tags] of reactions) {
     if (!positions.has(id)) continue;
@@ -105,7 +107,8 @@ export function feelingThreads(positions, reactions, { selected = null, feeling 
   }
   if (selected != null && positions.has(selected)) {
     for (const reaction of new Set(reactions.get(selected) || [])) {
-      for (const id of groups.get(reaction) || []) if (id !== selected) add(selected, id, reaction, true);
+      const kin = (groups.get(reaction) || []).filter(id => id !== selected).sort((a, b) => gap(selected, a) - gap(selected, b));
+      for (const id of kin.slice(0, spokes)) add(selected, id, reaction, true);
     }
   }
   return [...threads.values()];
@@ -875,7 +878,9 @@ export class MemoryGraph {
   }
 
   radius(node) {
-    return Math.min(13, 5 + Math.sqrt(this.degree(node.id)) * 2.4) * (node.id === this.selected ? 1.35 : 1);
+    // Memories with no approved link are small stardust; linked ones grow with their links.
+    const degree = this.degree(node.id);
+    return (degree ? Math.min(13, 5.5 + Math.sqrt(degree) * 2.4) : 3.2) * (node.id === this.selected ? 1.35 : 1);
   }
 
   celebrate(link) {
@@ -943,7 +948,8 @@ export class MemoryGraph {
   paintRegions(screen, lit) {
     const ctx = this.ctx;
     for (const [side, text, color] of [['user', 'About you', '#bae6fd'], ['steve', 'About Steve', STEVE_CORE]]) {
-      const points = [...this.sides].filter(([id, s]) => s === side && screen.has(id) && lit(id) > 0.5).map(([id]) => screen.get(id));
+      // Placed under the whole constellation, so a chosen star doesn't pull its title away.
+      const points = [...this.sides].filter(([id, s]) => s === side && screen.has(id) && this.matching.has(id) && lit(id) > 0).map(([id]) => screen.get(id));
       if (!points.length) continue;
       const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
       const y = Math.max(...points.map(p => p.y)) + 44;
@@ -975,10 +981,15 @@ export class MemoryGraph {
 
     const feeling = this.reactionFocus;
     const kindred = reactions => [...this.nodes.keys()].filter(id => (this.reactions.get(id) || []).some(reaction => reactions.includes(reaction)));
-    const focus = this.selected != null
-      ? new Set([this.selected, ...linksOf(this.links, this.selected).map(item => item.id), ...kindred(this.reactions.get(this.selected) || [])])
-      : feeling ? new Set(kindred([feeling])) : null;
-    const lit = id => (!focus || focus.has(id) ? 1 : 0.16) * (this.matching.has(id) ? 1 : 0.22);
+    // A chosen star lights its own little world: itself, its links and any memory it may merge with.
+    // Memories that share one of its feelings glow softly, without labels.
+    const world = this.selected != null
+      ? new Set([this.selected, ...linksOf(this.links, this.selected).map(item => item.id),
+        ...this.merges.filter(merge => merge.ids.includes(this.selected)).flatMap(merge => merge.ids)])
+      : null;
+    const kin = this.selected != null ? new Set(kindred(this.reactions.get(this.selected) || [])) : null;
+    const focus = world || (feeling ? new Set(kindred([feeling])) : null);
+    const lit = id => (!focus || focus.has(id) ? 1 : kin?.has(id) ? 0.42 : 0.14) * (this.matching.has(id) ? 1 : 0.22);
     const screen = new Map([...this.nodes].map(([id, node]) => [id, this.toScreen(node)]));
 
     ctx.globalCompositeOperation = 'source-over';
@@ -1009,15 +1020,19 @@ export class MemoryGraph {
     this.paintNebulae(screen, t);
 
     // Feeling threads: memories Steve made while feeling the same way, joined in that color.
+    // Drawn only on demand: a chosen star reaches its nearest kin, a chosen feeling draws its whole constellation.
     const offset = new Map();
-    for (const thread of feelingThreads(screen, this.reactions, { selected: this.selected, feeling })) {
+    const threads = this.selected != null || feeling
+      ? feelingThreads(screen, this.reactions, { selected: this.selected, feeling, spokes: FEELING_SPOKES }).filter(thread => thread.lit)
+      : [];
+    for (const thread of threads) {
       // Only links cross the gap between constellations, unless you're looking at one star's feelings.
       if (!thread.lit && this.sides.get(thread.a) !== this.sides.get(thread.b)) continue;
       const a = screen.get(thread.a);
       const b = screen.get(thread.b);
       const color = reactionColor(thread.reaction);
       const filtered = this.matching.has(thread.a) && this.matching.has(thread.b) ? 1 : 0.3;
-      const shown = (focus ? (thread.lit ? 1 : 0.06) : 0.62) * filtered;
+      const shown = filtered;
       if (shown < 0.03) continue;
       // Two feelings between the same pair bow apart so both colors show.
       const pair = thread.a < thread.b ? `${thread.a}:${thread.b}` : `${thread.b}:${thread.a}`;
@@ -1155,23 +1170,23 @@ export class MemoryGraph {
       const pulse = this.reduced ? 1 : 1 + 0.08 * Math.sin(t * 2 + hash(id) * 6);
       const [primary, secondary] = this.reactions.get(id) || [];
       const color = reactionColor(primary);
-      const glow = r * (hovered || isSelected ? 4 : 3) * pulse;
+      const loner = !this.degree(id);
+      const glow = r * (hovered || isSelected ? 4 : loner ? 2.4 : 3) * pulse;
       const halo = ctx.createRadialGradient(x, y, 0, x, y, glow);
       halo.addColorStop(0, color);
       halo.addColorStop(0.35, `${color}4d`);
       halo.addColorStop(1, `${color}00`);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = alpha * (loner && !hovered && !isSelected ? 0.6 : 1);
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(x, y, glow, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = alpha;
       if (secondary && secondary !== primary) {
-        ctx.strokeStyle = reactionColor(secondary);
-        ctx.globalAlpha = alpha * 0.75;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 1.6 * pulse, 0, Math.PI * 2);
-        ctx.stroke();
+        // The second feeling is a tiny glint that orbits the star.
+        const angle = (this.reduced ? 0 : t * 0.9) + hash(id) * Math.PI * 2;
+        const orbit = r * 1.7 + 2;
+        this.sparkle(x + Math.cos(angle) * orbit, y + Math.sin(angle) * orbit, Math.max(2.4, r * 0.42), reactionColor(secondary), alpha * 0.9);
         ctx.globalAlpha = alpha;
       }
       if (isSelected) {
@@ -1219,8 +1234,9 @@ export class MemoryGraph {
     ctx.globalCompositeOperation = 'source-over';
     this.paintRegions(screen, lit);
     const labelAll = this.nodes.size <= LABEL_ALL_UNDER;
+    const placed = [];
     for (const [id, node] of this.nodes) {
-      const show = labelAll || this.hover === id || focus?.has(id);
+      const show = labelAll || this.hover === id || world?.has(id);
       const alpha = lit(id);
       if (!show || alpha < 0.15) continue;
       const memory = this.byId.get(id);
@@ -1231,11 +1247,15 @@ export class MemoryGraph {
       ctx.font = `${big ? 15 : 12}px "Trebuchet MS", ui-rounded, system-ui, sans-serif`;
       ctx.textAlign = 'center';
       const w = ctx.measureText(text).width + 14;
-      const top = y + this.radius(node) * 1.9 + 4;
+      const h = big ? 22 : 19;
+      let top = y + this.radius(node) * 1.9 + 4;
+      // Labels of stars that sit close together step down instead of overlapping.
+      while (placed.some(box => Math.abs(box.x - x) < (box.w + w) / 2 && top < box.top + box.h + 2 && top + h > box.top - 2)) top += 4;
+      placed.push({ x, w, top, h });
       ctx.globalAlpha = Math.min(1, alpha + (this.hover === id ? 0.4 : 0));
       ctx.fillStyle = 'rgba(20, 16, 27, 0.78)';
       ctx.beginPath();
-      ctx.roundRect?.(x - w / 2, top, w, big ? 22 : 19, 9);
+      ctx.roundRect?.(x - w / 2, top, w, h, 9);
       ctx.fill();
       ctx.fillStyle = big ? '#ffd6ef' : '#fff3ff';
       ctx.fillText(text, x, top + (big ? 16 : 13.5));

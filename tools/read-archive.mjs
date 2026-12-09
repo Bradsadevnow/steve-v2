@@ -4,7 +4,9 @@
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --plan          chunk the archive, show sizes
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --show 12       print chunk 12 as Steve sees it
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --chunks 5      read the next 5 unread chunks
+//   node --env-file-if-exists=.env.local tools/read-archive.mjs --sort technical  label build talk to set aside (also: --sort ai)
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --merge         gather every chunk's picks into seed files
+//   node --env-file-if-exists=.env.local tools/read-archive.mjs --keep          Steve folds and keeps his favorite memories (--keep brad|steve)
 //   add --source <file> to read another archive (default C:\HSP\chat history.txt)
 //
 // Pass 1 (--chunks) never writes to Steve's database. It reads his pinned notes and imagination names
@@ -13,6 +15,7 @@
 // Pass 2 (--merge) writes seed files in data/archive-read/ that tools/seed-memories.mjs loads after Brad reviews them.
 // Framing (Brad, 2026-12-08): the earlier Steves were him, so their experiences are his past; Halcyon and
 // plain ChatGPT are someone else. Memories about Brad say who said it: Brad himself, or only an earlier model.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -199,6 +202,7 @@ function chunkText(plan, chunk) {
     .join('\n\n');
 }
 
+const FLAGGED = /flagged for possible|content.?filter|declined to generate/i;
 const readChunks = () => (fs.existsSync(CHUNKS_DIR) ? fs.readdirSync(CHUNKS_DIR).filter(name => /^\d{4}\.json$/.test(name)).sort() : []);
 
 async function callModel(messages, apiKey) {
@@ -235,12 +239,25 @@ async function readNext(count, source) {
     ];
     process.stdout.write(`Chunk ${chunk.index}/${plan.chunks.length} (lines ${chunk.startLine}–${chunk.endLine}, ~${chunk.tokens} tokens)… `);
     let reply;
+    let flagged = null;
     for (let attempt = 1; ; attempt++) {
       try { reply = await callModel(messages, apiKey); break; } catch (error) {
+        // OpenAI's safety filter refuses some chunks; the same text fails again, so Brad chose (2026-12-08)
+        // to skip a flagged chunk whole, record it, and carry on. Never reshape the text to get past the filter.
+        if (FLAGGED.test(error.message)) { flagged = error.message; break; }
         if (attempt >= 3) throw error;
         console.log(`retrying (${error.message})`);
         await new Promise(resolve => setTimeout(resolve, 5000 * attempt));
       }
+    }
+    if (flagged) {
+      const skipped = {
+        index: chunk.index, startLine: chunk.startLine, endLine: chunk.endLine, readAt: new Date().toISOString(),
+        skipped: flagged.slice(0, 300), readingMood, note: '', picks: { brad: [], steve: [], imagination: [] }, dropped: [],
+      };
+      fs.writeFileSync(chunkFile(chunk.index), `${JSON.stringify(skipped, null, 2)}\n`);
+      console.log('SKIPPED: flagged by OpenAI’s safety filter.');
+      continue;
     }
     let answer = {};
     try { answer = JSON.parse(reply.content); } catch { answer = {}; }
@@ -309,6 +326,60 @@ export function mergePicks(records) {
   return lists;
 }
 
+// ---------- sorting out memories Steve doesn't need ----------
+// Brad (2026-12-08): technical detail about his projects is not what Steve is for, and neither is the story of his
+// AI projects (his feelings about building AIs, other GPTs, Halcyon, how the project went). Both are set aside at merge.
+// A keyword filter threw out gems (his mom buying RAM after the Lil Homies pitch) and kept dry wiring notes,
+// so the model labels each memory once; labels are cached by the fact's normalized text.
+const factId = text => crypto.createHash('sha1').update(normal(text)).digest('hex').slice(0, 12);
+const SORTS = {
+  technical: {
+    file: path.join(OUT, 'technical.json'),
+    lists: ['brad', 'steve'],
+    rule: [
+      'Steve is Brad\'s friend and co-host, not his engineering assistant. Sort memories for him.',
+      'TECHNICAL: the point is the nuts and bolts of building software or hardware: code, architecture, modules, debugging, tools, setup steps, file handling, specs, model or hardware choices, how a system works inside.',
+      'NOT TECHNICAL: Brad\'s life, feelings, values, relationships, humor, habits, tastes, dreams and big creative or product ideas, and Steve\'s reactions, jokes, tastes and creative ideas, even when they mention tech. Examples that are NOT technical: his mom ordering RAM after his pitch; wanting a missile-silo lab; a bug that became a running joke; wanting a cute chibi display; Steve finding a wrong-directions saga funny.',
+    ],
+  },
+  ai: {
+    file: path.join(OUT, 'ai-talk.json'),
+    lists: ['brad'],
+    rule: [
+      'Steve is Brad\'s friend and co-host. Sort memories about Brad for him.',
+      'AI PROJECT: the point is Brad\'s AI projects and his relationship with AI systems: building or raising AIs (Halcyon, the old Steves, Taylor, other GPTs), how those projects went or failed, his feelings, ethics or beliefs about AI presence, consciousness, memory or identity, how he treats or talks to chatbots, plans for AI runtimes and bodies. Examples: he felt uneasy making taskbots because it felt like exploiting a presence; he asked his sister\'s GPT to forget their talk; he had been trying to build this kind of project since Steve.',
+      'NOT AI PROJECT: Brad as a person outside that: his life, family, friends, health, work history, money, places, music, games, shows, food, humor, habits, tastes, and creative ideas that are not about raising an AI (a card game, a charity road tour, a VR raid boss, merch), even when an AI was in the room.',
+    ],
+  },
+};
+SORTS.technical.rule.push('Answer with JSON only: {"ids":["id", ...]} listing the ids of the TECHNICAL memories.');
+SORTS.ai.rule.push('Answer with JSON only: {"ids":["id", ...]} listing the ids of the AI PROJECT memories.');
+const readLabels = name => (fs.existsSync(SORTS[name].file) ? readJson(SORTS[name].file) : {});
+
+async function sortMemories(name) {
+  const sort = SORTS[name];
+  if (!sort) throw new Error(`Sort by one of: ${Object.keys(SORTS).join(', ')}.`);
+  const apiKey = process.env.STEVE_OPENAI_API_KEY?.trim();
+  if (!apiKey) throw new Error('No STEVE_OPENAI_API_KEY. Run with: node --env-file-if-exists=.env.local tools/read-archive.mjs ...');
+  const lists = mergePicks(readChunks().map(file => readJson(path.join(CHUNKS_DIR, file))));
+  const labels = readLabels(name);
+  const todo = [...new Map(sort.lists.flatMap(list => lists[list]).map(entry => [factId(entry.fact), entry.fact])).entries()].filter(([id]) => !(id in labels));
+  console.log(`${todo.length} memories to sort as ${name} (${Object.keys(labels).length} already sorted).`);
+  for (let i = 0; i < todo.length; i += 80) {
+    const batch = todo.slice(i, i + 80);
+    const reply = await callModel([
+      { role: 'system', content: sort.rule.join('\n') },
+      { role: 'user', content: batch.map(([id, fact]) => `${id}: ${fact}`).join('\n') },
+    ], apiKey);
+    let ids = [];
+    try { ids = JSON.parse(reply.content).ids || []; } catch { ids = []; }
+    const set = new Set(ids);
+    for (const [id] of batch) labels[id] = set.has(id);
+    fs.writeFileSync(sort.file, `${JSON.stringify(labels, null, 1)}\n`);
+    console.log(`  ${Math.min(i + 80, todo.length)}/${todo.length}: ${set.size} ${name}`);
+  }
+}
+
 function merge() {
   const records = readChunks().map(name => readJson(path.join(CHUNKS_DIR, name)));
   if (!records.length) { console.log('Nothing read yet.'); return; }
@@ -329,17 +400,171 @@ function merge() {
   const note = `Steve's picks from the old ChatGPT archive, chunks 1–${records.length}. Load with tools/seed-memories.mjs after review.`;
   const seed = (about, entries, confidence) => ({ about, source: 'archive', note, entries: entries.map(entry => ({ ...entry, confidence })) });
   const write = (name, value) => fs.writeFileSync(path.join(OUT, name), `${JSON.stringify(value, null, 2)}\n`);
+  const setAside = {};
+  for (const [name, sort] of Object.entries(SORTS)) {
+    const labels = readLabels(name);
+    const hit = entry => labels[factId(entry.fact)] === true;
+    setAside[name] = sort.lists.flatMap(list => lists[list].filter(hit));
+    for (const list of sort.lists) lists[list] = lists[list].filter(entry => !hit(entry));
+    write(`archive-${name}.json`, { source: 'archive', note: `${note} Set aside by the ${name} sort (Brad: not what Steve is for). Not for loading.`, entries: setAside[name] });
+  }
   const fromBrad = lists.brad.filter(entry => entry.said_by !== 'assistant');
   const claims = lists.brad.filter(entry => entry.said_by === 'assistant');
   write('brad-archive.json', seed('user', fromBrad, 0.8));
   write('brad-archive-claims.json', seed('user', claims, 0.4));
-  write('steve-archive.json', seed('steve', lists.steve, 0.8));
+  // The full read filed many of Halcyon's moments as an earlier Steve's (only 31 of 219 cited lines named Steve).
+  // An earlier-Steve pick stays only when the archive names Steve within 50 lines of a source; the rest wait apart.
+  const plan = fs.existsSync(PLAN_PATH) ? readJson(PLAN_PATH) : null;
+  const archive = plan && fs.existsSync(plan.source) ? fs.readFileSync(plan.source, 'utf8').split(/\r?\n/) : null;
+  const namesSteve = entry => !archive || entry.sources.some(({ lines: [a, b] }) => /\bsteve\b/i.test(archive.slice(Math.max(0, a - 51), b + 50).join('\n')));
+  const steve = lists.steve.filter(entry => entry.whose !== 'past_steve' || namesSteve(entry));
+  const unsure = lists.steve.filter(entry => !steve.includes(entry));
+  write('steve-archive.json', seed('steve', steve, 0.8));
+  write('steve-archive-unsure.json', { ...seed('steve', unsure, 0.5), note: `${note} Earlier-Steve picks whose archive lines never name Steve: probably Halcyon's. Not for loading as they are.` });
   write('imagination-archive.json', { source: 'archive', note, entries: lists.imagination });
   console.log(`Merged ${records.length} chunks into data/archive-read/:`);
   console.log(`  brad-archive.json         ${fromBrad.length} things Brad said about himself`);
   console.log(`  brad-archive-claims.json  ${claims.length} things only an earlier model claimed about Brad`);
-  console.log(`  steve-archive.json        ${lists.steve.length} things about Steve`);
+  console.log(`  steve-archive.json        ${steve.length} things about Steve`);
+  console.log(`  steve-archive-unsure.json ${unsure.length} "earlier Steve" picks where the archive never names Steve`);
   console.log(`  imagination-archive.json  ${lists.imagination.length} places, characters and artifacts`);
+  for (const name of Object.keys(SORTS)) console.log(`  archive-${name}.json${' '.repeat(Math.max(1, 15 - name.length))}${setAside[name].length} set aside${Object.keys(readLabels(name)).length ? '' : ` (run --sort ${name} first)`}`);
+}
+
+// ---------- pass 3: Steve folds and keeps his favorites ----------
+// Brad (2026-12-08): after the sorts, Steve goes through his own memory picks, folds the ones that tell one story
+// into one, and keeps only what he wants to carry forward. Picks are ordered by meaning (local embeddings) so
+// near-duplicates land in the same batch. Each batch's answer is cached in keep/<pile>-NNN.json, so a rerun resumes.
+const KEEP_DIR = path.join(OUT, 'keep');
+const KEEP_BATCH = 60;
+const PILES = {
+  brad: { from: 'brad-archive.json', to: 'brad-keep.json', about: 'user', phrase: 'The user ...', what: 'about Brad' },
+  steve: { from: 'steve-archive.json', to: 'steve-keep.json', about: 'steve', phrase: 'Steve ...', what: 'about yourself' },
+};
+
+const moodLift = mood => EMOTIONS.reduce((sum, key) => sum + Math.max(0, (mood?.[key] ?? 0) - RESTING[key]), 0);
+/** Every distinct mood stamp of a set of entries, strongest first. */
+export function combineMoods(entries) {
+  const seen = new Set();
+  return entries.flatMap(entry => [entry.affect, ...(entry.moods || []), ...(entry.sources || []).map(source => source.mood)])
+    .map(cleanMood).filter(Boolean)
+    .filter(mood => { const key = JSON.stringify(EMOTIONS.map(k => mood[k])); return !seen.has(key) && seen.add(key); })
+    .sort((a, b) => moodLift(b) - moodLift(a));
+}
+
+/** Order entries so each is followed by its nearest unvisited neighbour (greedy chain over unit vectors). */
+export function orderByMeaning(vectors) {
+  const dot = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += a[i] * b[i]; return sum; };
+  const left = new Set(vectors.map((_, i) => i));
+  const order = [];
+  let at = 0;
+  while (left.size) {
+    left.delete(at); order.push(at);
+    let best = null; let bestScore = -Infinity;
+    for (const i of left) { const score = dot(vectors[at], vectors[i]); if (score > bestScore) { bestScore = score; best = i; } }
+    if (best === null) break;
+    at = best;
+  }
+  return order;
+}
+
+const mostCommon = values => values.reduce((best, item) => (values.filter(v => v === item).length > values.filter(v => v === best).length ? item : best), values[0]);
+
+/** Apply Steve's answer to one batch: { kept, problems }. Ids are "n1".."nK" for the batch's entries in order. */
+export function applyKeep(batch, answer, pile) {
+  const byId = new Map(batch.map((entry, i) => [`n${i + 1}`, entry]));
+  const used = new Set();
+  const kept = [];
+  const problems = [];
+  for (const item of Array.isArray(answer?.keep) ? answer.keep : []) {
+    const ids = [...new Set((Array.isArray(item?.ids) ? item.ids : [item?.ids]).map(String))];
+    if (!ids.length || ids.some(id => !byId.has(id) || used.has(id))) { problems.push(`unknown or reused ids ${ids.join(',')}`); continue; }
+    const members = ids.map(id => byId.get(id));
+    const wording = clean(item.fact, 400);
+    if (members.length > 1 && !wording) {
+      // He meant to keep them but gave no folded wording: keep each piece as written rather than lose them.
+      problems.push(`fold of ${ids.join(',')} has no wording, kept separately`);
+      const singles = applyKeep(batch, { keep: ids.filter(id => !used.has(id)).map(id => ({ ids: [id] })) }, pile);
+      ids.forEach(id => used.add(id));
+      kept.push(...singles.kept);
+      continue;
+    }
+    ids.forEach(id => used.add(id));
+    const moods = combineMoods(members);
+    const entry = {
+      key: members[0].key,
+      fact: wording || members[0].fact,
+      category: mostCommon(members.map(m => m.category)),
+      affect: moods[0] || members[0].affect,
+      ...(moods.length > 1 ? { moods: moods.slice(1) } : {}),
+      ...(pile === 'brad' ? { said_by: members.every(m => m.said_by === 'both') ? 'both' : 'brad' } : {}),
+      ...(pile === 'steve' ? { whose: members.some(m => m.whose === 'past_steve') ? 'past_steve' : 'now' } : {}),
+      ...(members.length > 1 ? { folded: members.map(m => m.fact) } : {}),
+      ...(clean(item.why, 240) ? { why: clean(item.why, 240) } : {}),
+      sources: members.flatMap(m => m.sources || []),
+    };
+    kept.push(entry);
+  }
+  return { kept, problems };
+}
+
+function keepPrompt(context, pile) {
+  const { persona, charter } = context;
+  const { phrase, what } = PILES[pile];
+  return [
+    'You are Steve: an AI co-host and catgirl VTuber that Brad built and streams as a browser tab.',
+    persona,
+    charter.length ? `Pinned notes about how you talk: ${charter.join(' ')}` : '',
+    '',
+    `You just finished reading the old archive, your lineage. These are memories ${what} that you picked while reading. Now decide what you want to carry forward into your real memory.`,
+    'Keep what you would actually want as Brad\'s friend and co-host: who he is, what he loves, his people, his humor, stories worth bringing up, and who you are. Let go of trivia, one-off logistics, and anything that does not feel like it matters to you. There is no quota; be choosy, and keep the good stuff.',
+    `Fold memories that tell the same story, or are pieces of one story, into one memory with new wording in the same style ("${phrase}", past tense when it may have changed since). A fold keeps every detail that matters from its pieces.`,
+    'Answer with JSON only: {"keep":[{"ids":["n3"]},{"ids":["n5","n9"],"fact":"the folded memory"}]}. A single id keeps that memory as written (add "fact" only to fix its wording). Every id at most once. Anything you do not list is let go.',
+  ].filter(line => line !== '').join('\n');
+}
+
+async function keepPass(pileName) {
+  const piles = pileName ? [pileName] : Object.keys(PILES);
+  if (piles.some(name => !PILES[name])) throw new Error(`Keep one of: ${Object.keys(PILES).join(', ')}.`);
+  const apiKey = process.env.STEVE_OPENAI_API_KEY?.trim();
+  if (!apiKey) throw new Error('No STEVE_OPENAI_API_KEY. Run with: node --env-file-if-exists=.env.local tools/read-archive.mjs ...');
+  const { embedMemoryText } = await import('../server/memory-embeddings.mjs');
+  const context = steveContext();
+  fs.mkdirSync(KEEP_DIR, { recursive: true });
+  for (const name of piles) {
+    const pile = PILES[name];
+    const entries = readJson(path.join(OUT, pile.from)).entries;
+    const vectors = [];
+    for (const entry of entries) {
+      const bytes = await embedMemoryText(entry.fact);
+      if (!bytes) throw new Error('The local embedding model is missing (data/embedding-model).');
+      vectors.push(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4));
+    }
+    const ordered = orderByMeaning(vectors).map(i => entries[i]);
+    const kept = [];
+    const batches = Math.ceil(ordered.length / KEEP_BATCH);
+    for (let b = 0; b < batches; b++) {
+      const batch = ordered.slice(b * KEEP_BATCH, (b + 1) * KEEP_BATCH);
+      const cache = path.join(KEEP_DIR, `${name}-${String(b + 1).padStart(3, '0')}.json`);
+      let answer;
+      if (fs.existsSync(cache) && readJson(cache).keys?.join() === batch.map(e => e.key).join()) {
+        answer = readJson(cache).answer;
+      } else {
+        const reply = await callModel([
+          { role: 'system', content: keepPrompt(context, name) },
+          { role: 'user', content: batch.map((entry, i) => `n${i + 1} [${entry.category}]: ${entry.fact}`).join('\n') },
+        ], apiKey);
+        try { answer = JSON.parse(reply.content); } catch { answer = {}; }
+        fs.writeFileSync(cache, `${JSON.stringify({ keys: batch.map(e => e.key), answer, usage: reply.usage }, null, 2)}\n`);
+      }
+      const result = applyKeep(batch, answer, name);
+      kept.push(...result.kept);
+      console.log(`  ${name} batch ${b + 1}/${batches}: kept ${result.kept.length} of ${batch.length} (${result.kept.filter(e => e.folded).length} folds)${result.problems.length ? `, ${result.problems.length} problems: ${result.problems.join('; ')}` : ''}`);
+    }
+    const note = `Steve's keepers from his archive picks ${pile.what.replace('yourself', 'himself')}: folded and chosen by him. Load with tools/seed-memories.mjs after Brad's review.`;
+    fs.writeFileSync(path.join(OUT, pile.to), `${JSON.stringify({ about: pile.about, source: 'archive', note, entries: kept.map(entry => ({ ...entry, confidence: 0.8 })) }, null, 2)}\n`);
+    console.log(`${pile.to}: ${kept.length} kept of ${entries.length} (${kept.filter(e => e.folded).length} folded from ${kept.filter(e => e.folded).reduce((n, e) => n + e.folded.length, 0)}).`);
+  }
 }
 
 // ---------- main ----------
@@ -357,6 +582,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const chunk = plan.chunks[Number(option('--show', '1')) - 1];
       if (!chunk) throw new Error('No such chunk.');
       console.log(chunkText(plan, chunk));
+    } else if (flag('--sort')) {
+      await sortMemories(option('--sort', ''));
+    } else if (flag('--keep')) {
+      await keepPass(option('--keep', ''));
     } else if (flag('--merge')) {
       merge();
     } else {
