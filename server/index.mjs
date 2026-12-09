@@ -147,6 +147,8 @@ function getRuntimePoses() {
 }
 
 const PORT = Number(process.env.PORT || 3737);
+/** Changes on every restart, so an open stage knows to pick up new code. */
+const BOOT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const HOST = process.env.HOST || '127.0.0.1';
 const CAMERA_PRESETS = new Set(['face', 'bust', 'waist', 'full']);
 
@@ -1445,6 +1447,7 @@ wss.on('connection', (ws) => {
   ws.send(
     JSON.stringify({
       type: 'init',
+      bootId: BOOT_ID,
       poses: getRuntimePoses(),
       modelCatalog: getModelFacingCatalog(),
       reactions: reactionCatalog(),

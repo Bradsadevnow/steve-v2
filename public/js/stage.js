@@ -78,6 +78,7 @@ voice.onSentence = (turnId, sentence) => {
   dreamFrame.hear(turnId, sentence);
 };
 let lastSwirlAt = -Infinity;
+let seenBootId = null;
 // Dream shows turn the stage into a window into his imagination: the dream fills the stage behind him and
 // the characters and things he names materialize beside him.
 const dreamFrame = new DreamWindow(document, {
@@ -399,6 +400,12 @@ function connectWebSocket() {
       whimsy.setAffect(msg.brain.affect);
     }
     if (msg.type === 'init') {
+      // A restarted server may serve new stage code: reload so the stage doesn't keep playing the old page.
+      if (msg.bootId && seenBootId && msg.bootId !== seenBootId) {
+        location.reload();
+        return;
+      }
+      seenBootId = msg.bootId || seenBootId;
       runtime.setCatalog(msg.poses, false);
       if (avatarLoaded) moodDemo.setLiveMood(msg.brain?.affect);
       latestStmTurns = msg.brain?.stmTurns || [];

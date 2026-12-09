@@ -186,9 +186,13 @@ async function execute(runId, config, snapshot, trigger) {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };
       const dream = await writeRunDream(runId, scope.exchanges, config);
       dreamResult = dream;
-      try { dreamListener?.(dream.id); } catch { /* the show is extra; the dream is saved */ }
       return { id: dream.id, title: dream.title };
     });
+    // The dream's show is queued once his world has grown from it, so the pieces it adds can get their anchors
+    // painted (Brad, 2026-12-09: queued right after the dream, the show looked for art before those pieces existed).
+    const queueShow = () => {
+      if (dreamResult?.id) try { dreamListener?.(dreamResult.id); } catch { /* the show is extra; the dream is saved */ }
+    };
     await step(steps, 'imagination', async () => {
       if (!dreamResult?.id) return { skipped: 'No new dream to extend imagination.' };
       const row = d.prepare('SELECT id, title, summary FROM dreams WHERE id = ?').get(dreamResult.id);
@@ -196,6 +200,7 @@ async function execute(runId, config, snapshot, trigger) {
       const res = await extendImaginationFromDream(row, config, { allowCreate: true });
       return { applied: res.applied.length, rejected: res.rejected.length };
     });
+    queueShow();
     await step(steps, 'identity', () => proposeIdentity(runId, config));
     const failed = RUN_STEPS.every(name => steps[name]?.error);
     d.prepare(`UPDATE consolidation_runs SET status = ?, finished_at = ?, error = ?, exchange_ids_json = ?, memory_ids_json = ?, steps_json = ?

@@ -954,13 +954,16 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.equal(consolidation.getBedtime().running, false, 'being due never starts a run by itself');
   const announced = [];
   consolidation.onRunStep(() => announced.push(consolidation.getBedtime().step));
+  consolidation.onRunDream(dreamId => announced.push(`show for dream ${dreamId}`));
   const first = consolidation.startConsolidation({ trigger: 'bedtime' });
   assert.equal(consolidation.getBedtime().running, true);
   assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'asleep is not due');
   assert.equal(consolidation.startConsolidation().busy, true, 'one run at a time');
   const run = await first.done;
   consolidation.onRunStep(null);
-  assert.deepEqual(announced, ['self', 'self', 'links', 'dream', 'imagination', 'identity', null], 'every step reaches the ritual, then the wake');
+  consolidation.onRunDream(null);
+  assert.deepEqual(announced, ['self', 'self', 'links', 'dream', 'imagination', `show for dream ${run.steps.dream.id}`, 'identity', null],
+    'every step reaches the ritual, then the wake; the dream’s show waits until his world has grown, so new pieces get their art');
   assert.equal(run.status, 'complete');
   assert.equal(run.steps.trigger, 'bedtime');
   assert.equal(consolidation.getBedtime().lastRun.id, run.id);
