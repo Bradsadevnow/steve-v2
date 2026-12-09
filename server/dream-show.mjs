@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { DREAMS_DIR, getDb } from './memory.mjs';
-import { anchorImagePath } from './imagination.mjs';
+import { anchorImagePath, paintImaginationAnchor } from './imagination.mjs';
 import { currentReactionId, governedCues, liveGestureCatalog, MAX_PERFORMANCE_CUES } from './reactions.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
 import { gestureMenu } from './turn.mjs';
@@ -240,6 +240,8 @@ async function make(dreamId, trigger) {
   try {
     const { script, model } = await writeScript(dream, config);
     saveShow(showId, { chat_model: model, script_json: JSON.stringify(script), status: 'producing' });
+    making.step = 'anchors';
+    await paintMissingAnchors(showId, dreamId, config);
     making.step = 'producing';
     // Scenes paint in parallel, with two shots per scene.
     const [voiced] = await Promise.all([recordVoice(showId), paintShow(showId, config)]);
@@ -288,42 +290,70 @@ export function picturePrompt(palette, image, shot = 'wide') {
     + `${framing} No words, letters, captions or logos anywhere in the picture.`;
 }
 
+/** World pieces this dream touched or this text names, best first: named before only-touched, then characters,
+ * places, objects. Each says whether it has an anchor yet. */
+function scenePieces(dreamId, sceneText, db) {
+  const text = String(sceneText || '').toLowerCase();
+  const linkedIds = new Set(dreamId
+    ? db.prepare('SELECT node_id FROM imagination_dream_nodes WHERE dream_id = ?').all(dreamId).map(r => r.node_id) : []);
+  const scored = [];
+  for (const node of db.prepare('SELECT id, type, name, aliases_json FROM imagination_nodes').all()) {
+    let aliases = [];
+    try { aliases = JSON.parse(node.aliases_json || '[]'); } catch { aliases = []; }
+    const names = [node.name, ...aliases].filter(Boolean).map(n => String(n).toLowerCase());
+    const mentioned = names.some(n => text.includes(n));
+    if (!mentioned && !linkedIds.has(node.id)) continue;
+    const imgPath = anchorImagePath(node.id);
+    const priority = (mentioned ? 10 : 0) + (node.type === 'character' ? 3 : node.type === 'place' ? 2 : 1);
+    scored.push({ id: node.id, imgPath, name: node.name, type: node.type, priority, painted: fs.existsSync(imgPath) });
+  }
+  return scored.sort((a, b) => b.priority - a.priority || a.id - b.id);
+}
+
 /** Collect up to `maxAnchors` (OpenAI max 16) existing anchor PNG references for UW nodes linked to this dream or mentioned in the scene. */
 export function resolveSceneAnchorImages(dreamId, sceneText = '', { db = getDb(), maxAnchors = 16 } = {}) {
   try {
-    const text = String(sceneText || '').toLowerCase();
-    const nodes = db.prepare('SELECT id, type, name, aliases_json FROM imagination_nodes').all();
-    const linkedIds = new Set(
-      dreamId
-        ? db.prepare('SELECT node_id FROM imagination_dream_nodes WHERE dream_id = ?').all(dreamId).map(r => r.node_id)
-        : [],
-    );
-    const scored = [];
-    for (const node of nodes) {
-      const imgPath = anchorImagePath(node.id);
-      if (!fs.existsSync(imgPath)) continue;
-      let aliases = [];
-      try { aliases = JSON.parse(node.aliases_json || '[]'); } catch { aliases = []; }
-      const names = [node.name, ...aliases].filter(Boolean).map(n => String(n).toLowerCase());
-      const mentioned = names.some(n => text.includes(n));
-      const linked = linkedIds.has(node.id);
-      if (!mentioned && !linked) continue;
-      const priority = (mentioned ? 10 : 0) + (node.type === 'character' ? 3 : node.type === 'place' ? 2 : 1);
-      scored.push({ imgPath, name: node.name, type: node.type, priority });
-    }
-    scored.sort((a, b) => b.priority - a.priority);
-    const unique = [];
-    const seen = new Set();
-    for (const item of scored) {
-      if (seen.has(item.imgPath)) continue;
-      seen.add(item.imgPath);
-      unique.push({ imgPath: item.imgPath, name: item.name, type: item.type });
-      if (unique.length >= Math.min(16, maxAnchors)) break;
-    }
-    return unique;
+    return scenePieces(dreamId, sceneText, db).filter(piece => piece.painted).slice(0, Math.min(16, maxAnchors))
+      .map(({ imgPath, name, type }) => ({ imgPath, name, type }));
   } catch {
     return [];
   }
+}
+
+// Anchors are painted when a show first needs them, not all at once (Brad, 2026-12-09: painting the whole world
+// up front costs too much). A show paints at most this many, so one sprawling dream can't run up the bill;
+// anything past the cap is painted by a later show, or by the Imagination panel's paint-all button.
+export const SHOW_ANCHOR_CAP = 12;
+const SHOW_ANCHOR_WORKERS = 2;
+
+/** World pieces a show's script will use that have no anchor yet, best first and capped. */
+export function missingShowAnchors(dreamId, show, { db = getDb(), max = SHOW_ANCHOR_CAP } = {}) {
+  const text = [show.title, ...show.scenes.flatMap(scene => [scene.lines, scene.image, scene.detailShot?.image])].filter(Boolean).join(' ');
+  return scenePieces(dreamId, text, db).filter(piece => !piece.painted).slice(0, max);
+}
+
+/** Paints the anchors a show is missing before its scenes are painted. A failed anchor never stops the show. */
+async function paintMissingAnchors(showId, dreamId, config, paint = paintImaginationAnchor) {
+  let todo = [];
+  try { todo = missingShowAnchors(dreamId, getShow(showId)); } catch (error) {
+    console.warn('[dream-show] could not look up world art for this show:', error.message);   // no world yet: paint without
+  }
+  const progress = { total: todo.length, done: 0, failed: [] };
+  if (making?.showId === showId) making.anchors = progress;
+  const queue = [...todo];
+  const worker = async () => {
+    for (let piece = queue.shift(); piece; piece = queue.shift()) {
+      try {
+        await paint(piece.id, { config });
+      } catch (error) {
+        progress.failed.push(piece.name);
+        console.warn(`[dream-show] could not paint the anchor for ${piece.name}:`, error.message);
+      }
+      progress.done++;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SHOW_ANCHOR_WORKERS, todo.length) }, worker));
+  return progress;
 }
 
 /** One picture from the OpenAI Images API, as PNG bytes. Uses /v1/images/edits when anchor references are supplied. */

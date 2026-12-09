@@ -351,10 +351,11 @@ export function selectImaginationContext({ tokenBudget = 900, focusIds = null, d
   ensureImaginationTables(db);
   // Pieces dreams used most recently come first; then pieces that were not bulk-seeded, newest first; seeded ones last.
   // A big seeded batch (the 341 archive gems, 2026-12-08) that no dream has used yet waits behind the world dreams
-  // already live in instead of crowding it out of the token budget.
+  // already live in instead of crowding it out of the token budget. Pieces Brad hands in (source 'home', like
+  // Gerald on 2026-12-09) belong to the lived-in world and never wait.
   const lastDream = new Map(db.prepare('SELECT node_id, MAX(dream_id) AS last FROM imagination_dream_nodes GROUP BY node_id').all()
     .map(row => [row.node_id, Number(row.last) || 0]));
-  const seeded = new Set(db.prepare("SELECT DISTINCT node_id FROM imagination_revisions WHERE kind = 'seed'").all().map(row => row.node_id));
+  const seeded = new Set(db.prepare("SELECT DISTINCT node_id FROM imagination_revisions WHERE kind = 'seed' AND source != 'home'").all().map(row => row.node_id));
   const allNodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id DESC').all()
     .sort((a, b) => (lastDream.get(b.id) || 0) - (lastDream.get(a.id) || 0) || Number(seeded.has(a.id)) - Number(seeded.has(b.id)) || b.id - a.id);
   const allEdges = db.prepare('SELECT * FROM imagination_edges ORDER BY id ASC').all();

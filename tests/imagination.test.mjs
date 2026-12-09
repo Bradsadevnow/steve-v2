@@ -471,6 +471,10 @@ test('seeded pieces join the world with sheets, aliases and links, skip names al
   addPieces(checkPieces([{ name: 'Love Jail', type: 'place', lore: 'A jail.', sheet: {} }]).entries, { db: fresh, source: 'archive' });
   assert.deepEqual(selectImaginationContext({ tokenBudget: Infinity, db: fresh }).nodes.map(n => n.name), ['Funplex', 'Love Jail'],
     'with no dreams yet, seeded pieces still wait behind the rest of the world');
+  addPieces(checkPieces([{ name: 'Gerald', type: 'character', lore: 'A boss.', sheet: {} }]).entries, { db: fresh, source: 'home' });
+  assert.deepEqual(selectImaginationContext({ tokenBudget: Infinity, db: fresh }).nodes.map(n => n.name), ['Gerald', 'Funplex', 'Love Jail'],
+    'a piece Brad hands in joins the lived-in world');
+  assert.equal(getImaginationSnapshot({ db: fresh }).nodes.find(n => n.name === 'Gerald').land, 'home');
 });
 
 test('lands are starting geography: bridges loosen pieces and draw the lands together, and each piece says its land', async () => {

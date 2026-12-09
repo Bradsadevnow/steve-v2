@@ -157,6 +157,47 @@ test('a consolidation dream gets a show made in the background: script, then voi
   assert.ok(memory.getDb().prepare('SELECT 1 FROM dreams WHERE id = ?').get(dream.id), 'deleting a show keeps its dream');
 });
 
+test('a show paints anchors for the world pieces it uses first, then paints its scenes with them', async (t) => {
+  const { root, memory, shows } = await setup(t);
+  const imagination = await import(pathToFileURL(path.join(root, 'server', 'imagination.mjs')).href);
+  const db = memory.getDb();
+  imagination.ensureImaginationTables(db);
+  const now = new Date().toISOString();
+  const add = (name, type) => Number(db.prepare('INSERT INTO imagination_nodes (name, type, details, created_at) VALUES (?, ?, ?, ?)')
+    .run(name, type, `${name} details`, now).lastInsertRowid);
+  const lantern = add('Jellyfish Lantern', 'artifact');   // named in every scene picture
+  const captain = add('Pudding Captain', 'character');    // touched by the dream, never named
+  const stranger = add('Faraway Mall', 'place');          // nothing to do with this dream
+  const dream = memory.recordDream({ title: 'The Pudding Boat', summary: 'I sailed a pudding boat.', motifs: ['pudding'], consolidationRunId: 1 });
+  db.prepare('INSERT INTO imagination_dream_nodes (dream_id, node_id, created_at) VALUES (?, ?, ?)').run(dream.id, captain, now);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url).includes('/images/')) {
+      calls.push({ url: String(url), refs: options.body instanceof FormData ? options.body.getAll('image[]').length : 0 });
+      return picture();
+    }
+    const content = JSON.stringify({ palette: 'candy pink starlight', scenes: [scene(1), scene(2), scene(3), scene(4)] });
+    return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
+  });
+  shows.setShowVoiceEngine(fakeEngine());
+  shows.queueShowForDream(dream.id);
+  for (let i = 0; i < 120 && shows.getShowConsole().making; i++) await tick();
+  const [show] = shows.getShowConsole().shows;
+  assert.equal(show.status, 'ready');
+  const anchorPath = id => imagination.anchorImagePath(id);
+  assert.ok(fs.existsSync(anchorPath(lantern)) && fs.existsSync(anchorPath(captain)), 'the pieces the show uses get anchors');
+  assert.equal(fs.existsSync(anchorPath(stranger)), false, 'pieces the show never uses stay unpainted');
+  assert.deepEqual(calls.slice(0, 2).map(call => call.url.endsWith('/generations')), [true, true], 'anchors are painted first');
+  const scenesCalls = calls.slice(2);
+  assert.equal(scenesCalls.length, 8);
+  assert.ok(scenesCalls.every(call => call.url.endsWith('/edits') && call.refs === 2), 'every scene is painted with both new anchors');
+  assert.deepEqual(shows.missingShowAnchors(dream.id, show), [], 'a later show reuses them instead of painting again');
+  fs.rmSync(anchorPath(lantern));
+  fs.rmSync(anchorPath(captain));
+  assert.deepEqual(shows.missingShowAnchors(dream.id, show, { max: 1 }).map(piece => piece.name), ['Jellyfish Lantern'],
+    'named pieces come first, and a show paints at most its cap');
+});
+
 test('without a ready voice engine a show waits for its voice, and redo actions keeps the lines and voice', async (t) => {
   const { memory, shows } = await setup(t);
   let actionsReply = null;

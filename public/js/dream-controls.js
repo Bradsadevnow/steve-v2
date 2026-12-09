@@ -3,7 +3,7 @@ import { burstFrom } from './sparkle.js';
 const dateLabel = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const shortDate = value => new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
 const label = id => String(id).replace(/_/g, ' ');
-const SHOW_STEPS = { scripting: 'Writing the script…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…' };
+const SHOW_STEPS = { scripting: 'Writing the script…', anchors: 'Painting new world art…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…' };
 const SHOW_STATUS = {
   scripting: 'Writing the script…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…', ready: 'Ready to play',
   needs_voice: 'Needs narration', failed: 'Couldn’t make this show',
@@ -105,6 +105,9 @@ export class DreamControls {
       return `On stage · ${title || 'Dream show'} · Scene ${playing.scene} of ${playing.of}`;
     }
     if (consolidating) return 'Steve is dreaming…';
+    if (making?.step === 'anchors' && making.anchors?.total) {
+      return `Steve is making a show · Painting new world art ${making.anchors.done}/${making.anchors.total}…`;
+    }
     if (making) return `Steve is making a show · ${SHOW_STEPS[making.step] ?? '…'}`;
     if (dreaming.length) {
       return `Steve is dreaming about saved conversation ${dreaming.map(id => '#' + id).join(', ')}…`;
