@@ -219,6 +219,16 @@ test('sourceDreamId stays immutable while imagination_dream_nodes tracks many-to
     assert.equal(packet.nodes.filter(n => n.type === 'place').length, 1);
     assert.equal(packet.nodes.some(n => n.name === 'Dreamwell Sleep Pod Bay'), true);
     assert.equal(packet.nodes.some(n => n.name === 'Dreamwell Neural Pod'), true);
+
+    // Whole words, not pieces of words: "back" is filler and no longer matches "background"; a name beats a long
+    // description, and plurals fold ("receipts" finds "Receipt").
+    applyAisfMutations([
+      'CREATE(place, Receipt Counter)',
+      'CREATE(place, Endless Backdrop Hall)',
+      'DESCRIBE(Endless Backdrop Hall, What humans whisper in the background about printed backgrounds and speaking backwards.)',
+    ].join('\n'), { sourceDreamId: 5, db });
+    const receipt = sampleDreamScenePacket({ db, queryText: 'What is printed on the back of the receipts?', placeCount: 1 });
+    assert.equal(receipt.nodes.find(n => n.type === 'place')?.name, 'Receipt Counter');
   } finally {
     db.close();
   }

@@ -7,6 +7,7 @@ import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs'
 import { generateDreamImage, Refused } from './dream-show.mjs';
 import { DATA_DIR, getDb } from './memory.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
+import { terms as topicWords } from './memory-recall.mjs';
 
 export const IMAGINATION_TYPES = ['place', 'character', 'artifact'];
 export const AISF_VERBS = ['CREATE', 'RELATE', 'CONSTRAIN', 'NAME', 'DESCRIBE', 'SHEET'];
@@ -430,12 +431,10 @@ export function sampleDreamScenePacket({
   const allNodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id ASC').all();
   if (!allNodes.length) return { nodes: [], edges: [], constraints: [], totalNodes: 0, truncated: false };
 
-  const terms = new Set(
-    String(queryText || '')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter(w => w.length > 3),
-  );
+  // Whole words only, filler dropped (the same words recall ignores), and plurals folded: "receipts" is "receipt".
+  const stem = word => (word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+  const wordsOf = text => new Set([...topicWords(String(text || ''))].map(stem));
+  const terms = wordsOf(queryText);
   const lastDreamByNode = new Map();
   for (const row of db.prepare('SELECT node_id, MAX(dream_id) AS last_dream FROM imagination_dream_nodes GROUP BY node_id').all()) {
     lastDreamByNode.set(row.node_id, Number(row.last_dream) || 0);
@@ -443,12 +442,20 @@ export function sampleDreamScenePacket({
   const allEdges = db.prepare('SELECT * FROM imagination_edges').all();
   const nodeById = new Map(allNodes.map(n => [n.id, n]));
 
-  const scoreNode = (node, connectedIds = new Set()) => {
-    const hay = `${node.name} ${node.details || ''} ${Object.values(readSheet(node)).join(' ')}`.toLowerCase();
-    let hits = 0;
-    for (const t of terms) {
-      if (hay.includes(t)) hits++;
+  // Each query word earns points for every part of a piece it appears in: name 3, summary 2, art sheet 1, so at
+  // most 6. A word found in all three is clearly what the piece is about. A long sheet can't win on length:
+  // a word repeated in it still counts once.
+  const wordCache = new Map();
+  const nodeWords = node => {
+    if (!wordCache.has(node.id)) {
+      wordCache.set(node.id, [wordsOf(node.name), wordsOf(node.details), wordsOf(Object.values(readSheet(node)).join(' '))]);
     }
+    return wordCache.get(node.id);
+  };
+  const scoreNode = (node, connectedIds = new Set()) => {
+    const [name, details, sheet] = nodeWords(node);
+    let hits = 0;
+    for (const t of terms) hits += (name.has(t) ? 3 : 0) + (details.has(t) ? 2 : 0) + (sheet.has(t) ? 1 : 0);
     const connBonus = connectedIds.has(node.id) ? 4 : 0;
     const recencyPenalty = (lastDreamByNode.get(node.id) || 0) * 0.1;
     return hits * 10 + connBonus - recencyPenalty;
