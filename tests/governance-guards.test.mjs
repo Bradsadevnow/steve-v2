@@ -426,8 +426,11 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.deepEqual(phrased.details.map(entry => [entry.id, entry.bucket]), [[tagged.id, 'topic'], [contextual.id, 'topic']],
     'search phrases from the appraisal find on-topic memories');
   assert.deepEqual([...phrased.details[0].matchedWords].sort(), ['laugh', 'tomato']);
-  const situated = searchMemories('airplane', { situation: 'Something made Steve laugh' });
-  assert.deepEqual(situated.details.map(entry => entry.id), [tagged.id], 'the appraisal’s read of the situation counts as a search phrase');
+  assert.deepEqual(searchMemories('airplane', { situation: 'Something made Steve laugh' }).details, [],
+    'the appraisal’s read of the situation never brings a memory up on its own');
+  const situated = searchMemories('Tomato', { situation: 'Something made Steve laugh' });
+  assert.deepEqual(situated.details.map(entry => entry.id), [tagged.id, contextual.id],
+    'but its words still rank memories that match the topic');
   assert.deepEqual(phrased.details[0].reactions.sort(), ['curiosity', 'joy'], 'old saved family names read as today’s emotions');
   const excluded = memory.admitFact({ key: 'ski', fact: 'Buy new ski boots.', sourceTurnIds: [turn.assistantTurn.id] });
   for (let i = 0; i < 12; i++) {

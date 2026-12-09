@@ -4,8 +4,14 @@ import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 import { currentReactionId } from './reactions.mjs';
 
 const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use user want was were what when where which who why will with would you your'.split(' '));
+// Filler that says nothing about a topic: one of these shared with a memory used to count as a topic match,
+// so "help me word an email" recalled an exoskeleton memory through "about" and "help" (recall probe, 2026-12-08).
+// Includes the verbs memories are written with (loves, thinks, wants) and chat filler (lol, vibe).
+const FILLER_WORDS = 'about again also any been being because before between both even ever especially favorite get got going gonna good great hard help him himself his including into kind know lmao lol lot made make much need not only over rather some still stuff thing things think thinks through today very vibe way while without yeah yes big wants wanted loves loved likes liked prefers preferred enjoys enjoyed finds found values after back kept keep gets getting never always asks asked'.split(' ');
+for (const word of FILLER_WORDS) STOP_WORDS.add(word);
 
-function terms(text) {
+/** The words of a text that can count as a topic match. */
+export function terms(text) {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word => !STOP_WORDS.has(word)) || []);
 }
 
@@ -196,6 +202,10 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
   const query = terms(queryText);
   // The appraisal's search phrases and its short read of the situation both point at the topic.
   const keywords = terms([...(appraisal?.keywords || []), appraisal?.situation || ''].join(' '));
+  // Only Brad's words and the search phrases can bring a memory up. The situation is a description ("Brad asks
+  // Steve to remember…"), so its words add to a memory's score but never make a match alone (recall probe,
+  // 2026-12-09: "asks", "remember", "trying" brought in unrelated memories).
+  const searchPhrases = terms((appraisal?.keywords || []).join(' '));
   const distances = vector && hasVectorSearch() ? new Map(getDb().prepare(`SELECT v.memory_id,
       vec_distance_cosine(v.embedding, ?) AS distance FROM memory_vectors v
       JOIN ltm_facts f ON f.id = v.memory_id WHERE f.generation = 2 AND f.status = 'active' AND v.model = ?`)
@@ -210,9 +220,10 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
     const matchedWords = [...new Set(words.filter(word => query.has(word) || keywords.has(word)))];
     const matches = words.filter(word => query.has(word)).length;
     const keywordMatches = words.filter(word => keywords.has(word)).length;
+    const topicWord = words.some(word => query.has(word) || searchPhrases.has(word));
     const distance = distances.get(memory.id);
     const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
-    if (!(matches || keywordMatches || similarity >= MEANING_THRESHOLD)) continue;
+    if (!(topicWord || similarity >= MEANING_THRESHOLD)) continue;
     const relevance = Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3;
     // A merged memory matches by whichever of its mood stamps leans most like Steve's mood now.
     const match = bestMoodMatch(tint.lean, memory);
