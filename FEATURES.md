@@ -38,7 +38,7 @@ Type a message or dictate one and start talking. After a starter, your next mess
 
 - The shipped banks contain **300 questions across 12 topics**, including technology, gaming, governance, space, and conspiracy theories.
 - Choose the topics in **Starters**. The deck draws from enabled cards without repeats until it runs out.
-- **Draw** in Chat gives Steve the first move. He gets the card as context and opens with a quick beat and a question in his own words. Chat shows his opener, and **Recent questions** in Starters keeps the original card text.
+- **Draw a starter** in the Chat sidebar's Activity box (always there, even in open chat) gives Steve the first move; once a starter runs it becomes **Draw next**. He gets the card as context and opens with a quick beat and a question in his own words. Chat shows his opener, and **Recent questions** in Starters keeps the original card text.
 - **Manage cards** supports adding, editing, disabling, and deleting questions. Updates apply after a deck reset.
 
 ### Defend a Position

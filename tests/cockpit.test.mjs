@@ -932,6 +932,10 @@ test('Starters sends the drawn card to Steve while keeping its raw text in histo
   } };
   ui.render({ activities: [definition], activity: { activity_id: 'open_conversation' } });
   assert.equal(get('starter-topic-count').textContent, '1 selected · 10 questions');
+  // With no starter running (open chat, or the retired card round), Chat still offers a draw.
+  assert.equal(get('chat-starter-draw').hidden, false);
+  assert.equal(get('chat-starter-draw').textContent, 'Draw a starter');
+  assert.equal(get('chat-starter-draw').disabled, false);
   await get('starter-draw').listeners.click();
   assert.deepEqual(commands, [{ activity_id: 'conversation_starters', payload: { topic_ids: ['space'], draw: true } }]);
   assert.deepEqual(requests, ['card']);
@@ -942,6 +946,7 @@ test('Starters sends the drawn card to Steve while keeping its raw text in histo
   assert.equal(get('starter-question').hidden, true);
   assert.equal(get('starter-question').textContent, '');
   assert.equal(get('starter-progress').textContent, '1 of 10 drawn');
+  assert.equal(get('chat-starter-draw').textContent, 'Draw next');
   assert.equal(get('starter-history').children.length, 1);
   assert.match(get('starter-history').children[0].textContent, /A space question\?/);
   get('starter-repeat').listeners.click();

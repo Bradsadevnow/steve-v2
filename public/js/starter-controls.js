@@ -121,9 +121,10 @@ export class StarterControls {
     this.draw.textContent = matches && this.card ? 'Draw next' : 'Draw';
     this.draw.disabled = !this.loaded || this.busy || (!positions && (!total || (matches && this.data?.remaining_count === 0)));
     if (this.chatDraw) {
-      this.chatDraw.textContent = this.draw.textContent;
+      // Chat can always draw: the next card of the running starter, or the first card of the deck set up in Starters.
+      this.chatDraw.textContent = this.data ? this.draw.textContent : 'Draw a starter';
       this.chatDraw.disabled = this.draw.disabled;
-      this.chatDraw.hidden = !this.data;
+      this.chatDraw.hidden = !this.loaded;
     }
     this.repeat.hidden = !this.card;
     this.repeat.disabled = this.busy || !this.card;
