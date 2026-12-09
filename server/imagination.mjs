@@ -349,22 +349,27 @@ export function applyAisfMutations(rawText, { sourceDreamId = null, db = getDb()
  */
 export function selectImaginationContext({ tokenBudget = 900, focusIds = null, db = getDb() } = {}) {
   ensureImaginationTables(db);
-  const allNodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id DESC').all();
+  // Pieces dreams used most recently come first; then pieces that were not bulk-seeded, newest first; seeded ones last.
+  // A big seeded batch (the 341 archive gems, 2026-12-08) that no dream has used yet waits behind the world dreams
+  // already live in instead of crowding it out of the token budget.
+  const lastDream = new Map(db.prepare('SELECT node_id, MAX(dream_id) AS last FROM imagination_dream_nodes GROUP BY node_id').all()
+    .map(row => [row.node_id, Number(row.last) || 0]));
+  const seeded = new Set(db.prepare("SELECT DISTINCT node_id FROM imagination_revisions WHERE kind = 'seed'").all().map(row => row.node_id));
+  const allNodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id DESC').all()
+    .sort((a, b) => (lastDream.get(b.id) || 0) - (lastDream.get(a.id) || 0) || Number(seeded.has(a.id)) - Number(seeded.has(b.id)) || b.id - a.id);
   const allEdges = db.prepare('SELECT * FROM imagination_edges ORDER BY id ASC').all();
   const allConstraints = db.prepare('SELECT * FROM imagination_constraints ORDER BY id ASC').all();
 
   const charBudget = Number.isFinite(tokenBudget) ? Math.max(200, tokenBudget * CHARS_PER_TOKEN) : Infinity;
   const focusSet = focusIds ? new Set(focusIds) : null;
   // Always prioritize characters and places first so future dreams reuse existing cast and sets instead of duplicating them.
-  const castAndSets = allNodes.filter(n => n.type === 'character' || n.type === 'place');
-  const rest = allNodes.filter(n => n.type !== 'character' && n.type !== 'place');
+  // The lived-in world (dreamed or not bulk-seeded) comes whole before seeded pieces no dream has used yet.
+  const waiting = n => seeded.has(n.id) && !lastDream.get(n.id);
+  const isCast = n => n.type === 'character' || n.type === 'place';
+  const tiered = [false, true].flatMap(wait => [true, false].flatMap(cast => allNodes.filter(n => waiting(n) === wait && isCast(n) === cast)));
   const ordered = focusSet
-    ? [
-      ...allNodes.filter(n => focusSet.has(n.id)),
-      ...castAndSets.filter(n => !focusSet.has(n.id)),
-      ...rest.filter(n => !focusSet.has(n.id)),
-    ]
-    : [...castAndSets, ...rest];
+    ? [...allNodes.filter(n => focusSet.has(n.id)), ...tiered.filter(n => !focusSet.has(n.id))]
+    : tiered;
 
   const selectedNodes = [];
   const selectedIds = new Set();
@@ -787,6 +792,9 @@ export function getImaginationSnapshot({ dataDir = DATA_DIR, db = getDb(), token
     if (!dreamLinks.has(row.node_id)) dreamLinks.set(row.node_id, []);
     dreamLinks.get(row.node_id).push({ dreamId: row.dream_id, role: row.role });
   }
+  // A piece's land is where it started: 'home' (made by dreams or by hand), or the source it was seeded from ('archive').
+  const lands = new Map(db.prepare("SELECT node_id, MIN(source) AS source FROM imagination_revisions WHERE kind = 'seed' GROUP BY node_id").all()
+    .map(row => [row.node_id, row.source]));
   const nodes = db.prepare('SELECT * FROM imagination_nodes ORDER BY id ASC').all().map(row => {
     let aliases = [];
     try { aliases = JSON.parse(row.aliases_json || '[]'); } catch { aliases = []; }
@@ -806,6 +814,7 @@ export function getImaginationSnapshot({ dataDir = DATA_DIR, db = getDb(), token
       sourceDreamId: row.source_dream_id,
       dreamIds,
       dreamRoles: roles,
+      land: lands.get(row.id) || 'home',
       createdAt: row.created_at,
     };
   });

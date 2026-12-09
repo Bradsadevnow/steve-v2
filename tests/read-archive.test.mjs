@@ -149,3 +149,23 @@ test('Steve’s keep pass: folds tell one story with every mood, singles stay, u
   assert.equal(combineMoods([batch[0], batch[2]]).length, 1, 'identical stamps count once');
   assert.deepEqual(orderByMeaning([[1, 0], [0, 1], [0.9, 0.1]]), [0, 2, 1], 'neighbours in meaning sit together');
 });
+
+test('imagination fold: same things merge with every mood and source, everything else stays', async () => {
+  const { applyFold } = await import('../tools/read-archive.mjs');
+  const piece = (key, name, type, sheet, mood) => ({ key, name, type, lore: `${name} lore`, sheet, affect: mood, sources: [{ chunk: 1, lines: [1, 1], mood }] });
+  const batch = [
+    piece('veil', 'The Fractured Veil', 'artifact', { look: 'Violet glass.' }, { ...RESTING, anxiety: 0.6 }),
+    piece('decoy', 'Agent Emotional Decoy', 'character', {}, RESTING),
+    piece('veil_mirror', 'The Fractured Veil Mirror', 'artifact', { does: 'Shows three futures.' }, { ...RESTING, joy: 0.7 }),
+  ];
+  const { kept, merges, problems } = applyFold(batch, { merge: [
+    { ids: ['n1', 'n3'], name: 'The Fractured Veil', lore: 'A violet mask and mirror.', sheet: {} },
+    { ids: ['n2', 'n9'], name: 'x', lore: 'y' },
+  ] });
+  assert.equal(merges, 1);
+  assert.equal(problems.length, 1, 'unknown ids are refused');
+  assert.deepEqual(kept.map(e => e.name), ['The Fractured Veil', 'Agent Emotional Decoy'], 'nothing is let go');
+  assert.deepEqual(kept[0].sheet, { look: 'Violet glass.', does: 'Shows three futures.' }, 'empty sections fall back to the pieces');
+  assert.equal(kept[0].sources.length, 2);
+  assert.ok(kept[0].moods?.length === 1, 'both feelings are kept');
+});

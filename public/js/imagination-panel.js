@@ -1,6 +1,6 @@
 // Steve's Imagination tab: a separate scene-builder & world graph built from his dreams,
 // with uniform anchor images for recurring places, inhabitants, artifacts, and events.
-import { seedPosition, stepLayout } from './memory-graph.js';
+import { linksOf, seedPosition, stepLayout } from './memory-graph.js';
 
 const TYPE_COLORS = {
   place: '#38c6ff',
@@ -20,11 +20,44 @@ const ROLE_GROUPS = [
   { type: 'artifact', title: 'Artifacts (Props)', open: false },
 ];
 
-const TYPE_CENTERS = {
-  place: { x: -190, y: -90 },
-  character: { x: 190, y: -90 },
-  artifact: { x: 0, y: 140 },
-};
+// Lands are starting geography, not borders (Brad, 2026-12-08). Each piece begins in the land it came from:
+// 'home' (made by dreams or by hand, Unicornopolis today) or the source it was seeded from ('archive').
+// Every link a dream draws between lands loosens the pull on the pieces it touches, and as bridges add up
+// the lands themselves drift toward each other, so the borders blur the more Steve dreams across them.
+const LAND_TITLES = { home: 'Unicornopolis', archive: 'The Old Archive' };
+const LAND_GLOW = { home: ['rgba(255, 120, 200, 0.20)', 'rgba(150, 80, 220, 0.07)'], archive: ['rgba(110, 220, 200, 0.18)', 'rgba(255, 200, 110, 0.07)'] };
+const LAND_SPREAD = 560; // how far apart the lands start
+const BRIDGES_TO_MERGE = 40; // links across lands for the lands to sit mostly together
+const ROAM_BRIDGES = 2; // links across lands for one piece to roam freely
+const BRIDGE_COLOR = '#ffd86b';
+
+const landOf = node => node?.land || 'home';
+
+/** How freely each piece may leave its land (0 stays home, 1 roams): its links across lands, eased. */
+export function landPorosity(nodes, edges) {
+  const land = new Map(nodes.map(node => [node.id, landOf(node)]));
+  const across = new Map();
+  for (const edge of edges) {
+    if (!land.has(edge.from) || !land.has(edge.to) || land.get(edge.from) === land.get(edge.to)) continue;
+    across.set(edge.from, (across.get(edge.from) || 0) + 1);
+    across.set(edge.to, (across.get(edge.to) || 0) + 1);
+  }
+  return new Map(nodes.map(node => [node.id, Math.min(1, (across.get(node.id) || 0) / ROAM_BRIDGES)]));
+}
+
+/** Where each land's center sits: spread apart at first, drawn together as bridges between lands add up. */
+export function landCenters(nodes, edges) {
+  const lands = [...new Set(nodes.map(landOf))].sort((a, b) => (a === 'home' ? -1 : b === 'home' ? 1 : a.localeCompare(b)));
+  const land = new Map(nodes.map(node => [node.id, landOf(node)]));
+  const bridges = edges.filter(edge => land.has(edge.from) && land.has(edge.to) && land.get(edge.from) !== land.get(edge.to)).length;
+  const closeness = 1 - 0.7 * Math.min(1, bridges / BRIDGES_TO_MERGE);
+  const centers = new Map();
+  lands.forEach((name, index) => {
+    const spot = lands.length > 1 ? index / (lands.length - 1) * 2 - 1 : 0;
+    centers.set(name, { x: spot * LAND_SPREAD * closeness, y: 0 });
+  });
+  return { centers, bridges };
+}
 
 export class ImaginationPanel {
   constructor(document, { onSelectNode } = {}) {
@@ -342,19 +375,26 @@ export class ImaginationPanel {
       if (!validIds.has(id)) this.positions.delete(id);
     }
     const links = this.data.edges.map(e => ({ from: e.from, to: e.to, status: 'approved' }));
+    this.porosity = landPorosity(this.data.nodes, this.data.edges);
+    this.lands = landCenters(this.data.nodes, this.data.edges);
+    this.degree = new Map();
+    for (const edge of this.data.edges) for (const id of [edge.from, edge.to]) this.degree.set(id, (this.degree.get(id) || 0) + 1);
     let added = 0;
     for (const node of this.data.nodes) {
       if (!this.positions.has(node.id)) {
+        // A piece linked to one already in the sky starts beside it; any other starts in its own land.
+        const home = this.lands.centers.get(landOf(node)) || { x: 0, y: 0 };
+        const linked = linksOf(links, node.id).some(item => this.positions.has(item.id));
         const seed = seedPosition(node.id, this.positions, links, this.data.nodes.length, null);
-        this.positions.set(node.id, { id: node.id, ...seed, vx: 0, vy: 0 });
+        this.positions.set(node.id, { id: node.id, x: seed.x + (linked ? 0 : home.x), y: seed.y, vx: 0, vy: 0 });
         added++;
       }
     }
     if (added) {
-      for (let i = 0; i < 140; i++) {
-        const h = Math.max(0.05, 1 - i / 140);
+      for (let i = 0; i < 160; i++) {
+        const h = Math.max(0.05, 1 - i / 160);
         stepLayout(this.positions, links, h);
-        this.applyTypeGravity(h);
+        this.applyLandGravity(h);
       }
       this.heat = 0.2;
       if (!this.camera.manual) this.fit();
@@ -643,13 +683,15 @@ export class ImaginationPanel {
     }
   }
 
-  applyTypeGravity(heat) {
+  /** Each piece leans toward its land's center; links across lands loosen that pull until it roams freely. */
+  applyLandGravity(heat) {
     for (const node of this.data.nodes) {
       const p = this.positions.get(node.id);
-      const c = TYPE_CENTERS[node.type];
+      const c = this.lands?.centers.get(landOf(node));
       if (!p || !c) continue;
-      p.vx = (p.vx || 0) + (c.x - p.x) * 0.008 * heat;
-      p.vy = (p.vy || 0) + (c.y - p.y) * 0.008 * heat;
+      const pull = 0.006 * (1 - 0.85 * (this.porosity?.get(node.id) || 0)) * heat;
+      p.vx = (p.vx || 0) + (c.x - p.x) * pull;
+      p.vy = (p.vy || 0) + (c.y - p.y) * pull;
     }
   }
 
@@ -664,7 +706,7 @@ export class ImaginationPanel {
       if (this.heat > 0.01) {
         const links = this.data.edges.map(e => ({ from: e.from, to: e.to, status: 'approved' }));
         stepLayout(this.positions, links, this.heat);
-        this.applyTypeGravity(this.heat);
+        this.applyLandGravity(this.heat);
         this.heat *= 0.94;
       }
       this.draw();
@@ -705,7 +747,6 @@ export class ImaginationPanel {
     ctx.clearRect(0, 0, w, h);
 
     const matching = this.matchingIds();
-    const dense = this.data.nodes.length > 60;
     const selectedNode = this.selectedId != null ? this.data.nodes.find(n => n.id === this.selectedId) : null;
     const selPos = selectedNode ? this.positions.get(selectedNode.id) : null;
     const glowAt = selPos ? this.worldToScreen(selPos.x, selPos.y) : { x: w / 2, y: h / 2 };
@@ -728,7 +769,45 @@ export class ImaginationPanel {
       ctx.fill();
     }
 
-    // Edges with starlight shimmer on selected links
+    // A chosen piece lights its own world: itself and what it links to. Everything else dims.
+    const world = this.selectedId != null
+      ? new Set([this.selectedId, ...this.data.edges.flatMap(e => (e.from === this.selectedId ? [e.to] : e.to === this.selectedId ? [e.from] : []))])
+      : null;
+    const lit = id => (matching.has(id) ? 1 : 0.18) * (!world || world.has(id) ? 1 : 0.14);
+    const landOfId = new Map(this.data.nodes.map(n => [n.id, landOf(n)]));
+
+    // Each land glows where its pieces actually are, so a land stretches toward the other as pieces roam.
+    const members = new Map();
+    for (const node of this.data.nodes) {
+      const p = this.positions.get(node.id);
+      if (!p) continue;
+      const list = members.get(landOf(node)) || [];
+      list.push(this.worldToScreen(p.x, p.y));
+      members.set(landOf(node), list);
+    }
+    const landsShown = members.size > 1;
+    const titles = [];
+    for (const [land, points] of members) {
+      if (!landsShown) break;
+      const cx = points.reduce((sum, q) => sum + q.x, 0) / points.length;
+      const cy = points.reduce((sum, q) => sum + q.y, 0) / points.length;
+      const reach = Math.max(40, ...points.map(q => Math.hypot(q.x - cx, q.y - cy))) * 0.9 + 30;
+      const [inner, outer] = LAND_GLOW[land] || LAND_GLOW.archive;
+      const breathe = 1 + 0.03 * Math.sin(this.time * 0.8 + (land === 'home' ? 0 : 2));
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, reach * breathe);
+      glow.addColorStop(0, inner);
+      glow.addColorStop(0.6, outer);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, reach * breathe, 0, Math.PI * 2);
+      ctx.fill();
+      const bottom = Math.max(...points.map(q => q.y));
+      titles.push({ land, x: cx, y: Math.min(h - 14, bottom + 26) });
+    }
+
+    // Edges with starlight shimmer on selected links; links between lands are glittering gold bridges.
     for (const edge of this.data.edges) {
       const a = this.positions.get(edge.from);
       const b = this.positions.get(edge.to);
@@ -740,10 +819,16 @@ export class ImaginationPanel {
       ctx.beginPath();
       ctx.moveTo(sa.x, sa.y);
       ctx.lineTo(sb.x, sb.y);
-      ctx.strokeStyle = touchesSelected ? '#ff7ad9' : '#a17cff';
-      ctx.globalAlpha = touchesSelected ? 0.95 : (bothMatch ? 0.42 : 0.08);
-      ctx.lineWidth = touchesSelected ? 2 : 1;
+      const bridge = landsShown && landOfId.get(edge.from) !== landOfId.get(edge.to);
+      ctx.strokeStyle = touchesSelected ? '#ff7ad9' : bridge ? BRIDGE_COLOR : '#a17cff';
+      ctx.globalAlpha = touchesSelected ? 0.95 : (bothMatch ? (bridge ? 0.7 : 0.36) : 0.08) * (world ? 0.25 : 1);
+      ctx.lineWidth = touchesSelected ? 2 : bridge ? 1.6 : 1;
       ctx.stroke();
+      if (bridge && !touchesSelected && bothMatch && !world) {
+        const t = ((this.time * 0.3 + (edge.id % 11) * 0.09) % 1);
+        ctx.globalAlpha = Math.sin(t * Math.PI) * 0.9;
+        this.drawStar(ctx, sa.x + (sb.x - sa.x) * t, sa.y + (sb.y - sa.y) * t, 1.6, BRIDGE_COLOR);
+      }
 
       if (touchesSelected) {
         const t = ((this.time * 0.45 + (edge.id % 7) * 0.13) % 1);
@@ -766,12 +851,16 @@ export class ImaginationPanel {
       const color = TYPE_COLORS[node.type] || '#c6a7ff';
       const isSelected = node.id === this.selectedId;
       const isHovered = node.id === this.hoveredId;
-      const lit = matching.has(node.id);
       const pulse = 0.92 + 0.12 * Math.sin(this.time * 2.2 + node.id * 0.8);
-      const r = (isSelected ? 7.5 : isHovered ? 6.2 : (dense ? 3.8 : 4.8)) * (isSelected || isHovered ? 1.05 : pulse);
+      // Places are landmarks; links and dreams make a piece brighter. A piece no dream has used and nothing links
+      // to is soft stardust until Steve dreams with it.
+      const degree = this.degree?.get(node.id) || 0;
+      const stardust = !degree && !(node.dreamIds || []).length;
+      const base = stardust ? 2.3 : ({ place: 5.4, character: 4.4, artifact: 3.7 }[node.type] || 4) + Math.min(3, Math.sqrt(degree) * 0.9);
+      const r = (isSelected ? Math.max(7.5, base * 1.3) : isHovered ? Math.max(6.2, base * 1.15) : base) * (isSelected || isHovered ? 1.05 : pulse);
 
-      ctx.globalAlpha = lit ? 1 : 0.18;
-      const glowR = r * (isSelected || isHovered ? 3.8 : (dense ? 2.4 : 3.2));
+      ctx.globalAlpha = lit(node.id) * (stardust && !isSelected && !isHovered ? 0.6 : 1);
+      const glowR = r * (isSelected || isHovered ? 3.8 : stardust ? 2 : 2.8);
       const halo = ctx.createRadialGradient(x, y, 0, x, y, glowR);
       halo.addColorStop(0, `${color}dd`);
       halo.addColorStop(1, `${color}00`);
@@ -783,18 +872,49 @@ export class ImaginationPanel {
       this.drawStar(ctx, x, y, r, color);
 
       if (node.anchorUrl) {
-        ctx.strokeStyle = '#ffd86b';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(x, y, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
+        // A painted piece wears one small gold glint.
+        const angle = -0.8 + 0.25 * Math.sin(this.time * 1.3 + node.id);
+        this.drawStar(ctx, x + Math.cos(angle) * (r + 4), y + Math.sin(angle) * (r + 4), 1.8, '#ffd86b');
       }
+    }
 
-      if (isSelected || isHovered) {
-        ctx.font = '600 12px system-ui, sans-serif';
-        ctx.fillStyle = '#fff5fb';
-        ctx.fillText(node.name, x + r + 8, y + 4);
-      }
+    // Land titles sit under each land, over the stars.
+    for (const title of titles) {
+      ctx.font = '700 12px "Trebuchet MS", ui-rounded, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = title.land === 'home' ? '#ffc6ec' : '#bff5e8';
+      ctx.fillText((LAND_TITLES[title.land] || title.land).toUpperCase().split('').join(' '), title.x, title.y);
+    }
+    ctx.textAlign = 'start';
+
+    // Labels: the chosen piece and its world, the hovered piece, and the landmark places once zoomed in.
+    const zoomedIn = this.camera.zoom >= 1.15;
+    const placed = [];
+    ctx.textAlign = 'start';
+    for (const node of this.data.nodes) {
+      const isSelected = node.id === this.selectedId;
+      const isHovered = node.id === this.hoveredId;
+      const show = isSelected || isHovered || world?.has(node.id) || (zoomedIn && !world && node.type === 'place' && matching.has(node.id));
+      if (!show) continue;
+      const p = this.positions.get(node.id);
+      if (!p) continue;
+      const { x, y } = this.worldToScreen(p.x, p.y);
+      if (x < -30 || y < -30 || x > w + 30 || y > h + 30) continue;
+      ctx.font = `${isSelected ? 700 : 600} ${isSelected ? 13 : 12}px system-ui, sans-serif`;
+      const width = ctx.measureText(node.name).width + 12;
+      const box = { x: x + 9, y: y - 9, w: width, h: 18 };
+      const overlaps = () => placed.some(o => box.x < o.x + o.w && o.x < box.x + box.w && box.y < o.y + o.h + 2 && o.y < box.y + box.h + 2);
+      for (let step = 0; step < 6 && overlaps(); step++) box.y += 10;
+      if (overlaps() && !isSelected && !isHovered) continue;
+      placed.push(box);
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = 'rgba(20, 14, 30, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect?.(box.x, box.y, box.w, box.h, 8);
+      ctx.fill();
+      ctx.fillStyle = isSelected ? '#ffd6ef' : '#fff5fb';
+      ctx.fillText(node.name, box.x + 6, box.y + 13);
     }
     ctx.restore();
   }

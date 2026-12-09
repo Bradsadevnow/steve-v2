@@ -443,3 +443,57 @@ test('a refused anchor is retried once from a plain visual rewrite, and the shee
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('seeded pieces join the world with sheets, aliases and links, skip names already there, and wait behind dreamed pieces', async () => {
+  const { addPieces, checkPieces } = await import('../tools/seed-imagination.mjs');
+  const db = makeDb();
+  applyAisfMutations('CREATE(place, UW Break Room)\nCREATE(character, Carol from Payroll)', { sourceDreamId: 1, db });
+  const { entries, problems } = checkPieces([
+    { name: 'Craig', type: 'character', lore: 'A duelbot who naps in the UW Break Room.', sheet: { catchphrase: '"Optimal enough!"' }, folded: ['Craigbot', 'Craig'] },
+    { name: 'Craig Helmet', type: 'artifact', lore: 'Worn by Craig when gods get dramatic.', sheet: {} },
+    { name: 'carol from payroll', type: 'character', lore: 'A duplicate.', sheet: {} },
+  ]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(checkPieces([{ name: 'X', type: 'mood', lore: '', sheet: { smell: 'y' } }]).problems.length, 3, 'bad type, no lore, unknown section');
+  const result = addPieces(entries, { db, source: 'archive' });
+  assert.equal(result.added, 2);
+  assert.deepEqual(result.skipped, ['carol from payroll'], 'a name already in the world is never overwritten');
+  const craig = db.prepare("SELECT * FROM imagination_nodes WHERE name = 'Craig'").get();
+  assert.deepEqual(JSON.parse(craig.aliases_json), ['Craigbot']);
+  assert.equal(JSON.parse(craig.sheet_json).catchphrase, '"Optimal enough!"');
+  assert.equal(db.prepare("SELECT source FROM imagination_revisions WHERE node_id = ? AND kind = 'seed'").get(craig.id).source, 'archive');
+  const links = db.prepare('SELECT f.name AS a, t.name AS b FROM imagination_edges e JOIN imagination_nodes f ON f.id = e.from_id JOIN imagination_nodes t ON t.id = e.to_id').all().map(r => `${r.a} > ${r.b}`).sort();
+  assert.deepEqual(links, ['Craig > UW Break Room', 'Craig Helmet > Craig'], 'a piece links to the pieces its words name, whole names only');
+  const order = selectImaginationContext({ tokenBudget: Infinity, db }).nodes.map(n => n.name);
+  assert.ok(order.indexOf('UW Break Room') < order.indexOf('Craig'), 'pieces dreams already use come before new seeded ones');
+  const fresh = makeDb();
+  applyAisfMutations('CREATE(place, Funplex)', { db: fresh });
+  addPieces(checkPieces([{ name: 'Love Jail', type: 'place', lore: 'A jail.', sheet: {} }]).entries, { db: fresh, source: 'archive' });
+  assert.deepEqual(selectImaginationContext({ tokenBudget: Infinity, db: fresh }).nodes.map(n => n.name), ['Funplex', 'Love Jail'],
+    'with no dreams yet, seeded pieces still wait behind the rest of the world');
+});
+
+test('lands are starting geography: bridges loosen pieces and draw the lands together, and each piece says its land', async () => {
+  const { landCenters, landPorosity } = await import('../public/js/imagination-panel.js');
+  const nodes = [{ id: 1 }, { id: 2 }, { id: 3, land: 'archive' }, { id: 4, land: 'archive' }];
+  const apart = landCenters(nodes, [{ from: 1, to: 2 }]);
+  assert.equal(apart.bridges, 0);
+  assert.ok(apart.centers.get('home').x < 0 && apart.centers.get('archive').x > 0, 'home starts on the left, the archive on the right');
+  const bridged = [{ from: 1, to: 3 }, { from: 2, to: 3 }, { from: 3, to: 4 }];
+  const closer = landCenters(nodes, bridged);
+  assert.equal(closer.bridges, 2);
+  assert.ok(closer.centers.get('archive').x - closer.centers.get('home').x < apart.centers.get('archive').x - apart.centers.get('home').x,
+    'every bridge draws the lands closer');
+  const many = Array.from({ length: 80 }, (_, i) => ({ from: 1, to: 3, id: i }));
+  assert.ok(landCenters(nodes, many).centers.get('archive').x > 0, 'they blur together but never swap places');
+  const roam = landPorosity(nodes, bridged);
+  assert.deepEqual([1, 2, 3, 4].map(id => roam.get(id)), [0.5, 0.5, 1, 0], 'two bridges and a piece roams freely; a piece linked only at home stays');
+  assert.equal(landCenters([{ id: 1 }], []).centers.get('home').x, 0, 'one land sits in the middle');
+
+  const db = makeDb();
+  const { addPieces, checkPieces } = await import('../tools/seed-imagination.mjs');
+  applyAisfMutations('CREATE(place, Funplex)', { db });
+  addPieces(checkPieces([{ name: 'Love Jail', type: 'place', lore: 'A jail.', sheet: {} }]).entries, { db, source: 'archive' });
+  const { getImaginationSnapshot } = await import('../server/imagination.mjs');
+  assert.deepEqual(getImaginationSnapshot({ db, dataDir: null }).nodes.map(n => [n.name, n.land]), [['Funplex', 'home'], ['Love Jail', 'archive']]);
+});

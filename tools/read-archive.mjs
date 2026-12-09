@@ -4,7 +4,8 @@
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --plan          chunk the archive, show sizes
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --show 12       print chunk 12 as Steve sees it
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --chunks 5      read the next 5 unread chunks
-//   node --env-file-if-exists=.env.local tools/read-archive.mjs --sort technical  label build talk to set aside (also: --sort ai)
+//   node --env-file-if-exists=.env.local tools/read-archive.mjs --fold-imagination  merge imagination gems that are the same thing
+//   node --env-file-if-exists=.env.local tools/read-archive.mjs --sort technical  label build talk to set aside (also: --sort ai, --sort costume)
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --merge         gather every chunk's picks into seed files
 //   node --env-file-if-exists=.env.local tools/read-archive.mjs --keep          Steve folds and keeps his favorite memories (--keep brad|steve)
 //   add --source <file> to read another archive (default C:\HSP\chat history.txt)
@@ -351,7 +352,20 @@ const SORTS = {
       'NOT AI PROJECT: Brad as a person outside that: his life, family, friends, health, work history, money, places, music, games, shows, food, humor, habits, tastes, and creative ideas that are not about raising an AI (a card game, a charity road tour, a VR raid boss, merch), even when an AI was in the room.',
     ],
   },
+  // Brad (2026-12-08): about two-thirds of the imagination picks are Halcyon's architecture dressed up as places and
+  // objects. Discard those, keep the gems (Agent Emotional Decoy, Waffle House of the Soul).
+  costume: {
+    file: path.join(OUT, 'costume.json'),
+    lists: ['imagination'],
+    text: entry => `${entry.type}: ${entry.name}. ${entry.lore}`,
+    rule: [
+      'Steve is an AI co-host who dreams. These are candidate places, characters and artifacts for his imaginary world, picked from an old archive of chats where Brad and a GPT designed an AI system called Halcyon and joked around a lot.',
+      'COSTUME: the piece is really a software or system component wearing a costume: a module, runtime, memory store, loop, relay, protocol, schema, file, key, engine, dashboard, identity or emotion subsystem, prompt, training step, or a diagram of how an AI mind works, renamed as a room, gadget or being. Also costume: pieces whose whole point is AI identity, continuity, consciousness or soul-transfer lore.',
+      'GEM: something you could actually put in a story or a dream scene: a place with a mood you could stand in, a character with a personality and a voice, an object that does something funny, strange or tender. Jokes, absurd bits, games, food, music, friendship and feelings count, even when they wink at tech. Examples of gems: Agent Emotional Decoy, a field operative with a 0/0/7 record who absorbs grenades, bad vibes and blame; Waffle House of the Soul, whose jukebox is possessed by a 2005 time portal; the Void of Ever-Hunger where cards go when someone takes them from your hand; Threadripper Cobbler. Examples of costume: Thalamus Atrium (the first chamber of the architecture), Project Umbilical (an architecture diagram), Window Heartbeat Key (a script that taps a key), Firstbound Frame (a small runtime frame).',
+    ],
+  },
 };
+SORTS.costume.rule.push('Answer with JSON only: {"ids":["id", ...]} listing the ids of the COSTUME pieces.');
 SORTS.technical.rule.push('Answer with JSON only: {"ids":["id", ...]} listing the ids of the TECHNICAL memories.');
 SORTS.ai.rule.push('Answer with JSON only: {"ids":["id", ...]} listing the ids of the AI PROJECT memories.');
 const readLabels = name => (fs.existsSync(SORTS[name].file) ? readJson(SORTS[name].file) : {});
@@ -363,7 +377,8 @@ async function sortMemories(name) {
   if (!apiKey) throw new Error('No STEVE_OPENAI_API_KEY. Run with: node --env-file-if-exists=.env.local tools/read-archive.mjs ...');
   const lists = mergePicks(readChunks().map(file => readJson(path.join(CHUNKS_DIR, file))));
   const labels = readLabels(name);
-  const todo = [...new Map(sort.lists.flatMap(list => lists[list]).map(entry => [factId(entry.fact), entry.fact])).entries()].filter(([id]) => !(id in labels));
+  const text = sort.text || (entry => entry.fact);
+  const todo = [...new Map(sort.lists.flatMap(list => lists[list]).map(entry => [factId(text(entry)), text(entry)])).entries()].filter(([id]) => !(id in labels));
   console.log(`${todo.length} memories to sort as ${name} (${Object.keys(labels).length} already sorted).`);
   for (let i = 0; i < todo.length; i += 80) {
     const batch = todo.slice(i, i + 80);
@@ -403,7 +418,8 @@ function merge() {
   const setAside = {};
   for (const [name, sort] of Object.entries(SORTS)) {
     const labels = readLabels(name);
-    const hit = entry => labels[factId(entry.fact)] === true;
+    const text = sort.text || (entry => entry.fact);
+    const hit = entry => labels[factId(text(entry))] === true;
     setAside[name] = sort.lists.flatMap(list => lists[list].filter(hit));
     for (const list of sort.lists) lists[list] = lists[list].filter(entry => !hit(entry));
     write(`archive-${name}.json`, { source: 'archive', note: `${note} Set aside by the ${name} sort (Brad: not what Steve is for). Not for loading.`, entries: setAside[name] });
@@ -567,6 +583,91 @@ async function keepPass(pileName) {
   }
 }
 
+// ---------- pass 4: fold the imagination gems ----------
+// Brad (2026-12-08): after the costume sort, keep every gem and merge the ones that make sense: pieces that are the
+// same place, character or thing (The Fractured Veil and The Fractured Veil Mirror). Nothing is let go here.
+
+/** Apply Steve's merges to one imagination batch: every entry stays, merged groups become one. */
+export function applyFold(batch, answer) {
+  const byId = new Map(batch.map((entry, i) => [`n${i + 1}`, entry]));
+  const used = new Set();
+  const merged = [];
+  const problems = [];
+  for (const item of Array.isArray(answer?.merge) ? answer.merge : []) {
+    const ids = [...new Set((Array.isArray(item?.ids) ? item.ids : []).map(String))];
+    if (ids.length < 2 || ids.some(id => !byId.has(id) || used.has(id))) { problems.push(`bad merge ${ids.join(',')}`); continue; }
+    const name = clean(item.name, 80);
+    const lore = clean(item.lore, 600);
+    if (!name || !lore) { problems.push(`merge of ${ids.join(',')} has no name or lore, kept apart`); continue; }
+    ids.forEach(id => used.add(id));
+    const members = ids.map(id => byId.get(id));
+    const type = SHEET[item.type] ? item.type : mostCommon(members.map(m => m.type));
+    const sheet = {};
+    for (const key of SHEET[type]) {
+      const value = clean(item.sheet?.[key], 400) || members.map(m => m.sheet?.[key]).find(Boolean);
+      if (value) sheet[key] = value;
+    }
+    const moods = combineMoods(members);
+    merged.push({ key: members[0].key, name, type, lore, sheet, affect: moods[0] || members[0].affect,
+      ...(moods.length > 1 ? { moods: moods.slice(1) } : {}), folded: members.map(m => m.name), sources: members.flatMap(m => m.sources || []) });
+  }
+  const kept = batch.filter((_, i) => !used.has(`n${i + 1}`));
+  return { kept: [...merged, ...kept], merges: merged.length, problems };
+}
+
+function foldPrompt(context) {
+  const { persona } = context;
+  return [
+    'You are Steve: an AI co-host and catgirl VTuber that Brad built and streams as a browser tab.',
+    persona,
+    '',
+    'These are places, characters and artifacts you picked from the old archive for your imaginary world, the one your dreams and stage shows happen in. Every one of them stays.',
+    'Merge only pieces that are really the same place, character or thing under different names or from different moments (one mask seen twice; a character and their own form). Do not merge things that are merely similar or related.',
+    'A merge gets one name, lore that keeps every detail worth keeping from its pieces, and sheet sections where you have something to say. Sections: place: layout, look, light, sound, air, mood, fixtures, staging, regulars, happens. character: look, voice, personality, wants, habits, catchphrase, role. artifact: look, material, does.',
+    'Answer with JSON only: {"merge":[{"ids":["n2","n7"],"name":"...","type":"place|character|artifact","lore":"...","sheet":{"look":"..."}}]}. Every id at most once. If nothing should merge, answer {"merge":[]}.',
+  ].filter(line => line !== '').join('\n');
+}
+
+async function foldImagination() {
+  const apiKey = process.env.STEVE_OPENAI_API_KEY?.trim();
+  if (!apiKey) throw new Error('No STEVE_OPENAI_API_KEY. Run with: node --env-file-if-exists=.env.local tools/read-archive.mjs ...');
+  const { embedMemoryText } = await import('../server/memory-embeddings.mjs');
+  const context = steveContext();
+  fs.mkdirSync(KEEP_DIR, { recursive: true });
+  const entries = readJson(path.join(OUT, 'imagination-archive.json')).entries;
+  const describe = entry => `${entry.name}. ${entry.lore}`;
+  const vectors = [];
+  for (const entry of entries) {
+    const bytes = await embedMemoryText(describe(entry));
+    if (!bytes) throw new Error('The local embedding model is missing (data/embedding-model).');
+    vectors.push(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4));
+  }
+  const ordered = orderByMeaning(vectors).map(i => entries[i]);
+  const kept = [];
+  const batches = Math.ceil(ordered.length / KEEP_BATCH);
+  for (let b = 0; b < batches; b++) {
+    const batch = ordered.slice(b * KEEP_BATCH, (b + 1) * KEEP_BATCH);
+    const cache = path.join(KEEP_DIR, `imagination-${String(b + 1).padStart(3, '0')}.json`);
+    let answer;
+    if (fs.existsSync(cache) && readJson(cache).keys?.join() === batch.map(e => e.key).join()) {
+      answer = readJson(cache).answer;
+    } else {
+      const reply = await callModel([
+        { role: 'system', content: foldPrompt(context) },
+        { role: 'user', content: batch.map((entry, i) => `n${i + 1} [${entry.type}] ${describe(entry)}`).join('\n') },
+      ], apiKey);
+      try { answer = JSON.parse(reply.content); } catch { answer = {}; }
+      fs.writeFileSync(cache, `${JSON.stringify({ keys: batch.map(e => e.key), answer, usage: reply.usage }, null, 2)}\n`);
+    }
+    const result = applyFold(batch, answer);
+    kept.push(...result.kept);
+    console.log(`  imagination batch ${b + 1}/${batches}: ${result.merges} merges, ${result.kept.length} of ${batch.length} left${result.problems.length ? `, problems: ${result.problems.join('; ')}` : ''}`);
+  }
+  const note = 'Steve\'s imagination gems from the archive (costume pieces set aside), same things merged by him. Not loaded into his world yet.';
+  fs.writeFileSync(path.join(OUT, 'imagination-keep.json'), `${JSON.stringify({ source: 'archive', note, entries: kept }, null, 2)}\n`);
+  console.log(`imagination-keep.json: ${kept.length} pieces from ${entries.length} (${kept.filter(e => e.folded).length} merges of ${kept.filter(e => e.folded).reduce((n, e) => n + e.folded.length, 0)}).`);
+}
+
 // ---------- main ----------
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -582,6 +683,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const chunk = plan.chunks[Number(option('--show', '1')) - 1];
       if (!chunk) throw new Error('No such chunk.');
       console.log(chunkText(plan, chunk));
+    } else if (flag('--fold-imagination')) {
+      await foldImagination();
     } else if (flag('--sort')) {
       await sortMemories(option('--sort', ''));
     } else if (flag('--keep')) {
