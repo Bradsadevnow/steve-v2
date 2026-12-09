@@ -63,6 +63,7 @@ import { getBehaviorDetail, getBehaviorPlayback, getToolReceipt, latestCommitted
 import { applyDeckAction, applyWhimsyAction, onStageAssetChange, onWhimsyChange, setToolFrozen, toolState, undoToolReceipt } from './tools/runtime.mjs';
 import { keepEpisode, listMemoryLibrary, MEMORY_RECALL_WINDOW, refreshMemoryIndex } from './memory-recall.mjs';
 import { addMemoryLink, isSuggestingLinks, linkAfterReview, linkPassStatus, listMemoryLinks, listMemoryMerges, listReplacedMemories, removeMemoryLink, reviewMemoryLink, reviewMemoryMerge, startLinkPass } from './memory-links.mjs';
+import { listRetiredMemories, reviveMemory } from './memory-sleep.mjs';
 
 initMemoryStore();
 initAffect();
@@ -817,14 +818,26 @@ const server = http.createServer(async (req, res) => {
   const memoryLink = pathname.match(/^\/api\/memory\/links(?:\/([1-9][0-9]*)(\/review)?)?$/u);
   const memoryMerge = pathname.match(/^\/api\/memory\/merges\/([1-9][0-9]*)\/review$/u);
   const findLinks = pathname === '/api/memory/links/find';
-  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange || memoryLink || memoryMerge || findLinks) {
+  const memoryRevive = pathname.match(/^\/api\/memory\/([1-9][0-9]*)\/revive$/u);
+  if (pathname === '/api/memory/library' || pathname === '/api/memory/episodes' || memoryExchange || memoryLink || memoryMerge || findLinks || memoryRevive) {
     if (!isLocalRequest(req) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
       return sendJson(res, 403, { ok: false, error: 'Memory controls are available locally.' });
     }
     if (req.method === 'GET' && pathname === '/api/memory/library') {
       return sendJson(res, 200, { ok: true, memories: listMemoryLibrary({ includeRecallHistory: true }), recallWindow: MEMORY_RECALL_WINDOW,
         links: listMemoryLinks(), merges: listMemoryMerges(), replaced: listReplacedMemories(), findingLinks: isSuggestingLinks(), linkPass: linkPassStatus(),
-        dreams: listDreamMoons() });
+        dreams: listDreamMoons(), retired: listRetiredMemories() });
+    }
+    if (memoryRevive) {
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });
+      try {
+        const result = reviveMemory(Number(memoryRevive[1]));
+        updateMemoryIndex();
+        broadcastBrain();
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (error) {
+        return sendJson(res, 400, { ok: false, error: error.message });
+      }
     }
     if (findLinks) {
       if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });

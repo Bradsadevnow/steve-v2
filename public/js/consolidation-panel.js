@@ -1,8 +1,8 @@
-// Consolidation in the cockpit: start a run, watch its four steps, and review the identity it proposes.
+// Consolidation in the cockpit: start a run, watch its steps, and review the identity it proposes.
 const endpoint = '/api/consolidation';
 export const CONSOLIDATION_STEPS = [
   ['self', 'Steve’s memories'],
-  ['links', 'Links'],
+  ['sleep', 'Sorting memories'],
   ['dream', 'Dream'],
   ['identity', 'Identity'],
 ];
@@ -23,6 +23,7 @@ export function stepResult(name, result) {
   if (result.error) return 'Didn’t finish';
   if (result.skipped) return result.skipped.replace(/\.$/u, '');
   if (name === 'self') return result.conversations ? `${plural(result.proposals, 'suggestion')} from ${plural(result.conversations, 'conversation')}` : 'All caught up';
+  if (name === 'sleep') return result.summary || 'Left everything as it was';
   if (name === 'links') return `${plural(result.added, 'link')} suggested`;
   if (name === 'dream') return result.title ? `“${result.title}”` : 'Written';
   if (name === 'identity') return result.unchanged ? 'No changes' : 'Update proposed';

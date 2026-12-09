@@ -797,9 +797,6 @@ test('a reviewed conversation links its new memories to their likeliest partners
 
   assert.equal(await links.linkAfterReview(steveProposal.id), null, 'a conversation is linked once');
   assert.equal(linkCalls, 1);
-  const run = await consolidation.startConsolidation().done;
-  assert.deepEqual(run.steps.links, { skipped: 'Every memory has already been through a link pass.' },
-    'consolidation only catches memories the review pass missed');
 });
 
 test('dreams keep their own memories first, follow links, and add mood-matched callbacks with feelings', async (t) => {
@@ -899,10 +896,10 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   const userTurn = memory.appendStmTurn({ role: 'user', content: userLine, activity });
   const steveTurn = memory.appendStmTurn({ role: 'assistant', content: `Respect. ${steveLine}`, activity });
   const saved = memory.clearActiveExchange({ disposition: 'saved_for_training' });
-  const calls = { self: 0, links: 0, dream: 0, identity: 0 };
+  const calls = { self: 0, sleep: 0, dream: 0, identity: 0 };
   let identityReply = null;
   let identityRequest = null;
-  let linkRequest = null;
+  let sleepRequest = null;
   const reply = content => Response.json({ choices: [{ message: { content: JSON.stringify(content) }, finish_reason: 'stop' }] });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
@@ -918,11 +915,16 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
       return reply({ proposals: [{ about: 'steve', key: 'steve_hates_souls_ladders', fact: 'Steve thinks Souls-game ladders are badly hidden.',
         category: 'opinion', action: 'new', targetId: null, reason: 'A take he repeats.', evidence: [{ turnId: steveTurn.id, quote: steveLine }] }] });
     }
-    if (system.includes('Find meaningful links')) {
-      calls.links++;
-      linkRequest = input;
+    if (system.includes('You are Steve’s sleeping mind') && body.messages.length > 2) {
+      const { ids } = JSON.parse(body.messages.at(-1).content);
+      const other = id => input.memories.find(item => item.id !== id).id;
+      return reply({ memories: ids.map(id => ({ id, links: [{ to: other(id), relation: 'related', reason: 'Both are about games.' }] })) });
+    }
+    if (system.includes('You are Steve’s sleeping mind')) {
+      calls.sleep++;
+      sleepRequest = input;
       const [a, b] = input.memories.map(item => item.id);
-      return reply({ links: [{ from: a, to: b, relation: 'related', reason: 'Both are about Souls games.' }] });
+      return reply({ links: input.links.length ? [] : [{ from: a, to: b, relation: 'related', reason: 'Both are about Souls games.' }] });
     }
     if (system.includes('Write one fictional dream')) {
       calls.dream++;
@@ -962,7 +964,7 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   const run = await first.done;
   consolidation.onRunStep(null);
   consolidation.onRunDream(null);
-  assert.deepEqual(announced, ['self', 'self', 'links', 'dream', 'imagination', `show for dream ${run.steps.dream.id}`, 'identity', null],
+  assert.deepEqual(announced, ['self', 'self', 'sleep', 'dream', 'imagination', `show for dream ${run.steps.dream.id}`, 'identity', null],
     'every step reaches the ritual, then the wake; the dream’s show waits until his world has grown, so new pieces get their art');
   assert.equal(run.status, 'complete');
   assert.equal(run.steps.trigger, 'bedtime');
@@ -970,9 +972,11 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'covered conversations do not make him sleepy again');
   assert.match(run.steps.snapshot, /before-consolidation$/, 'every run snapshots Steve first');
   assert.ok(fs.existsSync(path.join(root, 'data', 'snapshots', run.steps.snapshot, 'steve.db')));
-  assert.deepEqual(calls, { self: 1, links: 1, dream: 1, identity: 1 });
+  assert.deepEqual(calls, { self: 1, sleep: 1, dream: 1, identity: 1 });
   assert.deepEqual(run.steps.self, { conversations: 1, proposals: 1 });
-  assert.equal(run.steps.links.added, 1);
+  assert.equal(run.steps.sleep.read, 2, 'his sleep reads every memory at once');
+  assert.equal(run.steps.sleep.links, 1);
+  assert.equal(run.steps.sleep.changes[0].op, 'link');
   assert.equal(run.steps.dream.title, 'The Mustard Ladder');
   assert.ok(Array.isArray(run.steps.dream.memoryIds), 'the run keeps which memories the dream was made from');
   const [moon] = consolidation.listDreamMoons().filter(item => item.id === run.steps.dream.id);
@@ -994,7 +998,8 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.match(state.pendingIdentity.content, /## Who you are/);
   const dream = memory.getDb().prepare('SELECT consolidation_run_id, source_exchange_id FROM dreams').get();
   assert.deepEqual({ ...dream }, { consolidation_run_id: run.id, source_exchange_id: null });
-  assert.equal(memory.getDb().prepare("SELECT count(*) AS n FROM memory_links WHERE status = 'pending'").get().n, 1);
+  assert.equal(memory.getDb().prepare("SELECT count(*) AS n FROM memory_links WHERE status = 'approved'").get().n, 1, 'sleep links without a review');
+  assert.equal(memory.getDb().prepare('SELECT count(*) AS n FROM memory_sleep_changes WHERE run_id = ?').get(run.id).n, 1, 'with a receipt');
 
   consolidation.reviewIdentityProposal(state.pendingIdentity.id, 'approved');
   assert.match(memory.getIdentityContext(), /They finished Elden Ring/);
@@ -1007,8 +1012,8 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.equal(second.steps.trigger, 'manual');
   assert.equal(second.steps.dream.skipped, 'Nothing new to dream about.');
   assert.equal(second.steps.self.conversations, 0);
-  assert.equal(calls.links, 2, 'the new self-memory is linked to the rest');
-  assert.deepEqual(linkRequest.focus.length, 1);
+  assert.equal(calls.sleep, 2, 'every night sorts his memory');
+  assert.ok(sleepRequest.memories.some(item => item.about === 'steve'), 'the new self-memory is sorted with the rest');
   assert.equal(identityRequest.aboutSteve[0].category, 'opinion');
   assert.ok(identityRequest.currentNotes.includes('Elden Ring'));
   assert.equal(second.steps.identity.unchanged, true);

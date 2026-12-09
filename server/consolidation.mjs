@@ -10,7 +10,8 @@ import { DATA_DIR, getAffectStateForTurns, getDb, getIdentityAnchors, getIdentit
 import { feelingOf } from './affect.mjs';
 import { prepareMemoryQuery, searchMemories } from './memory-recall.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
-import { listMemoryLinks, suggestMemoryLinks, unlinkedMemoryIds } from './memory-links.mjs';
+import { listMemoryLinks } from './memory-links.mjs';
+import { sleepOnMemories } from './memory-sleep.mjs';
 import { extendImaginationFromDream, renderImaginationRecord, sampleDreamScenePacket } from './imagination.mjs';
 
 const DREAM_TIMEOUT_MS = 120_000;
@@ -149,7 +150,7 @@ async function step(steps, name, work) {
   }
 }
 
-const RUN_STEPS = ['self', 'links', 'dream', 'imagination', 'identity'];
+const RUN_STEPS = ['self', 'sleep', 'dream', 'imagination', 'identity'];
 
 let dreamListener = null;
 /** Called with each dream a run records, e.g. to make its show. A failing listener never fails the run. */
@@ -173,14 +174,9 @@ async function execute(runId, config, snapshot, trigger) {
       }
       return { conversations: backlog.length, proposals, ...(errors.length && { errors }) };
     });
-    // Memories are usually linked as soon as their conversation is reviewed; this catches the rest.
-    await step(steps, 'links', async () => {
-      const unlinked = unlinkedMemoryIds();
-      if (!unlinked.length) return { skipped: 'Every memory has already been through a link pass.' };
-      const result = await suggestMemoryLinks({ focusIds: unlinked, source: 'consolidation' });
-      return result.busy ? { skipped: 'Steve was already finding links.' }
-        : { added: result.added, ...(result.merges && { merges: result.merges }), caughtUp: unlinked.length };
-    });
+    // Sleeping on it (Brad, 2026-12-09): the model reads his whole memory and reorganizes it; the runtime checks the
+    // plan and applies it with receipts (memory-sleep.mjs). This replaced the catch-up link pass.
+    await step(steps, 'sleep', () => sleepOnMemories({ runId, config }));
     let dreamResult = null;
     await step(steps, 'dream', async () => {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };

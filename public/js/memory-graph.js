@@ -46,6 +46,8 @@ const MAX_GLITTER = 500;
 // Dreams hang in the sky as moons among the memories they were made from (Brad, 2026-12-09).
 const DREAM_THREAD = '#cbb8ff';
 const DREAMS_KEY = 'steve.sky.dreams';
+// Which kinds of link the sky hides (Brad, 2026-12-09: with every memory linked, ~500 links lit at once was too bright).
+const RELATIONS_KEY = 'steve.sky.hiddenRelations';
 const MOON_LIFT = 78;
 const ARRIVAL_SECONDS = 1.8;
 
@@ -154,6 +156,12 @@ export function seedPosition(id, positions, links, count, side = null) {
 }
 
 /**
+ * The layout's forces. Tuned on Steve's real memory (Brad, 2026-12-09): once every memory had links, 410 stars packed
+ * into two tight balls whose glows piled into white. Exported so a headless run can measure spacing.
+ */
+export const LAYOUT = { repel: 5200, repelCap: 9, repelRange: 400, linkRest: 80, sidePull: 0.02, liftPull: 0.004 };
+
+/**
  * One step of the layout. Stars push each other apart, links pull like springs, and a soft
  * gravity keeps the whole sky centered. Memories that share a reaction drift gently toward
  * each other, much more weakly than links pull, so emotional neighborhoods form without
@@ -195,8 +203,8 @@ export function stepLayout(nodes, links, heat, reactions = new Map(), sides = ne
         dy = hash(a.id * 3 + b.id) - 0.5;
         d2 = 1;
       }
-      if (d2 > 160000) continue;
-      const push = Math.min(9, 5200 / d2) * heat;
+      if (d2 > LAYOUT.repelRange * LAYOUT.repelRange) continue;
+      const push = Math.min(LAYOUT.repelCap, LAYOUT.repel / d2) * heat;
       const d = Math.sqrt(d2);
       a.vx -= dx / d * push; a.vy -= dy / d * push;
       b.vx += dx / d * push; b.vy += dy / d * push;
@@ -213,15 +221,15 @@ export function stepLayout(nodes, links, heat, reactions = new Map(), sides = ne
     // A link between sides is a long, loose bridge, so the two sides keep their shape.
     const bridge = sides.size && sides.get(link.from) !== sides.get(link.to);
     if (bridge) continue; // Bridges are drawn, not felt: each constellation keeps its own shape.
-    const pull = (d - (approved ? 80 : 115)) * (approved ? 0.07 : 0.025) * heat;
+    const pull = (d - (approved ? LAYOUT.linkRest : LAYOUT.linkRest * 1.45)) * (approved ? 0.07 : 0.025) * heat;
     a.vx += dx / d * pull; a.vy += dy / d * pull;
     b.vx -= dx / d * pull; b.vy -= dy / d * pull;
   }
   for (const node of list) {
     // Each side has its own center; links across still pull, so bridges lean toward the middle.
     const side = sides.get(node.id);
-    node.vx -= (node.x - (side ? SIDE_X[side] : 0)) * (side ? 0.02 : 0.004) * heat;
-    node.vy -= node.y * 0.004 * heat;
+    node.vx -= (node.x - (side ? SIDE_X[side] : 0)) * (side ? LAYOUT.sidePull : LAYOUT.liftPull) * heat;
+    node.vy -= node.y * LAYOUT.liftPull * heat;
     if (node.pinned) {
       node.vx = 0;
       node.vy = 0;
@@ -244,6 +252,8 @@ export class MemoryGraph {
     this.links = [];
     this.merges = [];
     this.replaced = [];
+    this.retired = [];
+    this.showResting = false;
     this.view = 'map';
     this.selected = null;
     this.reactionFocus = null;
@@ -257,6 +267,10 @@ export class MemoryGraph {
     this.selectedDream = null;
     this.hoverDream = null;
     try { this.showDreams = globalThis.localStorage?.getItem(DREAMS_KEY) !== 'off'; } catch { this.showDreams = true; }
+    try {
+      const saved = JSON.parse(globalThis.localStorage?.getItem(RELATIONS_KEY) || '[]');
+      this.hiddenRelations = new Set(Array.isArray(saved) ? saved.filter(relation => relation in RELATIONS) : []);
+    } catch { this.hiddenRelations = new Set(); }
     this.matching = new Set();
     this.heat = 1;
     this.glitter = [];
@@ -308,7 +322,7 @@ export class MemoryGraph {
     this.syncLoop();
   }
 
-  setLibrary({ items, all, links = [], merges = [], replaced = [], dreams = [], recallWindow, findingLinks = false, linkPass = null }) {
+  setLibrary({ items, all, links = [], merges = [], replaced = [], dreams = [], retired = [], recallWindow, findingLinks = false, linkPass = null }) {
     const approvedBefore = this.seenLinks;
     this.items = items;
     this.all = all;
@@ -324,6 +338,8 @@ export class MemoryGraph {
     // Memories suggested for a merge pull together like linked ones, so their ring stays small.
     this.springs = [...this.links, ...this.merges.flatMap(merge => merge.ids.slice(1).map(id => ({ from: merge.ids[0], to: id, status: 'pending' })))];
     this.replaced = replaced;
+    this.retired = retired;
+    if (!retired.length) this.showResting = false;
     this.setDreams(dreams);
     this.seenLinks = new Set(this.links.filter(link => link.status === 'approved').map(link => link.id));
     const positions = new Map([...this.nodes].map(([id, node]) => [id, node]));
@@ -384,8 +400,31 @@ export class MemoryGraph {
     this.syncLoop();
   }
 
+  /** Shows or hides one kind of link. The layout keeps every link, so hiding one never rearranges the sky. */
+  toggleRelation(relation) {
+    if (this.hiddenRelations.has(relation)) this.hiddenRelations.delete(relation);
+    else this.hiddenRelations.add(relation);
+    try { globalThis.localStorage?.setItem(RELATIONS_KEY, JSON.stringify([...this.hiddenRelations])); } catch { /* lasts this visit */ }
+    this.renderLegend();
+    this.dirty = true;
+    this.syncLoop();
+  }
+
+  /** Opens or closes the card of memories resting out of recall. */
+  toggleResting() {
+    this.showResting = !this.showResting && this.retired.length > 0;
+    this.selected = null;
+    this.selectedDream = null;
+    this.popupMoved = false;
+    this.renderLegend();
+    this.renderPopup();
+    this.dirty = true;
+    this.syncLoop();
+  }
+
   selectDream(id) {
     if (id != null && !this.moons.has(id)) return;
+    this.showResting = false;
     this.selected = null;
     this.selectedDream = id;
     this.popupMoved = false;
@@ -460,12 +499,32 @@ export class MemoryGraph {
     legend.innerHTML = '';
     const counts = new Map();
     for (const memory of this.all) for (const reaction of new Set(this.reactions.get(memory.id) || [])) counts.set(reaction, (counts.get(reaction) || 0) + 1);
-    legend.hidden = !counts.size && !this.dreams.length;
+    legend.hidden = !counts.size && !this.dreams.length && !this.retired.length;
     if (this.dreams.length) {
       const item = this.element('li');
       const button = this.button(`🌙 Dreams ${this.dreams.length}`, () => this.toggleDreams(), 'memory-reaction-chip memory-dream-chip');
       button.setAttribute('aria-pressed', String(this.showDreams));
       button.title = this.showDreams ? 'Hide Steve’s dreams' : 'Show Steve’s dreams as moons among the memories they came from';
+      item.append(button);
+      legend.append(item);
+    }
+    if (this.retired.length) {
+      const item = this.element('li');
+      const button = this.button(`💤 Resting ${this.retired.length}`, () => this.toggleResting(), 'memory-reaction-chip memory-resting-chip');
+      button.setAttribute('aria-pressed', String(this.showResting));
+      button.title = 'Memories his sleep let rest: out of recall, not forgotten';
+      item.append(button);
+      legend.append(item);
+    }
+    for (const [relation, { label, color }] of Object.entries(RELATIONS)) {
+      const count = this.links.filter(link => link.relation === relation).length;
+      if (!count) continue;
+      const item = this.element('li');
+      const shown = !this.hiddenRelations.has(relation);
+      const button = this.button(`🔗 ${label} ${count}`, () => this.toggleRelation(relation), 'memory-reaction-chip memory-relation-chip');
+      button.style.setProperty?.('--reaction', color);
+      button.setAttribute('aria-pressed', String(shown));
+      button.title = shown ? `Hide “${label}” links` : `Show “${label}” links`;
       item.append(button);
       legend.append(item);
     }
@@ -563,6 +622,10 @@ export class MemoryGraph {
     if (id != null && !this.byId?.has(id)) return;
     this.selected = id;
     this.selectedDream = null;
+    if (this.showResting) {
+      this.showResting = false;
+      this.renderLegend();
+    }
     if (id == null) this.popupMoved = false;
     if (id != null && this.reactionFocus) {
       this.reactionFocus = null;
@@ -588,6 +651,8 @@ export class MemoryGraph {
     const popup = this.ui.popup;
     popup.innerHTML = '';
     popup.classList?.toggle('is-dream', false);
+    popup.classList?.toggle('is-resting', false);
+    if (this.showResting && this.retired.length) return this.renderRestingPopup();
     const dream = this.showDreams ? this.dreamById(this.selectedDream) : null;
     if (dream) return this.renderDreamPopup(dream);
     const memory = this.byId?.get(this.selected);
@@ -663,6 +728,33 @@ export class MemoryGraph {
       popup.append(watch, status);
     }
     this.placePopup();
+  }
+
+  /** Memories resting out of recall: what each said, why it rests, and a way to bring it back. */
+  renderRestingPopup() {
+    const popup = this.ui.popup;
+    popup.hidden = this.view !== 'map';
+    popup.classList?.toggle('is-resting', true);
+    popup.append(this.popupHead(`💤 Resting memories`));
+    popup.append(this.element('p', 'memory-dream-when', 'Out of recall, not forgotten. Bring one back and he can remember it again.'));
+    const list = this.element('section', 'memory-resting-list');
+    for (const memory of this.retired) {
+      const row = this.element('article', 'memory-link-row is-resting');
+      row.append(this.element('strong', 'memory-link-title', memoryTitle(memory)), this.element('p', '', memory.fact));
+      if (memory.reason) row.append(this.element('p', 'memory-resting-reason', memory.reason));
+      const back = this.button('✨ Bring back', async () => {
+        back.disabled = true;
+        await this.request(`/api/memory/${memory.id}/revive`, 'POST', null, message => { back.disabled = false; back.textContent = message; });
+      }, 'btn sm quiet');
+      row.append(back);
+      list.append(row);
+    }
+    popup.append(list);
+    if (!this.popupMoved && this.width) {
+      const width = popup.offsetWidth || 320;
+      this.movePopup(Math.max(8, this.width - width - 16), 16);
+      this.popupMoved = false;
+    }
   }
 
   renderMemoryPopup(memory) {
@@ -879,7 +971,8 @@ export class MemoryGraph {
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     camera.tx = (minX + maxX) / 2;
     camera.ty = (minY + maxY) / 2;
-    camera.tscale = Math.min(1.8, (this.width - 260) / Math.max(1, maxX - minX), (this.height - 130) / Math.max(1, maxY - minY));
+    // One zoom step further out than a snug fit, so the sky has room to breathe (Brad, 2026-12-09).
+    camera.tscale = Math.min(1.8, (this.width - 260) / Math.max(1, maxX - minX), (this.height - 130) / Math.max(1, maxY - minY)) / 1.3;
     if (instant || this.reduced) Object.assign(camera, { x: camera.tx, y: camera.ty, scale: camera.tscale });
     this.dirty = true;
   }
@@ -1053,8 +1146,10 @@ export class MemoryGraph {
 
   radius(node) {
     // Memories with no approved link are small stardust; linked ones grow with their links.
+    // Stars shrink as you zoom out, so a far view of a full sky shows gaps between them instead of one white blur.
     const degree = this.degree(node.id);
-    return (degree ? Math.min(13, 5.5 + Math.sqrt(degree) * 2.4) : 3.2) * (node.id === this.selected ? 1.35 : 1);
+    const zoom = Math.min(1, Math.max(0.5, Math.sqrt(this.camera.scale)));
+    return (degree ? Math.min(13, 5.5 + Math.sqrt(degree) * 2.4) : 3.2) * zoom * (node.id === this.selected ? 1.35 : 1);
   }
 
   celebrate(link) {
@@ -1116,6 +1211,34 @@ export class MemoryGraph {
       ctx.arc(group.x, group.y, radius, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  /**
+   * Resting memories are faint, far-off stars scattered across the sky, each in its own spot. They brighten to a soft
+   * lilac while their card is open.
+   */
+  paintResting(t) {
+    if (!this.retired.length) return;
+    const ctx = this.ctx;
+    const open = this.showResting;
+    for (const memory of this.retired) {
+      const seed = memory.id * 2654435761 % 4294967296;
+      const x = (seed % 1000) / 1000 * this.width;
+      const y = (Math.floor(seed / 1000) % 1000) / 1000 * this.height;
+      const twinkle = this.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 0.9 + memory.id);
+      ctx.globalAlpha = open ? 0.45 + 0.35 * twinkle : 0.12 + 0.1 * twinkle;
+      ctx.fillStyle = open ? '#d9c8ff' : '#9a90b8';
+      ctx.beginPath();
+      ctx.arc(x, y, open ? 2.2 : 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      if (open) {
+        ctx.globalAlpha = 0.12 * twinkle;
+        ctx.beginPath();
+        ctx.arc(x, y, 9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** A soft title under each constellation: About you, About Steve. */
@@ -1193,6 +1316,7 @@ export class MemoryGraph {
 
     ctx.globalCompositeOperation = 'lighter';
     this.paintNebulae(screen, t);
+    this.paintResting(t);
 
     // Feeling threads: memories Steve made while feeling the same way, joined in that color.
     // Drawn only on demand: a chosen star reaches its nearest kin, a chosen feeling draws its whole constellation.
@@ -1237,12 +1361,16 @@ export class MemoryGraph {
 
     // Lay the relationship strokes over the reaction threads so their colors stay distinct.
     ctx.globalCompositeOperation = 'source-over';
+    // With nothing picked, links are thin quiet threads so the stars read first; a chosen star or feeling lights its
+    // own links with full glow and glitter.
     for (const link of this.links) {
+      if (this.hiddenRelations.has(link.relation)) continue;
       const a = screen.get(link.from);
       const b = screen.get(link.to);
       if (!a || !b) continue;
       const touches = focus && (feeling ? focus.has(link.from) && focus.has(link.to) : link.from === this.selected || link.to === this.selected);
-      const alpha = (focus ? (touches ? 1 : 0.07) : 0.86) * Math.min(this.matching.has(link.from) ? 1 : 0.3, this.matching.has(link.to) ? 1 : 0.3);
+      const quiet = !focus;
+      const alpha = (focus ? (touches ? 1 : 0.07) : 0.34) * Math.min(this.matching.has(link.from) ? 1 : 0.3, this.matching.has(link.to) ? 1 : 0.3);
       const { color } = RELATIONS[link.relation];
       const bend = this.curve(a, b);
       const approved = link.status === 'approved';
@@ -1251,15 +1379,15 @@ export class MemoryGraph {
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(bend.cx, bend.cy, b.x, b.y);
-      if (approved) {
+      if (approved && !quiet) {
         ctx.globalAlpha = (touches ? 0.32 : 0.23) * alpha;
         ctx.lineWidth = touches ? 10 : 7;
         ctx.stroke();
       }
       ctx.globalAlpha = (approved ? 0.96 : 0.82) * alpha;
-      ctx.lineWidth = approved ? (touches ? 2.6 : 1.9) : 1.6;
+      ctx.lineWidth = quiet ? 1.1 : approved ? (touches ? 2.6 : 1.9) : 1.6;
       ctx.stroke();
-      const rate = touches ? 14 : focus ? 0 : 3.5;
+      const rate = touches ? 14 : focus ? 0 : 0.5;
       if (approved && !this.reduced && this.glitter.length < MAX_GLITTER && Math.random() < dt * rate) {
         const forward = link.relation !== 'related' || Math.random() < 0.5;
         this.glitter.push({ link, t: 0, speed: 0.22 + Math.random() * 0.3, forward, size: 1.4 + Math.random() * 2.2, color });
@@ -1298,7 +1426,7 @@ export class MemoryGraph {
     }
     ctx.globalCompositeOperation = 'lighter';
 
-    const live = new Set(this.links);
+    const live = new Set(this.links.filter(link => !this.hiddenRelations.has(link.relation)));
     this.glitter = this.glitter.filter(spark => spark.t < 1 && live.has(spark.link));
     for (const spark of this.glitter) {
       spark.t += spark.speed * dt;
@@ -1349,10 +1477,11 @@ export class MemoryGraph {
       const [primary, secondary] = this.reactions.get(id) || [];
       const color = reactionColor(primary);
       const loner = !this.degree(id);
-      const glow = r * (hovered || isSelected ? 4 : loner ? 2.4 : 3) * pulse;
+      // A calm glow: small and soft, so hundreds of neighbours don't add up to white. Hover or pick a star to see it bloom.
+      const glow = r * (hovered || isSelected ? 4 : loner ? 1.8 : 2.1) * pulse;
       const halo = ctx.createRadialGradient(x, y, 0, x, y, glow);
-      halo.addColorStop(0, color);
-      halo.addColorStop(0.35, `${color}4d`);
+      halo.addColorStop(0, hovered || isSelected ? color : `${color}b3`);
+      halo.addColorStop(0.35, hovered || isSelected ? `${color}4d` : `${color}26`);
       halo.addColorStop(1, `${color}00`);
       ctx.globalAlpha = alpha * (loner && !hovered && !isSelected ? 0.6 : 1);
       ctx.fillStyle = halo;
@@ -1395,7 +1524,7 @@ export class MemoryGraph {
         }
         ctx.globalAlpha = alpha;
       }
-      this.sparkle(x, y, r * 1.35 * pulse, '#ffffff', alpha * (this.reduced ? 0.4 : 0.35 + 0.25 * Math.sin(t * 3 + hash(id) * 9)));
+      this.sparkle(x, y, r * 1.35 * pulse, '#ffffff', alpha * (this.reduced ? 0.3 : 0.22 + 0.2 * Math.sin(t * 3 + hash(id) * 9)));
     }
 
     this.paintMoons(moonScreen, t, focus);

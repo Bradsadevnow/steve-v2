@@ -294,6 +294,22 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   assert.equal(stepOutcome('links', { skipped: 'Every memory has already been through a link pass.' }).text, 'Nothing new');
   assert.equal(stepOutcome('identity', { unchanged: true }).text, 'Still himself');
   assert.equal(wakeSummary({ status: 'failed', steps: {} }).failed, true);
+
+  // His sleep's receipts: a chip with the night's summary, then each change with what it was, and what was turned down.
+  const slept = wakeSummary({ status: 'complete', steps: { sleep: {
+    summary: 'merged 2 → 1 · rested 1',
+    changes: [
+      { op: 'merge', ids: [59, 60], fact: 'The user played Guitar Hero on Expert with a Navy friend.', was: ['Played on Expert.', 'Did antics.'], reason: 'One memory.' },
+      { op: 'retire', ids: [9], was: ['The user said hello once.'], reason: 'Trivial noise.' },
+    ],
+    refused: [{ op: 'merge', ids: [60, 62], why: '#60 and #62 were felt differently' }],
+  } } });
+  assert.deepEqual(slept.chips.map(chip => chip.text), ['merged 2 → 1 · rested 1']);
+  assert.deepEqual(slept.changes.map(change => [change.glyph, change.title]), [['🫧', 'Merged #59 + #60'], ['💤', '#9 is resting']]);
+  assert.deepEqual(slept.changes[0].was, ['Played on Expert.', 'Did antics.']);
+  assert.equal(slept.changes[1].detail, '“The user said hello once.”');
+  assert.equal(slept.refused.length, 1);
+  assert.equal(stepOutcome('sleep', { summary: 'reworded 3' }).text, 'reworded 3');
 });
 
 test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
@@ -490,7 +506,13 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
 
     const chips = find(popup, node => node.className === 'memory-popup-reactions').children;
     assert.deepEqual(chips.map(chip => chip.textContent), ['Sad', 'Curious'], 'the card shows what Steve felt');
-    assert.deepEqual(get('memory-reaction-legend').children.map(item => item.children[0].textContent), ['Sad 2', 'Amused 1', 'Curious 1']);
+    const legend = () => get('memory-reaction-legend').children.map(item => item.children[0]);
+    assert.deepEqual(legend().map(chip => chip.textContent), ['🔗 explains 1', '🔗 context for 1', 'Sad 2', 'Amused 1', 'Curious 1'],
+      'link-type chips come first, then feelings');
+    legend()[0].listeners.click();
+    assert.ok(graph.hiddenRelations.has('explains'), 'a link-type chip hides that kind of link');
+    legend()[0].listeners.click();
+    assert.equal(graph.hiddenRelations.size, 0, 'and shows it again');
     chips[0].listeners.click();
     assert.equal(graph.reactionFocus, 'sad');
     assert.equal(graph.selected, null, 'choosing a reaction lights up its memories instead of one card');

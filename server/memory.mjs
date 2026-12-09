@@ -314,6 +314,20 @@ export function initMemoryStore() {
       reviewed_at TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS memory_merge_group ON memory_merges(group_key);`);
+  // Receipts for what Steve's sleep changed in his memory (memory-sleep.mjs): one row per merge, rewording,
+  // retirement, link or unlink a night applied, with the wording before and after, so every change can be traced.
+  db.exec(`CREATE TABLE IF NOT EXISTS memory_sleep_changes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id INTEGER,
+      op TEXT NOT NULL,
+      memory_ids_json TEXT NOT NULL,
+      result_id INTEGER,
+      before_json TEXT NOT NULL DEFAULT '[]',
+      after_text TEXT,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS memory_sleep_changes_run ON memory_sleep_changes(run_id);`);
   const proposalColumns = db.prepare('PRAGMA table_info(memory_proposals)').all();
   for (const [name, type] of [
     ['extraction_id', 'INTEGER REFERENCES memory_extractions(exchange_id)'],
@@ -904,6 +918,22 @@ export function memoryMoods(row) {
  */
 export function mergeMemories(ids, fact) {
   const d = getDb();
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const result = mergeMemoryRows(d, ids, fact);
+    d.exec('COMMIT');
+    return result;
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * The merge itself, inside a transaction the caller owns (mergeMemories, or a night's sleep in memory-sleep.mjs).
+ * Throws when the memories changed, mix Steve and the user, or when saving would replace a memory outside the group.
+ */
+export function mergeMemoryRows(d, ids, fact) {
   const unique = [...new Set((ids || []).map(Number))];
   if (unique.length < 2 || unique.length > 4 || !unique.every(Number.isSafeInteger)) throw new Error('A merge needs two to four memories.');
   const text = String(fact || '').trim().replace(/\s+/gu, ' ');
@@ -917,8 +947,8 @@ export function mergeMemories(ids, fact) {
   const categories = rows.map(row => row.category);
   const category = categories.reduce((best, item) => (categories.filter(c => c === item).length > categories.filter(c => c === best).length ? item : best), categories[0]);
   const same = values => (new Set(values).size === 1 ? values[0] : null);
-  d.exec('BEGIN IMMEDIATE');
-  try {
+  {
+    const lastId = d.prepare('SELECT max(id) AS id FROM ltm_facts').get().id;
     const saved = admitFact({
       key: rows[0].key, fact: text, category,
       provenance: same(rows.map(row => row.provenance)) || 'merged',
@@ -927,6 +957,12 @@ export function mergeMemories(ids, fact) {
       affect: null,
     });
     if (!saved) throw new Error('The merged memory could not be saved.');
+    // admitFact replaces every active memory sharing the key, and reuses one that already says the same thing.
+    // Either must stay inside the group, or the merge would quietly take a memory nobody chose.
+    if (saved.supersededIds.some(id => !unique.includes(id))) {
+      throw new Error('Saving the merged memory would replace a memory outside this merge. Nothing was merged.');
+    }
+    if (saved.id <= lastId && !unique.includes(saved.id)) throw new Error('The merged wording matches another memory. Nothing was merged.');
     const survivor = d.prepare('SELECT * FROM ltm_facts WHERE id = ?').get(saved.id);
     const moods = memoryMoods({ moods_json: JSON.stringify([...rows, survivor].flatMap(row => memoryMoods(row))) });
     d.prepare('UPDATE ltm_facts SET affect_json = ?, moods_json = ? WHERE id = ?')
@@ -938,11 +974,7 @@ export function mergeMemories(ids, fact) {
       supersede.run(survivor.id, id);
       evidence.run(survivor.id, id);
     }
-    d.exec('COMMIT');
     return { id: survivor.id, replaced, moods: moods.length };
-  } catch (error) {
-    d.exec('ROLLBACK');
-    throw error;
   }
 }
 

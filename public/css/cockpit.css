@@ -835,6 +835,16 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   background: linear-gradient(90deg, #fff1c9, #ffd6ef 45%, #d9c8ff);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
+.memory-popup.is-resting {
+  border-color: #9a90b8;
+  background: radial-gradient(circle at 90% 0%, #d9c8ff22, transparent 55%), #17131ff2;
+  box-shadow: 0 0 0 1px #ffffff10 inset, 0 10px 34px #00000080, 0 0 26px #9a90b844;
+}
+.memory-resting-list { display: grid; gap: 8px; max-height: 46vh; overflow: auto; scrollbar-width: thin; }
+.memory-link-row.is-resting { opacity: .9; border-style: dashed; }
+.memory-link-row.is-resting p { margin: 2px 0; font-size: .84rem; }
+.memory-resting-reason { color: #b9aedb; font-style: italic; font-size: .78rem !important; }
+.memory-resting-chip { --reaction: #b9aedb; }
 .memory-dream-when { margin: -4px 0 0; color: #cbb8ff; font-size: .76rem; letter-spacing: .02em; }
 .memory-dream-story { font-size: .88rem; line-height: 1.5; }
 .memory-dream-story > summary { cursor: pointer; font-style: italic; color: #f4e9ff; list-style: none; }
@@ -856,6 +866,10 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .memory-dream-chip { --reaction: #e9dcff; border-color: #cbb8ff88; }
 .memory-dream-chip::before { display: none; }
 .memory-dream-chip[aria-pressed="false"] { opacity: .55; }
+/* Link-type chips: on shows that kind of link, off hides it (faded, struck through). */
+.memory-relation-chip::before { display: none; }
+.memory-relation-chip { border-color: color-mix(in srgb, var(--reaction) 60%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--reaction) 35%, transparent); }
+.memory-relation-chip[aria-pressed="false"] { opacity: .45; text-decoration: line-through; box-shadow: none; }
 .memory-list-item {
   display: grid;
   gap: 3px;
@@ -2464,6 +2478,32 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   background: #ffffff12; border: 1px solid #ffd2f055; color: #ffeefa; font-size: .85rem; box-shadow: 0 0 10px #ff9fd633;
 }
 .bedtime-wake-actions { justify-content: center; margin-top: 14px; gap: 10px; }
+/* What his sleep changed: a folded list of receipts, each change with what it was. */
+.bedtime-changes { margin: 12px auto 0; max-width: 560px; text-align: left; }
+.bedtime-changes > summary, .bedtime-changes-refused > summary {
+  cursor: pointer; list-style: none; text-align: center; color: #e6dcff; font: 700 .88rem var(--label);
+  padding: 6px 12px; border-radius: 999px; background: linear-gradient(90deg, #6b4bd822, #ff74c822); border: 1px solid #c5b0ff44;
+}
+.bedtime-changes > summary::-webkit-details-marker, .bedtime-changes-refused > summary::-webkit-details-marker { display: none; }
+.bedtime-changes > summary::before { content: '🫧 '; }
+.bedtime-changes[open] > summary { box-shadow: 0 0 14px #b59cff44; }
+.bedtime-changes-list {
+  list-style: none; margin: 10px 0 0; padding: 0 4px 0 0; display: grid; gap: 6px; max-height: 32vh; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: #b59cff55 transparent;
+}
+.bedtime-change {
+  display: grid; grid-template-columns: 1.6rem 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: 12px;
+  background: #ffffff0a; border: 1px solid #ffffff14; animation: bedtime-rise .5s ease both;
+}
+.bedtime-change-glyph { font-size: 1.1rem; text-align: center; filter: drop-shadow(0 0 6px #ff9fd688); }
+.bedtime-change-body { display: grid; gap: 2px; font-size: .84rem; color: #f3ecff; }
+.bedtime-change-body strong { color: #fff; font: 700 .86rem var(--label); }
+.bedtime-change-detail { color: #ffe7b0; }
+.bedtime-change-was { color: #a99cc9; font-size: .78rem; text-decoration: line-through; text-decoration-color: #a99cc955; }
+.bedtime-change-reason { color: #c9bde6; font-size: .78rem; font-style: italic; }
+.bedtime-changes-refused { margin-top: 10px; }
+.bedtime-changes-refused > summary { background: #ff8a6a12; border-color: #ff9a7a33; color: #ffd8c8; font-size: .8rem; }
+.bedtime-refused-list { margin: 8px 0 0; padding-left: 18px; color: #e8cfc4; font-size: .78rem; display: grid; gap: 4px; }
 .bedtime-actions { justify-content: center; margin-top: 14px; }
 
 .bedtime-overlay.is-mini { inset: auto 18px 18px auto; padding: 0; background: none; animation: none; }

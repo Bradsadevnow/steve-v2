@@ -75,6 +75,9 @@ function readLinks(d, statuses) {
   return links;
 }
 
+/** Links of the given statuses, each end followed to the active memory that replaced it (memory-sleep.mjs reads these). */
+export const resolvedLinks = (d, statuses) => readLinks(d, statuses);
+
 /** Approved and pending links between active memories. */
 export function listMemoryLinks() {
   return readLinks(getDb(), ['approved', 'pending']);

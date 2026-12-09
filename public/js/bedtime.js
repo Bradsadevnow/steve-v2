@@ -6,7 +6,7 @@ import { fireworks } from './sparkle.js';
 /** The run's steps as the ritual names them, in the order they happen. */
 export const BEDTIME_STEPS = [
   { id: 'self', glyph: '🧠', label: 'Sorting what he learned', asleep: 'Sorting through what he learned' },
-  { id: 'links', glyph: '🔗', label: 'Connecting the dots', asleep: 'Connecting the dots' },
+  { id: 'sleep', glyph: '🫧', label: 'Tidying his memories', asleep: 'Tidying his memories' },
   { id: 'dream', glyph: '🌙', label: 'Dreaming', asleep: 'Dreaming' },
   { id: 'imagination', glyph: '✨', label: 'His world grows', asleep: 'Growing his world' },
   { id: 'identity', glyph: '🪞', label: 'Who he’s becoming', asleep: 'Thinking about who he’s becoming' },
@@ -20,6 +20,7 @@ export function stepOutcome(id, result) {
   if (result.error) return { text: 'Didn’t finish', failed: true };
   if (result.skipped) return { text: 'Nothing new', skipped: true };
   if (id === 'self') return { text: result.proposals ? `${plural(result.proposals, 'memory', 'memories')} about himself to review` : 'Nothing new about himself' };
+  if (id === 'sleep') return { text: result.summary || 'Left everything as it was' };
   if (id === 'links') return { text: [result.added ? plural(result.added, 'new link') : 'No new links', result.merges ? plural(result.merges, 'merge') : null].filter(Boolean).join(' · ') };
   if (id === 'dream') return { text: result.title ? `“${result.title}”` : 'Dreamed' };
   if (id === 'imagination') return { text: result.applied ? `${plural(result.applied, 'piece')} added or grown` : 'His world held still' };
@@ -27,11 +28,28 @@ export function stepOutcome(id, result) {
   return null;
 }
 
+const CHANGE_GLYPHS = { merge: '🫧', reword: '✏️', retire: '💤', link: '🔗', unlink: '✂️' };
+const quoted = text => `“${text}”`;
+const idList = ids => ids.map(id => `#${id}`).join(' + ');
+
+/** One receipt from his sleep, as a line for the good-morning card. */
+export function describeChange(change) {
+  const glyph = CHANGE_GLYPHS[change.op] || '•';
+  const was = change.was || [];
+  if (change.op === 'merge') return { glyph, title: `Merged ${idList(change.ids)}`, detail: quoted(change.fact), was, reason: change.reason };
+  if (change.op === 'reword') return { glyph, title: `Reworded #${change.ids[0]}`, detail: quoted(change.fact), was, reason: change.reason };
+  if (change.op === 'retire') return { glyph, title: `#${change.ids[0]} is resting`, detail: was[0] ? quoted(was[0]) : '', was: [], reason: change.reason };
+  if (change.op === 'link') return { glyph, title: `Linked ${change.ids.map(id => `#${id}`).join(' ↔ ')}`, detail: change.reason, was, reason: '' };
+  if (change.op === 'unlink') return { glyph, title: `Unlinked ${change.ids.map(id => `#${id}`).join(' ↔ ')}`, detail: change.reason, was, reason: '' };
+  return { glyph, title: change.op, detail: '', was, reason: change.reason || '' };
+}
+
 /** The good-morning card's highlights from a finished run. */
 export function wakeSummary(run) {
   const steps = run?.steps || {};
   const chips = [];
   if (run?.exchanges) chips.push({ glyph: '💬', text: `Slept on ${plural(run.exchanges, 'conversation')}` });
+  if (steps.sleep?.summary && !steps.sleep.error) chips.push({ glyph: '🫧', text: steps.sleep.summary });
   if (steps.links?.added) chips.push({ glyph: '🔗', text: plural(steps.links.added, 'new link') });
   if (steps.links?.merges) chips.push({ glyph: '🫧', text: plural(steps.links.merges, 'merge') + ' to review' });
   if (steps.imagination?.applied) chips.push({ glyph: '✨', text: `${plural(steps.imagination.applied, 'world piece')} grew` });
@@ -41,6 +59,8 @@ export function wakeSummary(run) {
   return {
     dream: steps.dream?.id ? { id: steps.dream.id, title: steps.dream.title } : null,
     chips, missed, failed: run?.status === 'failed',
+    changes: (steps.sleep?.changes || []).map(describeChange),
+    refused: steps.sleep?.refused || [],
   };
 }
 
@@ -155,6 +175,7 @@ export class Bedtime {
       node.append(this.el('span', chip.glyph, 'bedtime-chip-glyph'), chip.text);
       return node;
     }));
+    this.renderChanges(summary);
     this.get('missed').textContent = summary.missed.length ? `Didn’t finish: ${summary.missed.join(', ')}` : '';
     this.get('minimize').hidden = true;
     this.get('done').hidden = false;
@@ -167,6 +188,37 @@ export class Bedtime {
     if (!summary.failed) {
       fireworks(this.get('card'));
       setTimeout(() => fireworks(this.get('card')), 900);
+    }
+  }
+
+  /** What his sleep changed in his memory, each change with what it was, and what the checks turned down. */
+  renderChanges(summary) {
+    const box = this.get('changes');
+    if (!box) return;
+    box.hidden = !summary.changes.length && !summary.refused.length;
+    box.open = false;
+    this.get('changes-count').textContent = summary.changes.length
+      ? `What changed tonight (${summary.changes.length})` : 'Nothing changed tonight';
+    const list = this.get('changes-list');
+    list.replaceChildren(...summary.changes.map(change => {
+      const item = this.el('li', null, 'bedtime-change');
+      item.append(this.el('span', change.glyph, 'bedtime-change-glyph'));
+      const body = this.el('div', null, 'bedtime-change-body');
+      body.append(this.el('strong', change.title));
+      if (change.detail) body.append(this.el('span', change.detail, 'bedtime-change-detail'));
+      for (const was of change.was) body.append(this.el('span', `was ${quoted(was)}`, 'bedtime-change-was'));
+      if (change.reason) body.append(this.el('span', change.reason, 'bedtime-change-reason'));
+      item.append(body);
+      return item;
+    }));
+    const refused = this.get('changes-refused');
+    refused.hidden = !summary.refused.length;
+    refused.replaceChildren();
+    if (summary.refused.length) {
+      refused.append(this.el('summary', `${summary.refused.length} ${summary.refused.length === 1 ? 'idea' : 'ideas'} the checks turned down`));
+      const ul = this.el('ul', null, 'bedtime-refused-list');
+      ul.append(...summary.refused.map(item => this.el('li', `${CHANGE_GLYPHS[item.op] || '•'} ${item.ids?.length ? `${idList(item.ids)}: ` : ''}${item.why}`)));
+      refused.append(ul);
     }
   }
 
