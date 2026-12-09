@@ -167,6 +167,8 @@ const state = {
     cameraPreset: 'bust',
     showCaption: false,
     showChatOverlay: true,
+    showChatBox: false,
+    showMusicTitle: true,
     autoBlink: true,
     idleMotion: true,
     effectsEnabled: true,
@@ -404,6 +406,12 @@ function updateStageSettings(patch = {}) {
   }
   if (typeof patch.showChatOverlay === 'boolean') {
     state.stage.showChatOverlay = patch.showChatOverlay;
+  }
+  if (typeof patch.showChatBox === 'boolean') {
+    state.stage.showChatBox = patch.showChatBox;
+  }
+  if (typeof patch.showMusicTitle === 'boolean') {
+    state.stage.showMusicTitle = patch.showMusicTitle;
   }
   if (typeof patch.autoBlink === 'boolean') {
     state.stage.autoBlink = patch.autoBlink;

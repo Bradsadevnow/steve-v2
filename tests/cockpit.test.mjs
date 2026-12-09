@@ -152,15 +152,17 @@ test('the Reactions timeline drops moves, preserves their requested timing, and 
   assert.deepEqual(controls.queue.map(cue => cue.id), ['head_shake', 'eyes_glance_left']);
 });
 
-test('the turn drawer keeps recall and cue outcomes together and ignores stale replies', async (t) => {
+test('the Chat turn sidebar draws the whole story with live playback, follows the newest turn, and ignores stale replies', async (t) => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
   const counts = [];
+  const stories = [];
   const drawer = new TurnDrawer({ getElementById: get, createElement: () => new Element() }, {
     onCount: (id, count) => counts.push([id, count]),
+    renderStory: (container, data, options) => stories.push({ container, data, options }),
   });
   get('turn-drawer').hidden = true;
   let finish;
@@ -195,19 +197,24 @@ test('the turn drawer keeps recall and cue outcomes together and ignores stale r
   assert.equal(get('turn-drawer-thinking-title').textContent, 'Reasoning summary · High');
   assert.equal(get('turn-drawer-thinking-text').textContent, 'Use a short answer.');
   assert.equal(get('turn-drawer-thinking').hidden, false);
-  const stage = get('turn-drawer-stage');
-  assert.equal(stage.children[1].textContent, '2 selected · 1 played');
-  assert.deepEqual(stage.children[2].children.map(cue => cue.children[1].textContent), ['Played', 'Skipped']);
+  const story = stories.at(-1);
+  assert.equal(story.container, get('turn-drawer-story'), 'the sidebar draws into its own story box');
+  assert.deepEqual(story.options, { exchange: false }, 'the chat already shows the exchange');
+  assert.equal(get('turn-drawer-story').hidden, false);
+  const played = story.data.events.findLast(event => event.kind === 'performance');
+  assert.deepEqual(played.data.cues.map(cue => cue.status), ['played', 'skipped'], 'live playback outranks the recorded queue');
+  assert.ok(story.data.events.some(event => event.kind === 'recall'), 'recall travels with the story');
   assert.deepEqual(counts.at(-1), ['latest', 2]);
+  const drawn = stories.length;
   drawer.setPlayback('newer', { eventId: 11, cues: [{ id: 'wink', status: 'played' }] });
-  assert.equal(stage.children[1].textContent, '2 selected · 1 played');
-  const body = get('recall-body');
-  assert.equal(body.children[1].textContent, "You: What's my name?");
-  assert.equal(body.children[2].textContent, 'Activity on this turn · Defend a Position');
-  const topic = body.children.find(node => node.children[0]?.textContent === 'On topic · words and meaning');
-  const interpretation = body.children.find(node => node.children[0]?.textContent === 'How Steve read this turn');
-  assert.equal(topic.children[1].children[0].textContent, "The user's name is Brad.");
-  assert.ok(body.children.indexOf(topic) < body.children.indexOf(interpretation));
+  assert.equal(stories.length, drawn, 'playback for another turn changes nothing');
+
+  // Open on the newest turn, the sidebar follows the next reply; pinned on an older turn, it stays put.
+  drawer.followLatest({ id: 'latest', number: 29 });
+  drawer.following = true;
+  drawer.followLatest({ id: 'next', number: 30 });
+  assert.equal(drawer.shown.id, 'next');
+  await new Promise(resolve => setImmediate(resolve));
   get('turn-drawer-scroll').scrollTop = 250;
   const loading = drawer.show({ id: 'older', number: 28 });
   assert.equal(get('turn-drawer-number').textContent, 'Turn #28');
@@ -218,7 +225,9 @@ test('the turn drawer keeps recall and cue outcomes together and ignores stale r
   await loading;
   assert.equal(get('turn-drawer').hidden, true);
   assert.equal(drawer.shown, null);
-  assert.equal(get('turn-drawer-stage').hidden, true);
+  assert.equal(get('turn-drawer-story').hidden, true);
+  drawer.followLatest({ id: 'newest', number: 31 });
+  assert.equal(drawer.shown, null, 'a closed sidebar never opens itself');
 });
 
 test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
@@ -810,7 +819,7 @@ test('Behavior turn details distinguish completed, cut-off, and unconfirmed voic
         { text: 'Three.', status: 'unconfirmed' }],
     } }],
   });
-  const voice = get('behavior-detail-body').children.find(panel => panel.children[0]?.textContent === 'Voice playback');
+  const voice = get('behavior-detail-body').children.find(panel => panel.children[0]?.children?.[0]?.textContent === 'Voice playback');
   assert.deepEqual(voice.children.slice(1).map(line => line.textContent), [
     'Stage confirmed · One.', 'Cut off during phrase · Two.', 'Playback unconfirmed · Three.',
   ]);
@@ -882,7 +891,7 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   // A turn opens the whole story, with the stage part replayable from inside it.
   el('behavior-turn-list').children[1].listeners.click();
   await new Promise(resolve => setTimeout(resolve, 0));
-  const performed = el('behavior-detail-body').children.find(panel => panel.children?.[0]?.textContent === 'What he performed');
+  const performed = el('behavior-detail-body').children.find(panel => panel.children?.[0]?.children?.[0]?.textContent === 'What he performed');
   assert.ok(performed, 'the popup has a performed section');
   const grin = performed.children.at(-1).children[1];
   assert.match(grin.children[0].children[1].textContent, /Conversational · 54% strength · \+1.25 s start/);

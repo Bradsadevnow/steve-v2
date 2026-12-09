@@ -97,6 +97,8 @@ const toggleIdle = document.getElementById('toggle-idle');
 const toggleVfx = document.getElementById('toggle-vfx');
 const toggleCaption = document.getElementById('toggle-caption');
 const toggleChatOverlay = document.getElementById('toggle-chat-overlay');
+const toggleChatBox = document.getElementById('toggle-chat-box');
+const toggleMusicTitle = document.getElementById('toggle-music-title');
 
 // Memory and identity
 const pressureDetail = document.getElementById('pressure-detail');
@@ -418,7 +420,8 @@ const tools = new ToolsPanel(document, {
 tools.setVisible(true);
 const turnCueCounts = new Map();
 const turnDrawer = new TurnDrawer(document, {
-  onInspect: id => behavior.openDetail(id),
+  // The Chat sidebar draws each turn with NerdStats' own renderer, so you never have to leave Chat to see it.
+  renderStory: (container, data, options) => behavior.renderStory(container, data, options),
   onChange: () => {
     for (const button of chatLog.querySelectorAll('[data-turn-id]')) {
       button.setAttribute('aria-expanded', String(button.dataset.turnId === turnDrawer.shown?.id));
@@ -717,6 +720,8 @@ function renderState(state, clients) {
     toggleVfx.checked = state.stage.effectsEnabled !== false;
     toggleCaption.checked = Boolean(state.stage.showCaption);
     toggleChatOverlay.checked = Boolean(state.stage.showChatOverlay);
+    toggleChatBox.checked = Boolean(state.stage.showChatBox);
+    toggleMusicTitle.checked = state.stage.showMusicTitle !== false;
   }
 
   renderHistory(state.history || []);
@@ -1211,6 +1216,7 @@ function renderBrain(brain) {
   if (!brain) return;
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
   if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
+  if (latest) turnDrawer.followLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   if (!latest && currentBrain?.stmTurns?.some(turn => turn.trace_id)) turnDrawer.close({ focus: false });
   currentBrain = brain;
@@ -1706,6 +1712,14 @@ toggleCaption.addEventListener('change', () => {
 
 toggleChatOverlay.addEventListener('change', () => {
   sendWs({ type: 'set_stage', patch: { showChatOverlay: toggleChatOverlay.checked } });
+});
+// Talk to Steve from the stage window itself, so the cockpit can stay on whatever you are tuning.
+toggleChatBox.addEventListener('change', () => {
+  sendWs({ type: 'set_stage', patch: { showChatBox: toggleChatBox.checked } });
+});
+// The bottom-left song title on the stage; the "Enable Whimsy audio" prompt still shows when the music needs a click.
+toggleMusicTitle.addEventListener('change', () => {
+  sendWs({ type: 'set_stage', patch: { showMusicTitle: toggleMusicTitle.checked } });
 });
 
 sendAiBtn.addEventListener('click', async () => {

@@ -190,9 +190,7 @@
                 <summary id="turn-drawer-thinking-title">Reasoning summary</summary>
                 <p id="turn-drawer-thinking-text"></p>
               </details>
-              <section id="turn-drawer-stage" class="turn-drawer-section" aria-label="Stage cues" hidden></section>
-              <section id="recall-body" class="turn-drawer-section" aria-label="Recalled memories" hidden></section>
-              <button id="turn-drawer-behavior" class="turn-link" type="button" hidden>Open full turn details <span aria-hidden="true">›</span></button>
+              <div id="turn-drawer-story" class="behavior-detail-body turn-drawer-story" aria-label="How this turn happened" hidden></div>
             </div>
             <div id="turn-drawer-history" class="turn-drawer-content" hidden></div>
           </div>
@@ -541,6 +539,8 @@
                 <legend>Overlay</legend>
                 <label class="toggle"><span>Chat bubble and movement labels</span><input id="toggle-chat-overlay" type="checkbox" checked /></label>
                 <label class="toggle"><span>Latest reply caption</span><input id="toggle-caption" type="checkbox" /></label>
+                <label class="toggle"><span>Chat box on stage <small class="stage-chat-note">shows on stream while on</small></span><input id="toggle-chat-box" type="checkbox" /></label>
+                <label class="toggle"><span>Music title</span><input id="toggle-music-title" type="checkbox" checked /></label>
               </fieldset>
               <fieldset class="settings-field settings-switches">
                 <legend>Motion &amp; effects</legend>

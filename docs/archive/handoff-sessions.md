@@ -2,6 +2,10 @@
 
 Older session-log entries moved out of [the handoff](../HANDOFF.md).
 
+### Session 4: 2026-12-05: Add an onstage listening beat
+
+P2-01 adds a transient lean and steadier gaze to the idle motion after 700 ms of waiting. It follows the reply lifecycle and yields to manual control. Verified the movement with the real avatar and a synthetic delayed reply in the browser. Production dialogue and memory were outside the test fixture.
+
 ### Session 3: 2026-12-05: Keep provider errors in the turn trace
 
 Initial reply-model failures now leave a failed attempt instead of an assistant message. The cockpit offers **Retry reply**, and the retry keeps the original turn and stimulus IDs. Isolated tests reproduced the erroneous commit before the change and verified one successful commit after retry, with no provider error in the next prompt. The full suite passed.

@@ -2171,8 +2171,20 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .behavior-detail { width: min(780px, calc(100vw - 24px)); }
 .behavior-detail-body { display: grid; gap: 10px; padding: 12px; overflow-y: auto; }
 .behavior-detail-section { border-radius: 16px; background: linear-gradient(160deg, var(--panel-2), var(--well)); }
-.behavior-detail-section > h3 { margin: 0 0 6px; font: 800 1rem var(--label); color: var(--accent); }
-.behavior-detail-section > h3[data-glyph]::before { content: attr(data-glyph); margin-right: 7px; }
+.behavior-detail-section > h3, .behavior-detail-section > summary > h3 { margin: 0 0 6px; font: 800 1rem var(--label); color: var(--accent); }
+.behavior-detail-section > h3[data-glyph]::before, .behavior-detail-section > summary > h3[data-glyph]::before { content: attr(data-glyph); margin-right: 7px; }
+/* Each part of a turn's story folds away; the chevron glows on hover. */
+.behavior-detail-section > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; border-radius: 10px; }
+.behavior-detail-section > summary::-webkit-details-marker { display: none; }
+.behavior-detail-section > summary > h3 { margin: 0; }
+.behavior-detail-section > summary::after {
+  content: '▾'; color: var(--muted); font-size: .9rem; transition: transform .2s ease, color .2s ease, text-shadow .2s ease;
+}
+.behavior-detail-section:not([open]) > summary::after { transform: rotate(-90deg); }
+.behavior-detail-section > summary:hover::after { color: #ffd2f2; text-shadow: 0 0 8px #ff74c8aa; }
+.behavior-detail-section[open] > summary { margin-bottom: 6px; }
+.behavior-detail-section:not([open]) { padding-block: 10px; }
+@media (prefers-reduced-motion: reduce) { .behavior-detail-section > summary::after { transition: none; } }
 .behavior-detail-section p { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .behavior-attempt { margin: 6px 0 0; font: 800 .9rem var(--label); color: var(--muted); }
 .behavior-replay-status { margin: 0 12px; }
@@ -2308,3 +2320,6 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .recall-displaced-item { opacity: .85; border-style: dashed; }
 @keyframes recall-breakdown-shine { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) { .recall-breakdown-seg::after { animation: none; } }
+
+/* Stage tab: the chat-box toggle warns that the box is part of what streams. */
+.stage-chat-note { display: block; font-size: .72rem; color: #ffb38a; font-weight: 600; }

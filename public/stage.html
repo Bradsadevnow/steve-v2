@@ -137,6 +137,8 @@
         transition: opacity 280ms ease;
       }
       #whimsy-badge.ducked { opacity: 0.58; }
+      /* Stage tab → Music title off: hide the song name, but keep the prompt that unlocks the music. */
+      body.music-title-off #whimsy-badge:not(.needs-gesture) { display: none; }
 
       #stage-mood-toggle {
         position: fixed; top: 84px; right: 14px; padding: 6px 12px;
@@ -210,6 +212,58 @@
       #caption-bar.visible {
         opacity: 1;
       }
+
+      /* Chat box on stage (toggled from the cockpit's Stage tab). Overlays lift out of its way. */
+      #stage-chat {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(620px, 86vw);
+        padding: 7px 8px 7px 14px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(44, 24, 58, 0.88), rgba(24, 16, 36, 0.88));
+        border: 1px solid rgba(255, 143, 208, 0.45);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 0 22px rgba(255, 116, 200, 0.28), 0 10px 28px rgba(0, 0, 0, 0.4);
+        backdrop-filter: blur(10px);
+      }
+      #stage-chat[hidden] { display: none; }
+      #stage-chat:focus-within { box-shadow: 0 0 0 1px rgba(255, 210, 242, 0.5), 0 0 30px rgba(255, 116, 200, 0.5), 0 10px 28px rgba(0, 0, 0, 0.4); }
+      #stage-chat input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: #ffe4f3;
+        font: 600 16px "Shantell Sans", ui-rounded, system-ui, sans-serif;
+      }
+      #stage-chat input::placeholder { color: rgba(255, 228, 243, 0.55); }
+      #stage-chat button {
+        flex: none;
+        padding: 7px 16px;
+        border: 0;
+        border-radius: 999px;
+        background: linear-gradient(135deg, #ff9fd6, #c18bff);
+        color: #2a1233;
+        font: 800 14px "Shantell Sans", ui-rounded, system-ui, sans-serif;
+        cursor: pointer;
+        box-shadow: 0 0 12px rgba(255, 159, 214, 0.55);
+      }
+      #stage-chat button:disabled { opacity: 0.55; cursor: progress; }
+      #stage-chat[data-busy="true"] button { animation: stage-chat-pulse 1.2s ease-in-out infinite; }
+      #stage-chat-status { flex: none; max-width: 40%; color: #ffb3d9; font-size: 13px; }
+      #stage-chat-status:empty { display: none; }
+      @keyframes stage-chat-pulse { 50% { box-shadow: 0 0 22px rgba(255, 159, 214, 0.9); } }
+      @media (prefers-reduced-motion: reduce) { #stage-chat[data-busy="true"] button { animation: none; } }
+      body.stage-chat-on #caption-bar,
+      body.stage-chat-on #chat-overlay,
+      body.stage-chat-on #stage-movement,
+      body.stage-chat-on #whimsy-badge { translate: 0 -62px; }
 
       #steve-speech,
       #chat-overlay,
@@ -384,6 +438,11 @@
     <div id="steve-speech" hidden></div>
     <div id="stage-movement" role="status" hidden></div>
     <div id="stage-card-overlay" aria-live="polite" hidden></div>
+    <form id="stage-chat" autocomplete="off" hidden>
+      <input id="stage-chat-input" type="text" maxlength="2000" placeholder="Say something to Steve…" aria-label="Message Steve" />
+      <button id="stage-chat-send" type="submit">Send ✨</button>
+      <span id="stage-chat-status" role="status"></span>
+    </form>
     <button id="whimsy-badge" type="button" hidden></button>
     <button id="stage-voice-button" type="button" aria-pressed="false" disabled hidden>Enable Steve audio</button>
     <button id="stage-mood-toggle" type="button" aria-expanded="false" aria-controls="stage-mood-demo" aria-keyshortcuts="M" title="Mood demo (M)" disabled>Mood demo</button>

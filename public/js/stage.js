@@ -254,7 +254,45 @@ function applyState(state, reason = 'init') {
 
   renderStageDialogue();
   if (overlayChanged) renderStageMovement();
+  renderStageChat(Boolean(state.stage?.showChatBox));
+  document.body.classList.toggle('music-title-off', state.stage?.showMusicTitle === false);
 }
+
+// The chat box on stage: a message sent here is an ordinary chat turn, so the cockpit's Chat tab shows it too.
+const stageChat = document.getElementById('stage-chat');
+const stageChatInput = document.getElementById('stage-chat-input');
+const stageChatSend = document.getElementById('stage-chat-send');
+const stageChatStatus = document.getElementById('stage-chat-status');
+
+function renderStageChat(enabled) {
+  if (stageChat.hidden !== !enabled) stageChat.hidden = !enabled;
+  document.body.classList.toggle('stage-chat-on', enabled);
+}
+
+stageChat.addEventListener('submit', async event => {
+  event.preventDefault();
+  const message = stageChatInput.value.trim();
+  if (!message || stageChat.dataset.busy === 'true') return;
+  stageChat.dataset.busy = 'true';
+  stageChatSend.disabled = true;
+  stageChatStatus.textContent = '';
+  try {
+    const response = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Steve couldn’t reply.');
+    if (stageChatInput.value.trim() === message) stageChatInput.value = '';
+  } catch (error) {
+    stageChatStatus.textContent = error.message;
+  } finally {
+    stageChat.dataset.busy = 'false';
+    stageChatSend.disabled = false;
+    stageChatInput.focus({ preventScroll: true });
+  }
+});
+// Typing here never reaches the stage's own keyboard shortcuts (mood demo, poses).
+stageChatInput.addEventListener('keydown', event => event.stopPropagation());
 
 let avatarLoaded = false;
 

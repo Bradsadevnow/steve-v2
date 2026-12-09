@@ -119,6 +119,11 @@ export function moodRibbon(points) {
     + `${grid}<g filter="url(#ns-mood-glow)">${lines}</g>${hits}</svg>`;
 }
 
+const STORY_CLOSED_KEY = 'steve.turnStory.closed';
+// Which story parts are folded, kept across reloads (and harmless where there is no storage, as in tests).
+const closedParts = () => { try { return new Set(JSON.parse(globalThis.localStorage?.getItem(STORY_CLOSED_KEY) || '[]')); } catch { return new Set(); } };
+const saveClosedParts = parts => { try { globalThis.localStorage?.setItem(STORY_CLOSED_KEY, JSON.stringify([...parts])); } catch { /* no storage */ } };
+
 async function request(path = '', body) {
   const response = await fetch('/api/behavior' + path, body === undefined ? undefined : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -705,28 +710,45 @@ export class BehaviorControls {
     }
   }
 
-  renderDetail({ turn, dialogue, events, feedback, feedbackTarget }) {
+  renderDetail(data) {
+    const { turn, dialogue, feedbackTarget } = data;
     this.detailTurn = turn;
     this.pin = feedbackTarget;
     this.updateTarget();
-    this.replayButtons = [];
     this.byId('note-on-turn').disabled = false;
     this.byId('episode').hidden = turn.status !== 'committed' || dialogue.length < 2;
     this.byId('detail-title').textContent = turnLabel(turn.number);
-    const body = this.byId('detail-body');
+    this.renderStory(this.byId('detail-body'), data);
+  }
+
+  /**
+   * A turn's whole story, in the order it happened: one collapsible card per part. NerdStats' turn dialog and the
+   * Chat tab's turn sidebar both draw it here, so they always match. Which parts are open is remembered.
+   * `exchange: false` leaves out the dialogue (the sidebar sits beside it already).
+   */
+  renderStory(body, { turn, dialogue, events, feedback = [] }, { exchange = true } = {}) {
+    this.replayButtons = this.replayButtons.filter(button => button.isConnected && !body.contains(button));
     body.innerHTML = '';
     body.append(this.element('p', `${turn.activity_label} · ${title(turn.status)} · ${localDate(turn.started_at)}`, 'subtext'));
-    // Each part of the turn's story is a card with its own glyph, in the order the turn happened.
+    const closed = closedParts();
     const section = (name, glyph, lines = []) => {
-      const panel = this.element('section', undefined, 'card behavior-detail-section');
+      const panel = this.element('details', undefined, 'card behavior-detail-section');
+      panel.open = !closed.has(name);
+      const summary = this.element('summary');
       const heading = this.element('h3', name);
       heading.dataset.glyph = glyph;
-      panel.append(heading);
+      summary.append(heading);
+      panel.append(summary);
+      panel.addEventListener('toggle', () => {
+        const now = closedParts();
+        if (panel.open) now.delete(name); else now.add(name);
+        saveClosedParts(now);
+      });
       for (const line of lines) panel.append(this.element('p', line));
       body.append(panel);
       return panel;
     };
-    section('Exchange', '💬', dialogue.length ? dialogue.map(line => `${line.role === 'assistant' ? 'Steve' : line.role === 'system' ? 'Activity' : 'You'} · ${line.content}`) : ['Dialogue unavailable.']);
+    if (exchange) section('Exchange', '💬', dialogue.length ? dialogue.map(line => `${line.role === 'assistant' ? 'Steve' : line.role === 'system' ? 'Activity' : 'You'} · ${line.content}`) : ['Dialogue unavailable.']);
     const listed = this.turns.find(item => item.id === turn.id);
     const attemptIds = [...new Set(events.map(event => event.attempt_id))];
     for (const [index, attempt] of attemptIds.entries()) {

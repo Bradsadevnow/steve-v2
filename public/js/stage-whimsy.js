@@ -572,8 +572,10 @@ export class StageWhimsyPlayer {
     if (this.needsGesture) {
       this.badgeEl.textContent = '♪ Enable Whimsy audio';
       this.badgeEl.classList?.remove?.('ducked');
+      this.badgeEl.classList?.add?.('needs-gesture');
       return;
     }
+    this.badgeEl.classList?.remove?.('needs-gesture');
     const name = this.transport?.score?.name || spec.phrase;
     const genreLabel = WHIMSY_GENRE_LABELS[spec.genre] || spec.genre;
     const prefix = spec.isDream ? '✦ Dream score' : '♪';

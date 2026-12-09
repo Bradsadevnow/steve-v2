@@ -4,7 +4,7 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-08. Checkout `main` at `78c37a2` (conversation names and mood-grouped bed music) plus uncommitted seeding work: the seed loader, Brad's seed in Steve's real memory, and mood-coloured memory stars. Brad has called Steve **feature complete, not integration complete**: the work now is wiring up, tuning and polishing what exists, not adding features.
+Last updated: 2026-12-09 (Session 14 below). Earlier summary from 2026-12-08: checkout `main` at `78c37a2` (conversation names and mood-grouped bed music) plus uncommitted seeding work: the seed loader, Brad's seed in Steve's real memory, and mood-coloured memory stars. Brad has called Steve **feature complete, not integration complete**: the work now is wiring up, tuning and polishing what exists, not adding features.
 
 The agent docs use the base Manifold layout. Steve runs on Node 24 (`http://127.0.0.1:3737`). Persistent affect now uses 6 independent emotive parameters (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across turn appraisal, idle/facial/pupil motion, Whimsy bed music, and mood-congruent memory recall.
 
@@ -32,6 +32,14 @@ Next planned (Brad, Session 11): use the anchors as reference images for Dream T
 P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 14: 2026-12-09: Daydreams, recall scoring, and talking from the stage
+
+- Daydream deck, Daydreams tab, sampler and recall scoring ([D-011](DECISIONS.md)) are committed; their results are in Session 13's last entries.
+- **Chat sidebar is the whole turn story (Brad: "I don't want to be sent to NerdStats"):** `BehaviorControls.renderStory` draws a turn's story for both NerdStats' popup and the Chat tab's `#turn-drawer-story`; sections are `<details>`, folded parts kept in `localStorage` (`steve.turnStory.closed`). The sidebar leaves out the exchange, folds in live stage playback, and `followLatest` moves it to each new reply while it is open on the newest turn. The old recall-only drawer view and its NerdStats link are gone.
+- **Chat box on stage (Brad has the stage on a second screen):** `stage.showChatBox` (off by default) shows `#stage-chat` on `/stage`, which posts to `/api/chat` like the cockpit. Checked on a database copy: one GPT turn sent from the stage, the cockpit's sidebar followed it to the new turn with its score bars, and a failed send keeps the text with the error beside it.
+- **Music title switch (Brad's request):** `stage.showMusicTitle` (on by default) adds `music-title-off` to `/stage`'s body, which hides `#whimsy-badge` unless it carries `needs-gesture` (the unlock prompt). Checked on a copy: off hides the title, on brings it back.
+- **Not checked:** the box on a real stream layout with the avatar loaded (the copy had no model file); how it sits under a long caption at narrow widths.
 
 ### Session 13: 2026-12-08: Mood tints all of recall
 
@@ -107,7 +115,3 @@ P1-01 applies if the maintainer chooses a custom voice. The [voice setup](../REA
 ### Session 5: 2026-12-05: Cockpit music deck, boundary attestation, and receipt undo
 
 Implemented Step 4 from [steve-tools.md](../notes/steve-tools.md). Added a cockpit-side YouTube IFrame player (`public/js/music-player.js`) synced to `player.deck` with transport, queue, volume, equalizer motion, and chat-turn refresh, plus the compiled boundary attestation card and one-click **Undo** on reversible tool receipts (`/api/tools/deck` and `/api/tools/undo`). Music remains off `/stage` by construction. Live YouTube IFrame playback in a browser remains to be checked interactively by the operator.
-
-### Session 4: 2026-12-05: Add an onstage listening beat
-
-P2-01 adds a transient lean and steadier gaze to the idle motion after 700 ms of waiting. It follows the reply lifecycle and yields to manual control. Verified the movement with the real avatar and a synthetic delayed reply in the browser. Production dialogue and memory were outside the test fixture.
