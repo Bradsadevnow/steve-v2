@@ -7,10 +7,10 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 | Tab | What you can do |
 | --- | --- |
 | **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), see a card for each search or rickroll under his reply, and leave rehearsal notes. |
-| **Starters** | Choose a format (**Ask a question**, **Defend a position**, or **Card round**), pick topics or draw order, edit cards, and look up recent questions. |
+| **Starters** | Choose a format (**Ask a question** or **Defend a position**), pick topics or draw order, edit cards, and look up recent questions. |
 | **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), **Blender sets & props** launcher (23 sets, 21 props, `Anchor_*` snapping), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
 | **Memory** | Browse the memory sky (each star glows in the feeling Steve had in the chat it came from; a seeded memory with no chat glows in its mood stamp's strongest emotions), review suggestions and links, approve **Identity** notes, run consolidation, and manage snapshots. |
-| **Dreams & Imagination** | Explore Steve’s **Imagination** constellation/tree (expands live on new consolidation dreams) with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below (using up to 16 labeled UW anchor PNGs via `gpt-image-2` `/v1/images/edits`). |
+| **Dreams & Imagination** | Play the **✨ Daydream deck** under the constellation, explore Steve’s **Imagination** constellation/tree (expands live on new consolidation dreams) with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below (using up to 16 labeled UW anchor PNGs via `gpt-image-2` `/v1/images/edits`). |
 | **NerdStats** | Tool receipts and attestation, then **Turn by turn**: how Steve reads, remembers, feels, speaks and performs across recent turns, and each turn's whole story. |
 | **Settings** | Set Sparkle level, model, voice, diagnostics, and live 6-emotion readouts. |
 
@@ -48,10 +48,15 @@ Type a message or dictate one and start talking. After a starter, your next mess
 - **Starter controls** keeps the last draw, **Repeat opener**, and **Reset deck**. **Draw next** advances the deck.
 - The deck editor supports adding, changing, disabling, and deleting premises. The deck uses the version it started with until reset.
 
-### Card Round
+### Daydream deck (the card game)
 
-- Uses **369 black fill-in-the-blank prompts** and **358 white answer cards** ([card round deck](server/card-round-deck.mjs)).
-- Clicking **Draw** deals 1 Black prompt and 4 random White cards as Steve’s hand; Steve delivers a joke by picking a card from his hand or riffing a sharper punchline in character.
+The card game moved out of Starters and its own Cards tab into the Imagination tab, under the constellation (2026-12-09).
+
+- **Draw black card** (or click the deck) deals a single-blank black prompt and a hand of 6 white cards from **All cards**, **Unicorn Warehouse**, or **Standard** ([card deck](server/card-round-deck.mjs)). **Redraw hand** keeps the prompt. Black cards don't repeat until the pack runs out.
+- Pick a white card, or write your own, and the filled-in card glows under **Your daydream**. **✨ Daydream it** sends it to Steve.
+- Steve writes a short first-person daydream from the filled card, cast with up to five pieces of his world that fit it (the dream scene sampler). It is saved as a dream tagged *daydream*, listed in the Dream library, and linked to the pieces it names, so they rise in the dream list.
+- The show pipeline then makes it a Dream Theater show: missing anchors for its cast first, then four scenes with pictures, then his voice. The Steve card follows each step with a sparkle bar, and **▶ Play on stage** appears when the show is ready. One daydream at a time, and not while another show is being made.
+- Daydreams use the world but don't add pieces to it yet. [Daydream server](server/daydream.mjs) · [Deck](public/js/daydream-deck.js)
 
 The same activity identifiers follow a turn into receipts, archived exchanges, and memory sources. The activity registry gives new activities a place to define their own start behavior and actions. [Activity registry](server/activity-registry.mjs) · [Question deck](server/starter-deck.mjs) · [Premise deck](server/premise-deck.mjs) · [Card round deck](server/card-round-deck.mjs) · [Activity records](notes/activities.md)
 

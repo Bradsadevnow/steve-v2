@@ -13,7 +13,7 @@ import { IdentityPanel } from './identity-panel.js';
 import { ToolsPanel } from './tools-panel.js';
 import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
-import { CardsControls } from './cards-controls.js';
+import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
 
@@ -201,7 +201,6 @@ const conversation = document.getElementById('conversation');
 const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
 const reactionsPanel = document.getElementById('reactions-panel');
-const cardsPanel = document.getElementById('cards-panel');
 const nerdstatsPanel = document.getElementById('nerdstats-panel');
 const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
@@ -243,13 +242,8 @@ imaginationSideInspectorBtn?.addEventListener('click', () => setImaginationSideb
 const imagination = new ImaginationPanel(document, {
   onSelectNode: () => setImaginationSidebar('inspector'),
 });
-const cards = new CardsControls(document, {
-  onActivityUpdated: brain => renderBrain(brain),
-  onSendTurn: async text => {
-    chatInput.value = text;
-    await sendChat();
-  },
-});
+// The card game lives under the constellation now, as the Daydream deck (2026-12-09).
+new DaydreamDeck(document);
 
 function renderImaginationDreamList() {
   if (!imaginationDreamList) return;
@@ -519,7 +513,6 @@ function showView(requestedView) {
   tools.setVisible(view === 'chat' || view === 'nerdstats' || view === 'reactions');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
-  if (cardsPanel) cardsPanel.hidden = view !== 'cards';
   applyMemorySubview();
   applyDreamsSubview();
   for (const button of viewButtons) {
@@ -1171,8 +1164,6 @@ function renderBrain(brain) {
   currentBrain = brain;
   if (latest) updateChatCueCount(latest.trace_id, brain.replyPlayback?.cues?.length);
   renderActivity(brain);
-  cards.sync(brain.activity);
-  cards.setSteveReply(latest?.content || '');
 
   if (brain.llm) {
     syncThinkingLevel();

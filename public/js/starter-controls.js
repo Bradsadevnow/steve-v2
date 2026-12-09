@@ -1,6 +1,5 @@
 const QUESTIONS = 'conversation_starters';
 const POSITIONS = 'premise_deck';
-const CARD_ROUND = 'card_round';
 const PREFERENCE = 'steve-opening-setup';
 
 export class StarterControls {
@@ -56,16 +55,13 @@ export class StarterControls {
     const activity_id = this.format.value;
     const payload = activity_id === POSITIONS
       ? { order: this.order.value, draw }
-      : activity_id === CARD_ROUND
-        ? { draw }
-        : { topic_ids: [...this.selected], draw };
+      : { topic_ids: [...this.selected], draw };
     return { activity_id, payload };
   }
 
   matchesDeck() {
     if (this.activity?.activity_id !== this.format.value) return false;
     if (this.format.value === POSITIONS) return this.data?.draw_order === this.order.value;
-    if (this.format.value === CARD_ROUND) return true;
     const ids = this.data?.topic_ids || [];
     return ids.length === this.selected.size && ids.every(id => this.selected.has(id));
   }
@@ -114,19 +110,16 @@ export class StarterControls {
   updateButtons() {
     const get = this.get;
     const positions = this.format.value === POSITIONS;
-    const cardRound = this.format.value === CARD_ROUND;
     const matches = this.matchesDeck();
     const total = this.topics.reduce((sum, topic) => sum + (this.selected.has(topic.id) ? topic.count : 0), 0);
-    get('starter-topic-panel').hidden = positions || cardRound;
+    get('starter-topic-panel').hidden = positions;
     get('draw-order-options').hidden = !positions;
     get('starter-topic-count').textContent = this.loaded ? this.selected.size + ' selected · ' + total + ' questions' : '';
     get('starter-configuration').textContent = positions
       ? 'Defend a position · ' + (this.order.value === 'shuffle' ? 'Shuffle' : 'Test order')
-      : cardRound
-        ? 'Card round · 369 prompts'
-        : 'Ask a question · ' + this.selected.size + ' topics';
+      : 'Ask a question · ' + this.selected.size + ' topics';
     this.draw.textContent = matches && this.card ? 'Draw next' : 'Draw';
-    this.draw.disabled = !this.loaded || this.busy || (!positions && !cardRound && (!total || (matches && this.data?.remaining_count === 0)));
+    this.draw.disabled = !this.loaded || this.busy || (!positions && (!total || (matches && this.data?.remaining_count === 0)));
     if (this.chatDraw) {
       this.chatDraw.textContent = this.draw.textContent;
       this.chatDraw.disabled = this.draw.disabled;
@@ -144,14 +137,15 @@ export class StarterControls {
   render(brain) {
     const activity = brain.activity;
     this.activity = activity;
-    this.data = [QUESTIONS, POSITIONS, CARD_ROUND].includes(activity?.activity_id) ? activity.context.data : null;
+    this.data = [QUESTIONS, POSITIONS].includes(activity?.activity_id) ? activity.context.data : null;
     this.card = this.data?.question || this.data?.premise || this.data?.prompt;
     const questionDeck = brain.activities?.find(def => def.id === QUESTIONS);
     const options = questionDeck?.topicOptions;
     if (!this.loaded && options) {
       this.loaded = true;
-      this.format.value = [QUESTIONS, POSITIONS, CARD_ROUND].includes(this.preference?.format) ? this.preference.format
-        : activity?.activity_id === POSITIONS ? POSITIONS : activity?.activity_id === CARD_ROUND ? CARD_ROUND : QUESTIONS;
+      // The card game moved to the Imagination tab's Daydream deck (2026-12-09); an old Card round preference falls back.
+      this.format.value = [QUESTIONS, POSITIONS].includes(this.preference?.format) ? this.preference.format
+        : activity?.activity_id === POSITIONS ? POSITIONS : QUESTIONS;
       this.order.value = this.preference?.order === 'shuffle' || (!this.preference && this.data?.draw_order === 'shuffle') ? 'shuffle' : 'test';
       const selected = Array.isArray(this.preference?.topics) ? this.preference.topics : this.data?.topic_ids ?? options.defaults;
       this.setTopics(options, selected);

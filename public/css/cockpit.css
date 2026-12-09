@@ -1808,8 +1808,6 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .imagination-asset-text { display: flex; flex-direction: column; min-width: 0; }
 .imagination-asset-text strong { font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.cards-page { display: flex; flex-direction: column; gap: 16px; }
-.cards-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .cards-tabletop {
   display: grid;
   grid-template-columns: 120px repeat(3, minmax(0, 1fr));
@@ -2208,3 +2206,61 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 }
 .chat-name::before { content: "✦ "; color: #ffd166; }
 .behavior-named { display: block; font-size: .74rem; color: #ffc2ec; text-shadow: 0 0 6px #ff9fdc77; }
+
+/* ---------- Daydream deck (the card game, under the Imagination constellation) ---------- */
+.daydream-deck {
+  position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 14px; overflow: hidden;
+  background:
+    radial-gradient(circle at 12% 0%, #ff74c822, transparent 45%),
+    radial-gradient(circle at 92% 100%, #8b7bff26, transparent 50%),
+    var(--panel, #17121f);
+  border: 1px solid #ff74c844;
+  box-shadow: 0 0 0 1px #ffffff08 inset, 0 10px 34px #ff74c818;
+}
+.daydream-deck::before { /* drifting glitter */
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .55;
+  background-image:
+    radial-gradient(1.4px 1.4px at 8% 22%, #fff, transparent), radial-gradient(1px 1px at 27% 78%, #ffd86b, transparent),
+    radial-gradient(1.6px 1.6px at 46% 12%, #ffc6ec, transparent), radial-gradient(1px 1px at 64% 66%, #bff5e8, transparent),
+    radial-gradient(1.3px 1.3px at 83% 30%, #fff, transparent), radial-gradient(1px 1px at 93% 84%, #ffd86b, transparent);
+  animation: daydream-glitter 9s ease-in-out infinite alternate;
+}
+.daydream-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; position: relative; }
+.daydream-head .subtext { margin: 2px 0 0; }
+.daydream-title {
+  margin: 0; font-size: 1.25rem; letter-spacing: .02em;
+  background: linear-gradient(90deg, #ffc6ec, #ff74c8, #c9b8ff, #bff5e8, #ffc6ec); background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: daydream-shimmer 6s linear infinite; filter: drop-shadow(0 0 10px #ff74c855);
+}
+.daydream-table { position: relative; }
+.daydream-deck .cards-played-slot { display: flex; flex-direction: column; gap: 10px; }
+.daydream-deck .cards-played-slot p[data-empty="false"] { font-size: 1rem; }
+.daydream-go {
+  align-self: flex-start; animation: daydream-pulse 1.8s ease-in-out infinite;
+  box-shadow: 0 0 0 0 #ff74c880;
+}
+.daydream-steve-card { display: flex; flex-direction: column; gap: 10px; }
+.daydream-deck[data-working="true"] .daydream-steve-card {
+  border-color: #ff74c8aa; box-shadow: 0 0 22px #ff74c844, 0 0 0 1px #ff74c855 inset;
+  animation: daydream-glow 2.4s ease-in-out infinite;
+}
+.daydream-bar { height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; position: relative; }
+.daydream-bar span {
+  position: absolute; inset: 0 auto 0 0; width: calc(max(var(--share, 0), .06) * 100%); border-radius: inherit;
+  background: linear-gradient(90deg, #ff74c8, #c9b8ff, #bff5e8, #ff74c8); background-size: 200% 100%;
+  animation: daydream-shimmer 1.6s linear infinite; transition: width .6s ease;
+  box-shadow: 0 0 12px #ff74c8aa;
+}
+.daydream-hand-head { justify-content: space-between; align-items: center; }
+.daydream-deck .cards-white-card[data-picked="true"] {
+  border-color: var(--pink); transform: translateY(-6px) rotate(-1deg);
+  box-shadow: 0 0 0 3px #ff74c855, 0 14px 28px #ff74c833;
+}
+@keyframes daydream-glitter { from { transform: translateY(0); opacity: .45; } to { transform: translateY(-10px); opacity: .75; } }
+@keyframes daydream-shimmer { to { background-position: -220% 0; } }
+@keyframes daydream-pulse { 0%, 100% { box-shadow: 0 0 0 0 #ff74c870; } 50% { box-shadow: 0 0 0 8px #ff74c800; } }
+@keyframes daydream-glow { 0%, 100% { box-shadow: 0 0 16px #ff74c833; } 50% { box-shadow: 0 0 30px #ff74c866; } }
+@media (prefers-reduced-motion: reduce) {
+  .daydream-deck::before, .daydream-title, .daydream-go, .daydream-bar span, .daydream-deck[data-working="true"] .daydream-steve-card { animation: none; }
+}

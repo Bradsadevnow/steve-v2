@@ -19,7 +19,7 @@ import { feelingLabel } from '../public/js/feelings.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
-import { CardsControls } from '../public/js/cards-controls.js';
+import { DaydreamDeck } from '../public/js/daydream-deck.js';
 import { extractYouTubeId } from '../public/js/music-player.js';
 import { StageSpeechBubble, splitSpeechChunks } from '../public/js/stage-speech.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
@@ -523,7 +523,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   class Socket { static OPEN = 1; addEventListener() {} }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, MemoryGraph, memoryLabel,
-    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, CardsControls, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
+    MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, DaydreamDeck, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf, feelingLabel,
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
@@ -648,11 +648,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('reactions-panel').hidden, true);
   assert.equal(el('conversation').hidden, true);
   assert.equal(el('starters-panel').hidden, false);
-  ctx.showView('cards');
-  assert.equal(el('starters-panel').hidden, true);
-  assert.equal(el('cards-panel').hidden, false);
   ctx.showView('chat');
-  assert.equal(el('cards-panel').hidden, true);
   assert.equal(el('starters-panel').hidden, true);
   assert.equal(el('conversation').hidden, false);
   assert.equal(el('chat-live').hidden, false, 'tab changes keep the stream in the same composer');

@@ -518,13 +518,13 @@ export function queueShowForDream(dreamId) {
   return true;
 }
 
-/** Brad pressed Make a show. Returns the new show's ID once its row exists. */
-export function startShow(dreamId) {
+/** Brad pressed Make a show (or played a daydream card). Returns the new show's ID once its row exists. */
+export function startShow(dreamId, trigger = 'manual') {
   if (!Number.isSafeInteger(dreamId) || dreamId < 1) throw new Error('Choose a dream.');
   if (making || queue.length) throw new Error('Steve is still making a show.');
   if (!getDb().prepare('SELECT 1 FROM dreams WHERE id = ?').get(dreamId)) throw new Error('That dream was not found.');
   if (!getOpenAiConfig()) throw new Error('Configure Steve’s GPT connection so he can make shows.');
-  const done = make(dreamId, 'manual').catch(error => { failures.set(dreamId, error.message); }).finally(drain);
+  const done = make(dreamId, trigger).catch(error => { failures.set(dreamId, error.message); }).finally(drain);
   return { showId: making?.showId ?? null, done };
 }
 

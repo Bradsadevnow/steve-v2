@@ -16,7 +16,6 @@
         <nav class="workspace-nav" aria-label="Cockpit views">
           <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
           <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
-          <button type="button" class="view-btn" data-view="cards" aria-pressed="false" aria-controls="cards-panel"><span class="sticker sticker-starters"><span>Cards</span></span></button>
           <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Stage</span></span></button>
           <button type="button" class="view-btn" data-view="memory-dreams" aria-pressed="false" aria-controls="memory-dreams-panel" aria-label="Memory">
             <span class="sticker sticker-memory"><span>Memory</span></span>
@@ -240,7 +239,6 @@
               <select id="starter-format">
                 <option value="conversation_starters">Ask a question</option>
                 <option value="premise_deck">Defend a position</option>
-                <option value="card_round">Card round</option>
               </select>
             </label>
             <button id="manage-premises" class="btn quiet sm" type="button" aria-haspopup="dialog"><span class="sticker sticker-manage-cards"><span>Manage cards</span></span></button>
@@ -484,56 +482,6 @@
           <ol id="identity-versions" class="identity-versions"></ol>
         </section>
       </section>
-      </section>
-
-      <section id="cards-panel" class="settings cards-page" aria-labelledby="cards-title" hidden>
-        <header class="cards-head">
-          <div>
-            <h1 id="cards-title">Cards</h1>
-            <p id="cards-round" class="subtext">No active round</p>
-          </div>
-          <div class="row cards-controls-bar">
-            <select id="cards-pack" aria-label="Card pack">
-              <option value="all">All cards</option>
-              <option value="uw">Unicorn Warehouse</option>
-              <option value="standard">Standard</option>
-            </select>
-            <button id="cards-draw-btn" class="btn primary sm" type="button">Draw Black Card</button>
-            <button id="cards-redraw-btn" class="btn quiet sm" type="button" disabled>Redraw hand</button>
-            <button id="cards-clear-stage-btn" class="btn quiet sm" type="button" disabled>Clear stage</button>
-          </div>
-        </header>
-        <p id="cards-status" class="subtext" role="status"></p>
-        <div class="cards-tabletop">
-          <button id="cards-deck-stack" class="cards-deck-stack" type="button" title="Draw Black Card">
-            <img src="/assets/uw/unicorn-mascot.webp" alt="" class="cards-deck-emblem" />
-            <span class="cards-deck-label">Draw Black</span>
-          </button>
-          <article class="cards-black-card" aria-label="Black prompt card">
-            <span class="cards-tag">Black Prompt</span>
-            <img id="cards-black-art" class="cards-card-art" alt="" hidden />
-            <p id="cards-black-prompt">Click the deck or “Draw Black Card” to start.</p>
-          </article>
-          <article class="cards-played-slot" aria-label="Your played card">
-            <span class="cards-tag">Your Card</span>
-            <img id="cards-played-art" class="cards-card-art" alt="" hidden />
-            <p id="cards-played-card" data-empty="true">Slap a White card from your hand below.</p>
-          </article>
-          <article class="cards-steve-card" aria-label="Steve's reaction">
-            <span class="cards-tag">Steve</span>
-            <p id="cards-steve-reply" class="cards-steve-reply">Waiting for the deal…</p>
-          </article>
-        </div>
-        <section class="cards-hand-section" aria-label="Your hand">
-          <div class="row" style="justify-content: space-between; align-items: center;">
-            <span class="field-label">Your Hand (click a card to play)</span>
-            <form id="cards-custom-form" class="row">
-              <input id="cards-custom-input" type="text" maxlength="200" placeholder="Or write your own White card…" aria-label="Custom white card" />
-              <button class="btn sm quiet" type="submit">Play custom</button>
-            </form>
-          </div>
-          <div id="cards-hand" class="cards-hand-grid"></div>
-        </section>
       </section>
 
       <section id="reactions-panel" class="settings reactions-page" aria-labelledby="reactions-title" hidden>
@@ -804,6 +752,56 @@
             <aside id="imagination-inspector" class="card imagination-inspector" aria-label="Selected imagination node" hidden></aside>
           </div>
         </div>
+        <section id="daydream-deck" class="card daydream-deck" aria-labelledby="daydream-title" data-working="false">
+          <header class="daydream-head">
+            <div>
+              <h2 id="daydream-title" class="daydream-title">✨ Daydream deck</h2>
+              <p class="subtext">Fill in the black card and Steve daydreams it into a show, cast from his world.</p>
+            </div>
+            <div class="row">
+              <select id="daydream-pack" aria-label="Card pack">
+                <option value="all">All cards</option>
+                <option value="uw">Unicorn Warehouse</option>
+                <option value="standard">Standard</option>
+              </select>
+              <button id="daydream-draw" class="btn primary sm" type="button">Draw black card</button>
+              <button id="daydream-redraw" class="btn quiet sm" type="button" disabled>Redraw hand</button>
+            </div>
+          </header>
+          <div class="cards-tabletop daydream-table">
+            <button id="daydream-stack" class="cards-deck-stack" type="button" title="Draw black card">
+              <img src="/assets/uw/unicorn-mascot.webp" alt="" class="cards-deck-emblem" />
+              <span class="cards-deck-label">Draw</span>
+            </button>
+            <article class="cards-black-card" aria-label="Black prompt card">
+              <span class="cards-tag">Black card</span>
+              <img id="daydream-black-art" class="cards-card-art" alt="" hidden />
+              <p id="daydream-black">Draw a black card to start a daydream.</p>
+            </article>
+            <article class="cards-played-slot" aria-label="Your filled-in card">
+              <span class="cards-tag">Your daydream</span>
+              <p id="daydream-picked" data-empty="true">Your card goes here.</p>
+              <button id="daydream-go" class="btn primary sm daydream-go" type="button" hidden>✨ Daydream it</button>
+            </article>
+            <article class="cards-steve-card daydream-steve-card" aria-label="Steve's daydream">
+              <span class="cards-tag">Steve</span>
+              <p id="daydream-steve" class="cards-steve-reply" role="status">Steve is waiting for a card…</p>
+              <div id="daydream-bar" class="daydream-bar" hidden><span></span></div>
+              <button id="daydream-play" class="btn sm sticker-action" type="button" hidden>▶ Play on stage</button>
+            </article>
+          </div>
+          <p id="daydream-message" class="subtext" role="status"></p>
+          <section class="cards-hand-section" aria-label="Your hand">
+            <div class="row daydream-hand-head">
+              <span class="field-label">Your hand · pick one</span>
+              <form id="daydream-custom-form" class="row">
+                <input id="daydream-custom" type="text" maxlength="200" placeholder="Or write your own white card…" aria-label="Your own white card" />
+                <button class="btn sm quiet" type="submit">Use mine</button>
+              </form>
+            </div>
+            <div id="daydream-hand" class="cards-hand-grid"></div>
+          </section>
+        </section>
       </section>
       <section id="dreams-panel" class="settings dream-page" aria-labelledby="dreams-title" hidden>
         <header class="dream-page-head">
