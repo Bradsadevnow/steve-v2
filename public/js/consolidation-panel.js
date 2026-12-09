@@ -119,7 +119,7 @@ export class ConsolidationPanel {
       const { every, ready } = this.state.auto;
       this.autoMeter.hidden = false;
       this.autoMeter.title = `Steve consolidates on his own after ${every} reviewed conversations.`;
-      this.autoLabel.textContent = running ? 'Consolidating…' : `Runs on its own at ${every} reviewed · ${Math.min(ready, every)} of ${every}`;
+      this.autoLabel.textContent = running ? 'Consolidating…' : `Sleepy at ${every} reviewed · ${Math.min(ready, every)} of ${every}`;
       this.autoPips.innerHTML = '';
       for (let index = 0; index < every; index++) {
         const pip = this.document.createElement('span');

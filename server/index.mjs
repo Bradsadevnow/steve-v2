@@ -33,7 +33,7 @@ import { AFFECT_BASELINE, getAffectMoodLabel, getAffectState, initAffect } from 
 import { fetchUnslothModels, getOpenAiConfig } from './llm.mjs';
 import { isSleepRunning, runSleepCycle } from './sleep.mjs';
 import { getDreamConsole } from './dream-preview.mjs';
-import { getBedtime, getConsolidation, onRunDream, onRunStep, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
+import { getBedtime, getConsolidation, listDreamMoons, onRunDream, onRunStep, reviewIdentityProposal, startConsolidation } from './consolidation.mjs';
 import { anchorImagePath, getImaginationSnapshot, isFleshingOut, paintImaginationAnchor, seedImaginationFromDreams, startFleshOut, startPaintAnchors } from './imagination.mjs';
 import { dealDaydream, getDaydream, playDaydream, redrawDaydreamHand } from './daydream.mjs';
 import { createShowPlayer, deleteShow, getShowConsole, queueShowForDream, redoActions, sceneAudioPath, scenePicturePath, setShowVoiceEngine, startPainting, startShow, startVoice } from './dream-show.mjs';
@@ -823,7 +823,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && pathname === '/api/memory/library') {
       return sendJson(res, 200, { ok: true, memories: listMemoryLibrary({ includeRecallHistory: true }), recallWindow: MEMORY_RECALL_WINDOW,
-        links: listMemoryLinks(), merges: listMemoryMerges(), replaced: listReplacedMemories(), findingLinks: isSuggestingLinks(), linkPass: linkPassStatus() });
+        links: listMemoryLinks(), merges: listMemoryMerges(), replaced: listReplacedMemories(), findingLinks: isSuggestingLinks(), linkPass: linkPassStatus(),
+        dreams: listDreamMoons() });
     }
     if (findLinks) {
       if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Method unavailable.' });

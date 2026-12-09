@@ -5,7 +5,8 @@ Use Node.js 24 and install the locked dependencies with `npm ci`. Run `npm test`
 | Change | Focused check | What still needs a live check |
 | --- | --- | --- |
 | Chat or turn contracts | `node --test tests/chat-integration.test.mjs tests/streaming.test.mjs` | Provider account access and model output quality |
-| Memory, imagination, or Dream Theater | `node --test tests/governance-guards.test.mjs tests/imagination.test.mjs tests/dream-show.test.mjs` | Live image quality, actual narration, and stage playback |
+| Memory, imagination, or Dream Theater | `node --test tests/governance-guards.test.mjs tests/imagination.test.mjs tests/dream-show.test.mjs tests/dream-window.test.mjs` | Live image quality, actual narration, stage playback, and how bubbles look at stream size |
+| Bedtime or the memory constellation | `node --test tests/governance-guards.test.mjs tests/cockpit.test.mjs tests/whimsy.test.mjs` | The avatar's yawn and sleep, the lullaby by ear, a moon's shooting-star arrival |
 | Voice, cues, Whimsy, or stage controls | `node --test tests/voice.test.mjs tests/openai-voice.test.mjs tests/performance.test.mjs tests/cockpit.test.mjs tests/whimsy.test.mjs tests/tools-runtime.test.mjs` | GPU startup, sound, lip sync, Web Audio unlock, and visual timing in a browser |
 | Agent documentation | `python3 tools/check_docs.py` and `git diff --check` | Whether each claim accurately reflects its source |
 

@@ -974,6 +974,10 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.deepEqual(run.steps.self, { conversations: 1, proposals: 1 });
   assert.equal(run.steps.links.added, 1);
   assert.equal(run.steps.dream.title, 'The Mustard Ladder');
+  assert.ok(Array.isArray(run.steps.dream.memoryIds), 'the run keeps which memories the dream was made from');
+  const [moon] = consolidation.listDreamMoons().filter(item => item.id === run.steps.dream.id);
+  assert.equal(moon.source, 'exact');
+  assert.deepEqual(moon.memoryIds, run.steps.dream.memoryIds, 'the constellation hangs the dream by exactly those memories');
 
   // Steve's self-memory waits for review in its conversation, like any other.
   const selfProposal = extraction.getMemoryExchange(saved.archiveId).proposals.find(p => p.provenance === 'steve_self');

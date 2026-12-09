@@ -186,7 +186,7 @@ async function execute(runId, config, snapshot, trigger) {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };
       const dream = await writeRunDream(runId, scope.exchanges, config);
       dreamResult = dream;
-      return { id: dream.id, title: dream.title };
+      return { id: dream.id, title: dream.title, memoryIds: dream.memoryIds };
     });
     // The dream's show is queued once his world has grown from it, so the pieces it adds can get their anchors
     // painted (Brad, 2026-12-09: queued right after the dream, the show looked for art before those pieces existed).
@@ -340,12 +340,62 @@ async function writeRunDream(runId, exchangeIds, config) {
   }
   const cleanTitle = title.trim().slice(0, 100);
   const cleanMotifs = motifs.filter(motif => typeof motif === 'string' && motif.trim()).slice(0, 4).map(motif => motif.trim().slice(0, 70));
-  return recordDream({
+  const recorded = recordDream({
     title: cleanTitle, summary: dream.trim(), motifs: cleanMotifs, turnCount: turnIds.length,
     consolidationRunId: runId, model: completion.model, sourceTurnIds: turnIds,
     markdownBody: `# ${cleanTitle}\n\nFictional dream from consolidation run #${runId} · conversations ${exchangeIds.map(id => `#${id}`).join(', ')} · ${completion.model}\n\n${dream.trim()}\n\n## Motifs\n${cleanMotifs.map(motif => '- ' + motif).join('\n')}\n`,
   });
+  // Which memories the dream was made from, kept on the run so the constellation can hang it among them.
+  return { ...recorded, memoryIds: memories.map(memory => memory.id) };
 }
+
+/**
+ * Every dream as a moon for the memory constellation (Brad, 2026-12-09): its title, story, the memories it was
+ * made from and its show. Dreams from runs keep their exact memories; older ones are traced back through the
+ * conversations they dreamed about, which finds the core memories but not recall's callbacks.
+ */
+export function listDreamMoons({ db = getDb() } = {}) {
+  const fromRuns = new Map();
+  for (const row of db.prepare('SELECT steps_json FROM consolidation_runs').all()) {
+    const dream = parse(row.steps_json, {})?.dream;
+    if (dream?.id && Array.isArray(dream.memoryIds)) fromRuns.set(Number(dream.id), dream.memoryIds.map(Number));
+  }
+  const traced = db.prepare(`SELECT DISTINCT e.memory_id AS id FROM memory_evidence e JOIN ltm_facts f ON f.id = e.memory_id
+    WHERE f.status = 'active' AND e.turn_id IN (SELECT value FROM json_each(?)) ORDER BY e.memory_id`);
+  const hasShows = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dream_shows'`).get();
+  const ready = hasShows ? db.prepare(`SELECT id FROM dream_shows WHERE dream_id = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`) : null;
+  let facts = null;
+  return db.prepare('SELECT id, title, summary, created_at, source_turn_ids FROM dreams ORDER BY id').all().map(row => {
+    let memoryIds = fromRuns.get(row.id) ?? traced.all(JSON.stringify(parseList(row.source_turn_ids))).map(item => item.id);
+    let source = fromRuns.has(row.id) ? 'exact' : 'traced';
+    if (!memoryIds.length) {
+      // A dream with no conversations behind it hangs by the memories its story echoes most.
+      facts ??= db.prepare(`SELECT id, key, fact FROM ltm_facts WHERE status = 'active'`).all()
+        .map(fact => ({ id: fact.id, words: new Set(dreamWords(`${fact.key.replaceAll('_', ' ')} ${fact.fact}`)) }));
+      const words = new Set(dreamWords(`${row.title || ''} ${row.summary}`));
+      memoryIds = facts.map(fact => ({ id: fact.id, shared: [...fact.words].filter(word => words.has(word)).length }))
+        .filter(fact => fact.shared >= DREAM_ECHO_MIN).sort((a, b) => b.shared - a.shared || a.id - b.id)
+        .slice(0, DREAM_ECHOES).map(fact => fact.id);
+      source = 'echo';
+    }
+    return {
+      id: row.id,
+      title: row.title || 'A dream',
+      summary: row.summary,
+      createdAt: row.created_at,
+      memoryIds,
+      source,
+      showId: ready?.get(row.id)?.id ?? null,
+    };
+  });
+}
+
+const DREAM_ECHOES = 6;
+const DREAM_ECHO_MIN = 2;
+const DREAM_PLAIN = new Set(['about', 'after', 'again', 'because', 'before', 'being', 'could', 'every', 'going', 'little', 'really',
+  'right', 'something', 'still', 'their', 'there', 'these', 'thing', 'things', 'think', 'those', 'through', 'where', 'which', 'while', 'would']);
+const dreamWords = text => String(text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u)
+  .filter(word => word.length >= 5 && !DREAM_PLAIN.has(word)).map(word => word.replace(/s$/u, ''));
 
 // ---------- Identity ----------
 

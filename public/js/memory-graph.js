@@ -43,6 +43,31 @@ const LABEL_ALL_UNDER = 24;
 const FEELING_SPOKES = 6;
 const LABEL_LIMIT = 30;
 const MAX_GLITTER = 500;
+// Dreams hang in the sky as moons among the memories they were made from (Brad, 2026-12-09).
+const DREAM_THREAD = '#cbb8ff';
+const DREAMS_KEY = 'steve.sky.dreams';
+const MOON_LIFT = 78;
+const ARRIVAL_SECONDS = 1.8;
+
+/** Where a dream's moon hangs: above the middle of its memories, nudged apart from other moons there. */
+export function moonTarget(memoryIds, nodes, index = 0) {
+  const points = memoryIds.map(id => nodes.get(id)).filter(Boolean);
+  if (!points.length) return null;
+  const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const top = Math.min(...points.map(p => p.y));
+  const y = Math.min(points.reduce((sum, p) => sum + p.y, 0) / points.length - MOON_LIFT, top - 30);
+  return { x: x + ((index % 3) - 1) * 70 * Math.min(1, index), y: y - Math.floor(index / 3) * 46 };
+}
+
+/** The feeling most of a dream's memories were made in, for its glow. */
+export function dreamFeeling(memoryIds, reactions) {
+  const counts = new Map();
+  for (const id of memoryIds) {
+    const primary = (reactions.get(id) || [])[0];
+    if (primary) counts.set(primary, (counts.get(primary) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+}
 
 export function memoryLabel(value) {
   return String(value).replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
@@ -227,6 +252,11 @@ export class MemoryGraph {
     this.nodes = new Map();
     this.sides = new Map();
     this.reactions = new Map(); // Until the library loads, the sky can still draw.
+    this.dreams = [];
+    this.moons = new Map();
+    this.selectedDream = null;
+    this.hoverDream = null;
+    try { this.showDreams = globalThis.localStorage?.getItem(DREAMS_KEY) !== 'off'; } catch { this.showDreams = true; }
     this.matching = new Set();
     this.heat = 1;
     this.glitter = [];
@@ -278,7 +308,7 @@ export class MemoryGraph {
     this.syncLoop();
   }
 
-  setLibrary({ items, all, links = [], merges = [], replaced = [], recallWindow, findingLinks = false, linkPass = null }) {
+  setLibrary({ items, all, links = [], merges = [], replaced = [], dreams = [], recallWindow, findingLinks = false, linkPass = null }) {
     const approvedBefore = this.seenLinks;
     this.items = items;
     this.all = all;
@@ -294,6 +324,7 @@ export class MemoryGraph {
     // Memories suggested for a merge pull together like linked ones, so their ring stays small.
     this.springs = [...this.links, ...this.merges.flatMap(merge => merge.ids.slice(1).map(id => ({ from: merge.ids[0], to: id, status: 'pending' })))];
     this.replaced = replaced;
+    this.setDreams(dreams);
     this.seenLinks = new Set(this.links.filter(link => link.status === 'approved').map(link => link.id));
     const positions = new Map([...this.nodes].map(([id, node]) => [id, node]));
     for (const id of [...this.nodes.keys()]) if (!this.byId.has(id)) this.nodes.delete(id);
@@ -322,6 +353,54 @@ export class MemoryGraph {
     this.draw();
     if (!this.camera.manual) this.fit(added === all.length);
     this.syncLoop();
+  }
+
+  /** Dreams whose memories are in the sky become moons. A dream that arrives while the sky is open swoops in. */
+  setDreams(dreams) {
+    const seen = this.seenDreams;
+    this.dreams = dreams.map(dream => ({ ...dream, memoryIds: (dream.memoryIds || []).filter(id => this.byId.has(id)) }))
+      .filter(dream => dream.memoryIds.length);
+    for (const id of [...this.moons.keys()]) if (!this.dreams.some(dream => dream.id === id)) this.moons.delete(id);
+    for (const dream of this.dreams) {
+      const moon = this.moons.get(dream.id) || {};
+      if (seen && !seen.has(dream.id) && !this.reduced) moon.arriveAt = this.time || 0;
+      moon.feeling = dreamFeeling(dream.memoryIds, this.reactions);
+      this.moons.set(dream.id, moon);
+    }
+    this.seenDreams = new Set(this.dreams.map(dream => dream.id));
+    if (this.selectedDream != null && !this.moons.has(this.selectedDream)) this.selectedDream = null;
+  }
+
+  dreamById(id) {
+    return id == null ? null : this.dreams.find(dream => dream.id === id) || null;
+  }
+
+  toggleDreams() {
+    this.showDreams = !this.showDreams;
+    try { globalThis.localStorage?.setItem(DREAMS_KEY, this.showDreams ? 'on' : 'off'); } catch { /* the choice lasts this visit */ }
+    if (!this.showDreams && this.selectedDream != null) this.selectDream(null);
+    this.renderLegend();
+    this.dirty = true;
+    this.syncLoop();
+  }
+
+  selectDream(id) {
+    if (id != null && !this.moons.has(id)) return;
+    this.selected = null;
+    this.selectedDream = id;
+    this.popupMoved = false;
+    if (id != null && this.reactionFocus) {
+      this.reactionFocus = null;
+      this.renderLegend();
+    }
+    this.renderPopup();
+    this.dirty = true;
+    this.syncLoop();
+    const moon = this.moons.get(id);
+    if (moon?.x != null) {
+      this.burst(moon.x, moon.y, 34);
+      if (this.camera.manual) this.centerOn(moon);
+    }
   }
 
   signature() {
@@ -381,7 +460,15 @@ export class MemoryGraph {
     legend.innerHTML = '';
     const counts = new Map();
     for (const memory of this.all) for (const reaction of new Set(this.reactions.get(memory.id) || [])) counts.set(reaction, (counts.get(reaction) || 0) + 1);
-    legend.hidden = !counts.size;
+    legend.hidden = !counts.size && !this.dreams.length;
+    if (this.dreams.length) {
+      const item = this.element('li');
+      const button = this.button(`🌙 Dreams ${this.dreams.length}`, () => this.toggleDreams(), 'memory-reaction-chip memory-dream-chip');
+      button.setAttribute('aria-pressed', String(this.showDreams));
+      button.title = this.showDreams ? 'Hide Steve’s dreams' : 'Show Steve’s dreams as moons among the memories they came from';
+      item.append(button);
+      legend.append(item);
+    }
     for (const [reaction, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
       const item = this.element('li');
       const button = this.button(`${memoryLabel(reaction)} ${count}`, () => this.focusReaction(reaction), 'memory-reaction-chip');
@@ -475,6 +562,7 @@ export class MemoryGraph {
   select(id, { focus = false, switchView = false } = {}) {
     if (id != null && !this.byId?.has(id)) return;
     this.selected = id;
+    this.selectedDream = null;
     if (id == null) this.popupMoved = false;
     if (id != null && this.reactionFocus) {
       this.reactionFocus = null;
@@ -499,11 +587,20 @@ export class MemoryGraph {
   renderPopup() {
     const popup = this.ui.popup;
     popup.innerHTML = '';
+    popup.classList?.toggle('is-dream', false);
+    const dream = this.showDreams ? this.dreamById(this.selectedDream) : null;
+    if (dream) return this.renderDreamPopup(dream);
     const memory = this.byId?.get(this.selected);
     popup.hidden = !memory || this.view !== 'map';
     if (!memory) return;
+    popup.append(this.popupHead(memoryTitle(memory)));
+    this.renderMemoryPopup(memory);
+  }
+
+  /** The card's top bar: a grip to move it, its title, and a close button. */
+  popupHead(text) {
     const head = this.element('div', 'memory-popup-head');
-    const title = this.element('h3', '', memoryTitle(memory));
+    const title = this.element('h3', '', text);
     title.tabIndex = -1;
     const close = this.button('×', () => this.select(null), 'memory-popup-close');
     close.setAttribute('aria-label', 'Close');
@@ -518,7 +615,58 @@ export class MemoryGraph {
     });
     head.append(grip, title, close);
     head.addEventListener('pointerdown', event => this.startPopupDrag(event, head));
-    popup.append(head);
+    return head;
+  }
+
+  /** A dream's card: when he dreamed it, the story, the memories it came from, and its show. */
+  renderDreamPopup(dream) {
+    const popup = this.ui.popup;
+    popup.hidden = this.view !== 'map';
+    popup.classList?.toggle('is-dream', true);
+    popup.append(this.popupHead(`🌙 ${dream.title}`));
+    const when = new Date(dream.createdAt);
+    const night = Number.isNaN(when.getTime()) ? '' : `Dreamed ${when.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    const count = dream.memoryIds.length;
+    const from = dream.source === 'echo' ? `echoes ${count} ${count === 1 ? 'memory' : 'memories'}` : `made from ${count} ${count === 1 ? 'memory' : 'memories'}`;
+    popup.append(this.element('p', 'memory-dream-when', [night, from].filter(Boolean).join(' · ')));
+    const story = this.element('details', 'memory-dream-story');
+    const text = String(dream.summary || '');
+    story.append(this.element('summary', '', text.length > 220 ? `${text.slice(0, 219).trimEnd()}…` : text));
+    if (text.length > 220) story.append(this.element('p', '', text));
+    popup.append(story);
+    const list = this.element('section', 'memory-dream-memories');
+    list.append(this.element('span', 'memory-link-relation', dream.source === 'echo' ? 'Memories it echoes' : 'Dreamed from'));
+    for (const id of dream.memoryIds) {
+      const memory = this.byId.get(id);
+      if (!memory) continue;
+      const row = this.button(memoryTitle(memory), () => this.select(id), 'memory-link-title');
+      row.style.setProperty?.('--reaction', reactionColor((this.reactions.get(id) || [])[0]));
+      list.append(row);
+    }
+    popup.append(list);
+    if (dream.showId) {
+      const status = this.element('p', 'subtext memory-dream-status');
+      const watch = this.button('▶ Watch on stage', async () => {
+        watch.disabled = true;
+        status.textContent = '';
+        try {
+          const response = await fetch(`/api/dreams/shows/${dream.showId}/play`, { method: 'POST' });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data.ok === false) throw new Error(data.error || 'The show couldn’t start.');
+          status.textContent = 'Playing on the stage ✨';
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          watch.disabled = false;
+        }
+      }, 'btn sm memory-dream-watch');
+      popup.append(watch, status);
+    }
+    this.placePopup();
+  }
+
+  renderMemoryPopup(memory) {
+    const popup = this.ui.popup;
     const { feelings, fromMood } = memoryFeelings(memory);
     if (feelings.length) {
       const chips = this.element('div', 'memory-popup-reactions');
@@ -601,7 +749,8 @@ export class MemoryGraph {
   // Keep the card beside its star, on whichever side has room.
   placePopup() {
     const popup = this.ui.popup;
-    const node = this.nodes.get(this.selected);
+    const moon = this.selectedDream != null ? this.moons.get(this.selectedDream) : null;
+    const node = moon?.x != null ? moon : this.nodes.get(this.selected);
     if (popup.hidden || !node || !this.width) return;
     if (this.popupMoved) return;
     const { x, y } = this.toScreen(node);
@@ -779,10 +928,32 @@ export class MemoryGraph {
     return best;
   }
 
+  /** The dream whose moon is under the pointer, if dreams are showing. */
+  dreamAt(point) {
+    if (!this.showDreams) return null;
+    let best = null;
+    let distance = Infinity;
+    for (const [id, moon] of this.moons) {
+      if (moon.x == null) continue;
+      const screen = this.toScreen(moon);
+      const d = Math.hypot(screen.x - point.x, screen.y - point.y);
+      if (d < this.moonRadius() * 1.5 && d < distance) {
+        distance = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  moonRadius() {
+    return Math.max(17, Math.min(30, 22 * this.camera.scale));
+  }
+
   pointerDown(event) {
     const point = this.point(event);
-    const node = this.nodeAt(point);
-    this.drag = { start: point, last: point, node, moved: false };
+    const dream = this.dreamAt(point);
+    const node = dream ? null : this.nodeAt(point);
+    this.drag = { start: point, last: point, node, dream, moved: false };
     if (node) node.pinned = true;
     this.canvas.setPointerCapture?.(event.pointerId);
   }
@@ -807,13 +978,15 @@ export class MemoryGraph {
       this.syncLoop();
       return;
     }
-    const node = this.nodeAt(point);
+    const dream = this.dreamAt(point);
+    const node = dream ? null : this.nodeAt(point);
     const id = node?.id ?? null;
-    if (id !== this.hover) {
+    if (id !== this.hover || (dream ?? null) !== this.hoverDream) {
       this.hover = id;
+      this.hoverDream = dream ?? null;
       this.dirty = true;
     }
-    this.canvas.style.cursor = node ? 'pointer' : 'grab';
+    this.canvas.style.cursor = node || dream != null ? 'pointer' : 'grab';
   }
 
   pointerUp() {
@@ -822,6 +995,7 @@ export class MemoryGraph {
     if (!drag) return;
     if (drag.node) drag.node.pinned = false;
     if (drag.moved) return;
+    if (drag.dream != null) return this.selectDream(drag.dream === this.selectedDream ? null : drag.dream);
     if (drag.node) this.select(drag.node.id === this.selected ? null : drag.node.id);
     else this.select(null);
   }
@@ -983,7 +1157,8 @@ export class MemoryGraph {
     const kindred = reactions => [...this.nodes.keys()].filter(id => (this.reactions.get(id) || []).some(reaction => reactions.includes(reaction)));
     // A chosen star lights its own little world: itself, its links and any memory it may merge with.
     // Memories that share one of its feelings glow softly, without labels.
-    const world = this.selected != null
+    const chosenDream = this.showDreams ? this.dreamById(this.selectedDream) : null;
+    const world = chosenDream ? new Set(chosenDream.memoryIds) : this.selected != null
       ? new Set([this.selected, ...linksOf(this.links, this.selected).map(item => item.id),
         ...this.merges.filter(merge => merge.ids.includes(this.selected)).flatMap(merge => merge.ids)])
       : null;
@@ -1160,6 +1335,9 @@ export class MemoryGraph {
       });
     }
 
+    const moonScreen = this.showDreams ? this.placeMoons(dt) : new Map();
+    this.paintDreamThreads(screen, moonScreen, t, focus);
+
     for (const [id, node] of this.nodes) {
       const { x, y } = screen.get(id);
       const alpha = lit(id) * Math.min(1, ((t - (node.born || 0)) * 1.5) || 1);
@@ -1220,6 +1398,8 @@ export class MemoryGraph {
       this.sparkle(x, y, r * 1.35 * pulse, '#ffffff', alpha * (this.reduced ? 0.4 : 0.35 + 0.25 * Math.sin(t * 3 + hash(id) * 9)));
     }
 
+    this.paintMoons(moonScreen, t, focus);
+
     this.bursts = this.bursts.filter(spark => spark.life > 0);
     for (const spark of this.bursts) {
       spark.x += spark.vx * dt / camera.scale;
@@ -1260,7 +1440,177 @@ export class MemoryGraph {
       ctx.fillStyle = big ? '#ffd6ef' : '#fff3ff';
       ctx.fillText(text, x, top + (big ? 16 : 13.5));
     }
+    this.paintMoonLabels(moonScreen, focus);
     ctx.globalAlpha = 1;
     this.placePopup();
+  }
+
+  /** Moves each moon toward its place among its memories; a new one swoops in like a shooting star. Returns screen points. */
+  placeMoons(dt) {
+    const screen = new Map();
+    this.dreams.forEach((dream, index) => {
+      const moon = this.moons.get(dream.id);
+      const target = moonTarget(dream.memoryIds, this.nodes, index);
+      if (!moon || !target) return;
+      if (moon.x == null || this.reduced) Object.assign(moon, target);
+      else {
+        const ease = 1 - Math.exp(-dt * 3);
+        moon.x += (target.x - moon.x) * ease;
+        moon.y += (target.y - moon.y) * ease;
+      }
+      let at = { x: moon.x, y: moon.y };
+      moon.arriving = 0;
+      if (moon.arriveAt != null) {
+        const f = Math.min(1, ((this.time || 0) - moon.arriveAt) / ARRIVAL_SECONDS);
+        if (f >= 1) {
+          moon.arriveAt = null;
+          this.burst(moon.x, moon.y, 70);
+        } else {
+          const e = 1 - (1 - f) ** 3;
+          const from = { x: moon.x + 520 / this.camera.scale, y: moon.y - 380 / this.camera.scale };
+          at = { x: from.x + (moon.x - from.x) * e, y: from.y + (moon.y - from.y) * e };
+          moon.arriving = 1 - f;
+          if (Math.random() < 0.9) this.bursts.push({ x: at.x, y: at.y, vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30, life: 0.7,
+            color: Math.random() < 0.5 ? '#fff3c4' : '#c9a6ff' });
+        }
+      }
+      screen.set(dream.id, { ...this.toScreen(at), dream, moon });
+    });
+    return screen;
+  }
+
+  dreamLit(dream, focus) {
+    const chosen = this.selectedDream === dream.id || this.hoverDream === dream.id;
+    if (chosen) return 1;
+    if (this.selectedDream != null) return 0.3;
+    if (this.selected != null) return dream.memoryIds.includes(this.selected) ? 1 : 0.3;
+    if (focus) return dream.memoryIds.some(id => focus.has(id)) ? 0.8 : 0.3;
+    return 0.85;
+  }
+
+  /** Silver threads from each moon to the memories it was dreamed from; memories flow up them when it's chosen. */
+  paintDreamThreads(screen, moons, t, focus) {
+    const ctx = this.ctx;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const { x, y, dream, moon } of moons.values()) {
+      const chosen = this.selectedDream === dream.id || this.hoverDream === dream.id;
+      const fade = (1 - (moon.arriving || 0)) * (chosen ? 1 : this.dreamLit(dream, focus) * (focus ? 0.4 : 1));
+      for (const id of dream.memoryIds) {
+        const star = screen.get(id);
+        if (!star) continue;
+        ctx.strokeStyle = DREAM_THREAD;
+        ctx.setLineDash(chosen ? [] : [2, 6]);
+        ctx.lineDashOffset = this.reduced ? 0 : -t * 8;
+        ctx.globalAlpha = (chosen ? 0.65 : 0.16) * fade;
+        ctx.lineWidth = chosen ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.moveTo(star.x, star.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        if (chosen) {
+          ctx.globalAlpha = 0.14 * fade;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          if (!this.reduced) {
+            for (const lane of [0, 0.5]) {
+              const f = (t * 0.38 + hash(id * 31 + dream.id) + lane) % 1;
+              this.sparkle(star.x + (x - star.x) * f, star.y + (y - star.y) * f, 2.6, '#fff3ff', Math.sin(f * Math.PI) * fade);
+            }
+          }
+        }
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  /** Each dream is a crescent moon with a soft halo in the feeling of its memories, glinting as it breathes. */
+  paintMoons(moons, t, focus) {
+    const ctx = this.ctx;
+    for (const { x, y, dream, moon } of moons.values()) {
+      const chosen = this.selectedDream === dream.id || this.hoverDream === dream.id;
+      const alpha = this.dreamLit(dream, focus);
+      const color = reactionColor(moon.feeling);
+      const breathe = this.reduced ? 1 : 1 + 0.05 * Math.sin(t * 1.3 + dream.id);
+      const r = this.moonRadius() * (chosen ? 1.18 : 1) * breathe * (1 + (moon.arriving || 0) * 0.4);
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * (chosen ? 5 : 3.8));
+      halo.addColorStop(0, `${color}88`);
+      halo.addColorStop(0.4, 'rgba(201, 166, 255, 0.22)');
+      halo.addColorStop(1, 'rgba(201, 166, 255, 0)');
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, r * (chosen ? 5 : 3.8), 0, Math.PI * 2);
+      ctx.fill();
+      // Little stars orbit the moon.
+      for (let index = 0; index < 3; index++) {
+        const angle = (this.reduced ? 0 : t * (0.5 + index * 0.17)) + index * 2.1 + dream.id;
+        const orbit = r * (1.7 + index * 0.28);
+        this.sparkle(x + Math.cos(angle) * orbit, y + Math.sin(angle) * orbit * 0.7, 2.4 + index * 0.6,
+          index === 1 ? color : '#fff3ff', alpha * (0.5 + 0.4 * Math.sin(t * 2.4 + index * 2)));
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.clip();
+      // The shadowed side keeps a faint glow, like earthshine.
+      ctx.globalAlpha = alpha * 0.22;
+      ctx.fillStyle = '#b9a2ff';
+      ctx.fill();
+      const shimmer = this.reduced ? 0 : Math.sin(t * 0.8 + dream.id) * 0.12;
+      const body = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      body.addColorStop(0, '#fff8dc');
+      body.addColorStop(Math.max(0.05, 0.38 + shimmer), '#ffd6ef');
+      body.addColorStop(Math.min(0.95, 0.72 + shimmer), '#d9c8ff');
+      body.addColorStop(1, color);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.arc(x + r * 0.46, y - r * 0.3, r * 0.86, 0, Math.PI * 2);
+      ctx.fill('evenodd');
+      ctx.restore();
+      // A glint at each tip of the crescent.
+      ctx.globalCompositeOperation = 'lighter';
+      const glint = alpha * (this.reduced ? 0.6 : 0.45 + 0.4 * Math.sin(t * 3 + dream.id * 5));
+      this.sparkle(x - r * 0.15, y - r * 0.95, r * 0.42, '#ffffff', glint);
+      this.sparkle(x + r * 0.62, y + r * 0.72, r * 0.32, '#ffffff', glint * 0.8);
+      if (chosen) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.45, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  paintMoonLabels(moons, focus) {
+    const ctx = this.ctx;
+    for (const { x, y, dream, moon } of moons.values()) {
+      const alpha = this.dreamLit(dream, focus) * (1 - (moon.arriving || 0));
+      if (alpha < 0.15) continue;
+      const big = this.selectedDream === dream.id;
+      const text = `🌙 ${clip(dream.title)}`;
+      ctx.font = `italic ${big ? 14 : 12}px "Trebuchet MS", ui-rounded, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      const w = ctx.measureText(text).width + 16;
+      const h = big ? 22 : 19;
+      const top = y - this.moonRadius() * 1.6 - h - 4;
+      ctx.globalAlpha = Math.min(1, alpha + (this.hoverDream === dream.id ? 0.3 : 0));
+      ctx.fillStyle = 'rgba(32, 20, 48, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect?.(x - w / 2, top, w, h, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(203, 184, 255, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = big ? '#fff1c9' : '#e9dcff';
+      ctx.fillText(text, x, top + (big ? 15.5 : 13.5));
+    }
   }
 }

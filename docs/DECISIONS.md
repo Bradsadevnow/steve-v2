@@ -97,3 +97,11 @@ Append a new entry when a consequential choice changes. Keep the original decisi
 **Decision.** At 5 reviewed conversations Steve is **due for bed** (`isBedtimeDue` in `server/consolidation.mjs`); nothing starts. `/api/chat` answers 423 while he's due or asleep, and the cockpit and stage chat lock. `POST /api/bedtime` (and Memory's Consolidate) starts the same snapshot-first run; each step is announced (`onRunStep`) and reaches the cockpit and stage through `brain.bedtime`. A run that fails outright unlocks chat for 30 minutes before bedtime returns, so nobody is stuck.
 
 **Consequence.** Bedtime is a show: night sky and live steps in the cockpit (`public/js/bedtime.js`), night, sleep, lullaby and morning on the stage (`public/js/stage-bedtime.js`, `setSleeping` in the runtime, `lullabyFor` in Whimsy). Without a GPT connection he is never due, since the run couldn't go. The trigger is recorded as `bedtime` or `manual`.
+
+## D-013 Dream shows turn the stage into the dream, and GPT casts who appears when (2026-12-09, status: accepted)
+
+**Context.** Shows played as a framed slideshow in the bottom third while Steve stood in his usual set. Brad wanted the stage itself to become a window into his imagination, with characters and things materializing beside him as he names them. Steve's narration rarely uses world names ("this auditor guy", "a giant finance sword"), so name matching alone found nothing in a real show.
+
+**Decision.** `public/js/dream-window.js` replaces `dream-frame.js`: the scene picture fills the stage behind him (3D set and props hidden), and painted anchors appear in thought bubbles on his sentences, characters on one side, things on the other, places as the backdrop. Which pieces each sentence brings up comes from `castShow`, one GPT chat call per show (no pictures), saved as `cast` on each scene; until it exists, names and the dream's own pieces' telling words decide.
+
+**Consequence.** The slideshow frame is gone with no toggle. A piece without a painted anchor never appears, so a show is only as populated as its anchors. Older shows are cast once, in the background, on their first play.

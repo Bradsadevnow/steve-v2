@@ -825,6 +825,37 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
 .memory-popup-more[open] > summary { margin-bottom: 6px; }
 .memory-popup-more > :not(summary) + :not(summary) { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .memory-popup { animation: none; } }
+/* Dream moons on the constellation: the card glows moonlit, and the toggle chip is a little moon. */
+.memory-popup.is-dream {
+  border-color: #b9a2ff;
+  background: radial-gradient(circle at 88% 0%, #b9a2ff2e, transparent 55%), radial-gradient(circle at 0% 100%, #ff9fe01c, transparent 50%), #1b1530f2;
+  box-shadow: 0 0 0 1px #ffffff12 inset, 0 10px 34px #00000080, 0 0 32px #b9a2ff44;
+}
+.memory-popup.is-dream h3 {
+  background: linear-gradient(90deg, #fff1c9, #ffd6ef 45%, #d9c8ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.memory-dream-when { margin: -4px 0 0; color: #cbb8ff; font-size: .76rem; letter-spacing: .02em; }
+.memory-dream-story { font-size: .88rem; line-height: 1.5; }
+.memory-dream-story > summary { cursor: pointer; font-style: italic; color: #f4e9ff; list-style: none; }
+.memory-dream-story > summary::-webkit-details-marker { display: none; }
+.memory-dream-story[open] > summary { display: none; }
+.memory-dream-story > p { margin: 0; font-style: italic; color: #f4e9ff; white-space: pre-line; }
+.memory-dream-memories { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid #cbb8ff33; }
+.memory-dream-memories .memory-link-title { display: flex; align-items: baseline; gap: 7px; font-weight: 600; }
+.memory-dream-memories .memory-link-title::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; transform: translateY(-1px);
+  background: var(--reaction, #ffa5dc); box-shadow: 0 0 7px var(--reaction, #ffa5dc);
+}
+.memory-dream-watch {
+  justify-self: start; border-color: #cbb8ff; color: #241634;
+  background: linear-gradient(120deg, #fff1c9, #ffc6ea 50%, #d9c8ff); box-shadow: 0 0 16px #cbb8ff66;
+}
+.memory-dream-watch:hover:not(:disabled) { box-shadow: 0 0 24px #e3d4ffaa; }
+.memory-dream-status:empty { display: none; }
+.memory-dream-chip { --reaction: #e9dcff; border-color: #cbb8ff88; }
+.memory-dream-chip::before { display: none; }
+.memory-dream-chip[aria-pressed="false"] { opacity: .55; }
 .memory-list-item {
   display: grid;
   gap: 3px;

@@ -11,7 +11,7 @@ import { BehaviorControls, moodRibbon, movementStats, movePattern, peakOverlap }
 import { DreamControls } from '../public/js/dream-controls.js';
 import { TurnDrawer } from '../public/js/turn-drawer.js';
 import { Bedtime, stepOutcome, wakeSummary } from '../public/js/bedtime.js';
-import { MemoryGraph, feelingThreads, linksOf, memoryFeelings, memoryLabel, seedPosition, stepLayout } from '../public/js/memory-graph.js';
+import { MemoryGraph, dreamFeeling, feelingThreads, linksOf, memoryFeelings, memoryLabel, moonTarget, seedPosition, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { IdentityPanel } from '../public/js/identity-panel.js';
@@ -505,6 +505,69 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
     find(get('facts-list'), node => node.className === 'memory-list-item' && node.children[0].textContent === 'Wants companionship').listeners.click();
     assert.equal(graph.view, 'map', 'choosing a memory in the list shows it on the map');
     assert.equal(graph.selected, 15);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('dreams hang in the sky as moons among their memories, with a card that plays the show', async () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const find = (node, test) => test(node) ? node : node.children?.reduce((hit, child) => hit || find(child, test), null);
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { calls.push([url, options.method]); return Response.json({ ok: true }); };
+  try {
+    const graph = new MemoryGraph({ getElementById: get, createElement: () => new Element() }, { renderDetails() {}, reload: async () => {} });
+    const all = [
+      { id: 1, kind: 'fact', key: 'checkout_fees', fact: 'Fees for talking to a human.', reactions: ['anger'] },
+      { id: 2, kind: 'fact', key: 'auditor', fact: 'An auditor asked his name.', reactions: ['anger', 'anxiety'] },
+      { id: 3, kind: 'fact', key: 'tacos', fact: 'Tacos at midnight.', reactions: ['joy'] },
+    ];
+    const dreams = [
+      { id: 8, title: 'The Human Surcharge', summary: 'I was checking out and every word cost twelve dollars.', createdAt: '2026-12-09T14:48:56Z',
+        memoryIds: [1, 2, 404], source: 'traced', showId: 6 },
+      { id: 9, title: 'Nothing here', summary: 'Gone.', createdAt: '2026-12-09T20:06:10Z', memoryIds: [404], source: 'exact', showId: null },
+    ];
+    graph.setLibrary({ items: all, all, recallWindow: 50, dreams });
+    assert.deepEqual(graph.dreams.map(dream => [dream.id, dream.memoryIds]), [[8, [1, 2]]], 'a dream hangs only by memories still in the sky');
+    assert.equal(graph.moons.get(8).feeling, 'anger', 'its glow is the feeling most of its memories were made in');
+    assert.equal(dreamFeeling([1, 2, 3], new Map([[1, ['joy']], [2, ['anger']], [3, ['joy']]])), 'joy');
+    const spot = moonTarget([1, 2], new Map([[1, { x: 0, y: 0 }], [2, { x: 100, y: 40 }]]));
+    assert.equal(spot.x, 50);
+    assert.ok(spot.y < -30, 'the moon floats above its memories');
+    assert.equal(get('memory-reaction-legend').children[0].children[0].textContent, '🌙 Dreams 1');
+
+    graph.selectDream(8);
+    const popup = get('memory-popup');
+    assert.equal(popup.hidden, false);
+    assert.equal(find(popup, node => node.tagName === undefined && node.textContent === '🌙 The Human Surcharge')?.textContent, '🌙 The Human Surcharge');
+    assert.match(find(popup, node => node.className === 'memory-dream-when').textContent, /made from 2 memories/);
+    const listed = find(popup, node => node.className === 'memory-dream-memories').children.slice(1).map(row => row.textContent);
+    assert.deepEqual(listed, ['Checkout fees', 'Auditor']);
+    await find(popup, node => node.textContent === '▶ Watch on stage').listeners.click();
+    assert.deepEqual(calls, [['/api/dreams/shows/6/play', 'POST']]);
+    assert.equal(find(popup, node => node.className === 'subtext memory-dream-status').textContent, 'Playing on the stage ✨');
+
+    find(popup, node => node.className === 'memory-dream-memories').children[2].listeners.click();
+    assert.equal(graph.selected, 2, 'a memory in the dream card opens that star');
+    assert.equal(graph.selectedDream, null);
+
+    graph.selectDream(8);
+    get('memory-reaction-legend').children[0].children[0].listeners.click();
+    assert.equal(graph.showDreams, false, 'the moons can be hidden');
+    assert.equal(graph.selectedDream, null, 'hiding them closes the dream card');
+    assert.equal(graph.dreamAt({ x: 0, y: 0 }), null);
+    get('memory-reaction-legend').children[0].children[0].listeners.click();
+    assert.equal(graph.showDreams, true);
+
+    graph.time = 5;
+    graph.setLibrary({ items: all, all, recallWindow: 50, dreams: [...dreams, { id: 10, title: 'Taco Night', summary: 'Tacos.', memoryIds: [3], source: 'exact', showId: null }] });
+    assert.equal(graph.moons.get(10).arriveAt, 5, 'a dream that arrives while the sky is open swoops in');
+    assert.equal(graph.moons.get(8).arriveAt, undefined);
   } finally {
     globalThis.fetch = previousFetch;
   }

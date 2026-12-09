@@ -14,7 +14,7 @@ Keep item IDs permanent. Status is `[ ]` open, `[~]` in progress, `[x]` done, or
 
 - [x] P3-01 Give imagination nodes sheets and a one-time flesh-out. Requested by Brad, 2026-12-07. Verified by tests and his real-data run (55/55). [Handoff](docs/HANDOFF.md)
 - [x] P3-02 Paint one consistent anchor per node, with a paint-all button and a fallback for refused pictures. Requested by Brad, 2026-12-07. Verified by tests and his real-data run (55/55 after the fallback). [Handoff](docs/HANDOFF.md)
-- [ ] P3-03 Use anchors and sheet look text as references for Dream Theater pictures, plus an anchor for Steve. Requested by Brad, 2026-12-07. Verify with a show painted on a database copy where recurring characters stay on-model.
+- [~] P3-03 Use anchors and sheet look text as references for Dream Theater pictures, plus an anchor for Steve. Requested by Brad, 2026-12-07. Verify with a show painted on a database copy where recurring characters stay on-model. Anchors are sent as references (`resolveSceneAnchorImages`), and a show paints its missing anchors first; in show 6 (2026-12-09) Auditor Brad and Gerald matched their anchors. Not done: an anchor for Steve.
 
 ## Phase 4: Tuning data and affect balance
 
