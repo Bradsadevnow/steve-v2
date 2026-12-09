@@ -1,5 +1,6 @@
 import { AFFECT_STATS } from './steve-sidebar.js';
 import { EMOTION_COLORS } from './mood-prism.js';
+import { DISPLACED_REASONS, recallBreakdown } from './recall-breakdown.js';
 
 const criteria = {
   appraisal: 'Reaction fit', recall: 'Memory helped', expression: 'Expression fit',
@@ -759,6 +760,7 @@ export class BehaviorControls {
           `${sent.length} sent of ${recall.candidates} considered · ${recall.strategy === 'hybrid' ? 'meaning + words' : 'words only'}`,
           recall.keywords?.length ? `Search phrases · ${recall.keywords.join(' / ')}` : null,
           recall.mood ? `Mood tint · ${recall.mood.tilt > 0 ? `up to ×${(1 + recall.mood.tilt).toFixed(2)}${recall.mood.feeling ? ` (${recall.mood.feeling})` : ''}` : 'resting, topic decides'}` : null,
+          recall.delta ? `Feeling now · ${recall.delta.feeling} · ${Math.round(recall.delta.strength * 100)}% strong` : null,
         ].filter(Boolean));
         const list = this.element('ul', undefined, 'behavior-recall-list');
         for (const item of sent) {
@@ -767,15 +769,30 @@ export class BehaviorControls {
           const why = [
             item.linkNote ? `This ${item.linkNote}` : null,
             item.bucket === 'primary' ? `Main feeling · ${title(recall.primaryReaction)}` : item.bucket === 'secondary' ? `Second feeling · ${title(recall.secondaryReaction)}` : null,
-            item.matches + (item.keywordMatches || 0) ? `${item.matches + (item.keywordMatches || 0)} word matches` : null,
+            item.matches + (item.keywordMatches || 0) ? `${item.matches + (item.keywordMatches || 0)} word match${item.matches + (item.keywordMatches || 0) === 1 ? '' : 'es'}` : null,
             item.similarity == null ? null : `${Math.round(item.similarity * 100)}% similar in meaning`,
             item.moodMatch > 0 ? `${Math.round(item.moodMatch * 100)}% mood match` : null,
             item.feeling ? `felt ${item.feeling}` : null,
           ].filter(Boolean).join(' · ');
           if (why) row.append(this.element('span', why, 'subtext'));
+          const breakdown = recallBreakdown(this.document, item);
+          if (breakdown) row.append(breakdown);
           list.append(row);
         }
         if (sent.length) panel.append(list);
+        if (recall.displaced?.length) {
+          const pushed = this.element('details', undefined, 'recall-displaced');
+          pushed.append(this.element('summary', `Pushed out by the modifiers · ${recall.displaced.length}`));
+          for (const item of recall.displaced) {
+            const row = this.element('div', undefined, 'ns-memory recall-displaced-item');
+            row.append(this.element('span', item.text || `${title(item.kind)} #${item.id}`, 'ns-memory-text'));
+            row.append(this.element('span', `#${item.rawRank} on relevance · ${DISPLACED_REASONS[item.reason] || title(item.reason)}`, 'subtext'));
+            const breakdown = recallBreakdown(this.document, item);
+            if (breakdown) row.append(breakdown);
+            pushed.append(row);
+          }
+          panel.append(pushed);
+        }
       }
       const composition = find('composition');
       const gate = find('gate');

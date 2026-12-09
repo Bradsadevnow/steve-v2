@@ -426,8 +426,9 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
   onProgress?.({ type: 'appraised', reaction: appraisal.reaction ?? null, intensity: appraisal.intensity ?? null });
   const recalled = searchMemories(queryText, appraisal, vector, affectBefore);
   recordBehaviorEvent(trace, 'recall', { candidates: recalled.candidates, strategy: recalled.strategy, mood: recalled.mood,
+    ...(recalled.delta ? { delta: recalled.delta } : {}),
     primaryReaction: appraisal.reaction, secondaryReaction: appraisal.secondaryReaction, keywords: appraisal.keywords || [],
-    selected: recalled.details, skipped: recalled.skipped });
+    selected: recalled.details, skipped: recalled.skipped, displaced: recalled.displaced });
   const conversationTitle = getConversationTitle(sessionId);
   const { systemPrompt, promptVersion } = buildSystemPrompt({
     anchors,

@@ -2275,3 +2275,36 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   box-shadow: 0 3px 8px #0006; transform: rotate(-0.4deg);
 }
 .daydream-choice-play { margin-top: 6px; align-self: flex-start; }
+
+/* Recall score breakdown (NerdStats turn cards and the turn drawer) */
+.recall-breakdown { grid-column: 1 / -1; display: grid; gap: 4px; margin-top: 3px; }
+.recall-breakdown-bar {
+  display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden;
+  background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.recall-breakdown-seg { min-width: 4px; border-radius: 999px; position: relative; overflow: hidden; }
+.recall-breakdown-seg::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, #ffffff66 50%, transparent 70%);
+  transform: translateX(-120%); animation: recall-breakdown-shine 3.2s ease-in-out infinite;
+}
+.recall-breakdown-seg[data-part="relevance"] { background: linear-gradient(90deg, #7fd4ff, #a8a2ff); box-shadow: 0 0 8px #7fd4ff88; }
+.recall-breakdown-seg[data-part="mood"] { background: linear-gradient(90deg, #ff8fd0, #ff6fae); box-shadow: 0 0 8px #ff8fd088; }
+.recall-breakdown-seg[data-part="feeling"] { background: linear-gradient(90deg, #ffd27a, #ff9f6b); box-shadow: 0 0 8px #ffd27a88; }
+.recall-breakdown-seg[data-part="salience"] { background: linear-gradient(90deg, #b9f4ce, #7be0b0); }
+.recall-breakdown-seg[data-down="true"] { background: repeating-linear-gradient(135deg, #6b5a78, #6b5a78 4px, #4c3f57 4px, #4c3f57 8px); box-shadow: none; }
+.recall-breakdown-sum, .recall-breakdown-words { margin: 0; font-size: .74rem; color: var(--muted); overflow-wrap: anywhere; }
+.recall-breakdown-num, .recall-breakdown-score { color: var(--text); }
+.recall-breakdown-score { color: #ffd2f2; text-shadow: 0 0 8px #ff74c866; }
+.recall-breakdown-factor[data-part="mood"] { color: #ff9fd6; }
+.recall-breakdown-factor[data-part="feeling"] { color: #ffd27a; }
+.recall-breakdown-factor[data-part="salience"] { color: #9fe6bf; }
+.recall-breakdown-factor[data-down="true"] { color: #b9a6c8; }
+.recall-breakdown-cap { color: #ffb38a; }
+.recall-breakdown-move { justify-self: start; padding: 0 7px; border-radius: 999px; font-size: .68rem; background: #ffffff10; color: var(--muted); }
+.recall-breakdown-move[data-dir="up"] { color: #1b1222; background: var(--glitter-gradient); font-weight: 700; }
+.recall-breakdown-move[data-dir="down"] { color: #d8c6e8; background: #6b5a7855; }
+.recall-displaced > summary { cursor: pointer; font-size: .8rem; color: var(--muted); margin-top: 6px; }
+.recall-displaced-item { opacity: .85; border-style: dashed; }
+@keyframes recall-breakdown-shine { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) { .recall-breakdown-seg::after { animation: none; } }

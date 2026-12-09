@@ -121,7 +121,8 @@ export function getBehaviorDetail(id) {
       const withText = items => (items || []).map(item => ({
         ...item, text: (item.kind === 'dream' ? dreamText : factText).get(item.id)?.text,
       }));
-      return { ...event, data: { ...event.data, selected: withText(event.data.selected), skipped: withText(event.data.skipped) } };
+      return { ...event, data: { ...event.data, selected: withText(event.data.selected), skipped: withText(event.data.skipped),
+        ...(Array.isArray(event.data.displaced) ? { displaced: withText(event.data.displaced) } : {}) } };
     }),
     feedback: db.prepare('SELECT * FROM behavior_feedback WHERE turn_id = ? ORDER BY id').all(String(id)).map(serializeFeedback),
   };

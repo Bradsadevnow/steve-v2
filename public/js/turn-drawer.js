@@ -1,4 +1,5 @@
 import { feelingOf } from './sparkle.js';
+import { DISPLACED_REASONS, recallBreakdown } from './recall-breakdown.js';
 
 const title = value => String(value || '').replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase());
 const cueStatus = { queued: 'Queued', playing: 'Playing', played: 'Played', skipped: 'Skipped', interrupted: 'Interrupted' };
@@ -253,13 +254,27 @@ export class TurnDrawer {
         ? `Mood tint · ${recall.mood.feeling || 'off resting'} · ${Math.round(recall.mood.intensity * 100)}% moved, a matching memory counts up to ×${(1 + recall.mood.tilt).toFixed(2)}`
         : 'Mood tint · resting, topic decides', 'subtext'));
     }
+    if (recall.delta) {
+      interpretation.append(this.el('p', `Feeling now · ${recall.delta.feeling} · ${Math.round(recall.delta.strength * 100)}% strong, so memories saved feeling the same way score higher`, 'subtext'));
+    }
     interpretation.append(this.el('p', `${recall.candidates} considered · ${recall.strategy === 'hybrid' ? 'meaning + words' : 'words only'}`, 'subtext'));
     this.body.append(interpretation);
 
-    if (recall.skipped?.length) {
+    if (recall.displaced?.length) {
+      const group = this.el('section', undefined, 'recall-group recall-skipped recall-displaced');
+      group.append(this.el('h3', 'Pushed out by the modifiers', 'field-label'));
+      for (const item of recall.displaced) {
+        group.append(this.memory(item, `#${item.rawRank} on relevance alone · ${DISPLACED_REASONS[item.reason] || title(item.reason)}`));
+      }
+      this.body.append(group);
+    }
+
+    const pushedOut = new Set((recall.displaced || []).map(item => item.id));
+    const notSent = (recall.skipped || []).filter(item => !pushedOut.has(item.id));
+    if (notSent.length) {
       const group = this.el('section', undefined, 'recall-group recall-skipped');
       group.append(this.el('h3', 'Not sent', 'field-label'));
-      for (const item of recall.skipped) group.append(this.memory(item, reasons[item.reason] || title(item.reason)));
+      for (const item of notSent) group.append(this.memory(item, reasons[item.reason] || title(item.reason)));
       this.body.append(group);
     }
   }
@@ -278,6 +293,8 @@ export class TurnDrawer {
     ].filter(Boolean).join(' · ');
     if (item.linkNote) card.append(this.el('p', `This ${item.linkNote}`, 'recall-link-note'));
     else card.append(this.el('p', why, 'subtext'));
+    const breakdown = recallBreakdown(this.document, item);
+    if (breakdown) card.append(breakdown);
     if (reason) card.append(this.el('p', reason, 'recall-reason'));
     return card;
   }

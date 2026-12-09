@@ -1,7 +1,8 @@
 import { AFFECT_BASELINE, EMOTION_KEYS, feelingOf } from './affect.mjs';
 import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, memoryMoods, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
-import { currentReactionId } from './reactions.mjs';
+import fs from 'node:fs';
+import { REACTION_FAMILIES, currentReactionId } from './reactions.mjs';
 
 const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use user want was were what when where which who why will with would you your'.split(' '));
 // Filler that says nothing about a topic: one of these shared with a memory used to count as a topic match,
@@ -13,6 +14,48 @@ for (const word of FILLER_WORDS) STOP_WORDS.add(word);
 /** The words of a text that can count as a topic match. */
 export function terms(text) {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word => !STOP_WORDS.has(word)) || []);
+}
+
+// Plurals fold together for matching: "fighters" finds "fighter".
+const fold = word => (word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+const foldedTerms = text => new Set([...terms(text)].map(fold));
+
+/**
+ * Every number recall is tuned with, in one place. A recall probe run can override any of them with
+ * STEVE_RECALL_TUNING=<file.json> (tools/recall-probe.mjs --tuning); the live Steve uses these.
+ *   fields       points a query word earns for each part of a memory it appears in (added up)
+ *   maxWords     how many of the best-scoring words count toward relevance
+ *   meaning      relevance points for a perfect meaning match (scaled by similarity)
+ *   meaningGate  the meaning score that makes a memory eligible with no shared word
+ *   moodTilt     at full intensity, a perfect match with Steve's mood now multiplies the score by 1 + this
+ *   strongMood   how far from resting counts as fully moved
+ *   feelingTilt  at intensity 5/5, a perfect match with how this message moves him multiplies by 1 + this
+ *   secondaryShare  how much the appraisal's second reaction counts toward that feeling
+ *   emotionCap   the most mood and feeling together can multiply a score by
+ *   salience     a memory saved in a big feeling scores up to this much more
+ *   repetition   the share taken off a memory recalled on the turn just before
+ *   repetitionTurns  over how many turns that penalty fades out
+ */
+export const RECALL_TUNING = Object.freeze(loadTuning({
+  fields: { label: 3, fact: 2, phrases: 1 },
+  maxWords: 5,
+  meaning: 8,
+  meaningGate: 0.42,
+  moodTilt: 1,
+  strongMood: 0.5,
+  feelingTilt: 0.5,
+  secondaryShare: 0.5,
+  emotionCap: 2,
+  salience: 0.15,
+  repetition: 0.3,
+  repetitionTurns: 5,
+}));
+
+function loadTuning(defaults) {
+  const file = process.env.STEVE_RECALL_TUNING;
+  if (!file) return defaults;
+  const override = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return { ...defaults, ...override, fields: { ...defaults.fields, ...(override.fields || {}) } };
 }
 
 function tracesForMemory() {
@@ -27,7 +70,7 @@ function tracesForMemory() {
 
 function recentlyRecalled() {
   const previous = getDb().prepare(`SELECT b.number, json_extract(b.summary_json, '$.recallRefs') AS refs
-    FROM behavior_turns b WHERE b.status = 'committed' ORDER BY b.number DESC LIMIT 5`).all();
+    FROM behavior_turns b WHERE b.status = 'committed' ORDER BY b.number DESC LIMIT ?`).all(RECALL_TUNING.repetitionTurns);
   const recent = new Map();
   for (const [age, turn] of previous.entries()) {
     for (const ref of JSON.parse(turn.refs || '[]')) {
@@ -61,7 +104,7 @@ function describeMemory(row, traceQuery, recent) {
     moods: memoryMoods(row),
     sources: sourceTraces.map(source => ({ id: source.trace_id, number: source.number })),
     recallEligible: !evidence.length || usable.length > 0,
-    lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (5 - last.age) / 5 : 0,
+    lastRecalledTurn: last?.turn ?? null, recentlyUsed: last ? (RECALL_TUNING.repetitionTurns - last.age) / RECALL_TUNING.repetitionTurns : 0,
   };
 }
 
@@ -103,9 +146,10 @@ export function keepEpisode(turnId, title, summary) {
     provenance: 'operator_confirmed', confidence: 1, sourceTurnIds: [row.stimulus_id, row.reply_id] });
 }
 
+const memoryLabel = row => (row.kind === 'episode' ? row.category : row.key.replaceAll('_', ' '));
+
 function memoryText(row) {
-  const label = row.kind === 'episode' ? row.category : row.key.replaceAll('_', ' ');
-  return `${label}. ${row.fact}`;
+  return `${memoryLabel(row)}. ${row.fact}`;
 }
 
 let indexing = null;
@@ -138,21 +182,22 @@ export async function prepareMemoryQuery(queryText) {
   return embedMemoryText(queryText.slice(0, 1200));
 }
 
-// Recall is one search, tinted by mood, then a short hop along approved links:
-// - Every memory is scored on topic alone: shared words, the appraisal's search phrases, and meaning.
-//   Only memories with some topic match can come back. Mood never brings up an unrelated memory.
-// - Steve's mood then tints that score. A memory saved in a mood that leans the same way as his
-//   mood now (same emotions above or below resting) scores higher. The tint scales with how far he
-//   is from resting: calm, topic decides; strongly moved, a matching memory can count up to double.
-// - A memory saved in a big feeling sticks a little better (up to +15%).
+// Recall is one search, scored as relevance × emotion × salience × repetition, then a short hop along approved links:
+// - Relevance: each word of Brad's message, the appraisal's search phrases and its situation earns points for every
+//   part of a memory it appears in (label 3 + fact 2 + the search phrases saved with it 1), best words counted, plus
+//   meaning. Only a memory sharing a word of the message or search phrases with its label or fact, or close enough
+//   in meaning, is eligible. Nothing below can make an unrelated memory eligible.
+// - Emotion: his mood now (a memory saved in a mood leaning the same way scores higher, more so the more moved he
+//   is) times how this message is moving him (the appraisal's reactions, predicted and never applied here; his
+//   mood changes once, after the reply). Together capped, so feelings shade the topic and never drown it.
+// - Salience: a memory saved in a big feeling sticks a little better.
+// - Repetition: a memory recalled on the last few turns is taken down a share that fades.
 // - Up to 8 come back by score, then up to 2 joined by an approved link to one already picked.
-// Recalled text goes into this one reply's prompt only. Nothing recalled is saved again.
+// Each pick records its full breakdown and its rank on relevance alone, and the record lists what the modifiers
+// pushed out. Recalled text goes into this one reply's prompt only. Nothing recalled is saved again.
 export const RECALL_SLOTS = { topic: 8, linked: 2 };
-// At full intensity, a perfect mood match multiplies a memory's topic score by 1 + MOOD_TILT.
-export const MOOD_TILT = 1;
-// How far from resting counts as fully moved (straight-line distance across the six emotions).
-const STRONG_MOOD = 0.5;
-const SALIENCE_BONUS = 0.15;
+export const MOOD_TILT = RECALL_TUNING.moodTilt;
+const STRONG_MOOD = RECALL_TUNING.strongMood;
 const LINK_ORDER = { explains: 0, context_for: 1, related: 2 };
 // How the linked memory relates to the one that came up, depending on which end of the link it is.
 const LINK_PHRASE = {
@@ -162,7 +207,6 @@ const LINK_PHRASE = {
 };
 const clip = (text, length = 90) => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text);
 export const RECALL_TOKEN_BUDGET = 2500;
-const MEANING_THRESHOLD = 0.42;
 
 /** A mood as its lean away from resting, one number per emotion. Null when there is no usable mood. */
 function moodLean(state) {
@@ -198,6 +242,23 @@ export function bestMoodMatch(currentLean, memory) {
   return Math.max(0, ...stamps.map(stamp => moodMatch(currentLean, stamp)));
 }
 
+/**
+ * How this message is moving Steve, predicted from the appraisal before he replies: the direction his emotions
+ * are pushed by its two reactions (the second counting less) and how hard (its intensity out of 5).
+ * Null when the appraisal gave no reaction. Nothing is applied to his mood here.
+ */
+export function feelingDelta(appraisal) {
+  const family = id => REACTION_FAMILIES.find(entry => entry.id === currentReactionId(String(id || '').split('.')[0]));
+  const primary = family(appraisal?.reaction);
+  if (!primary) return null;
+  const secondary = family(appraisal?.secondaryReaction);
+  const lean = EMOTION_KEYS.map(key => (primary.influence[key] || 0)
+    + RECALL_TUNING.secondaryShare * (secondary && secondary !== primary ? secondary.influence[key] || 0 : 0));
+  const intensity = Number(appraisal.intensity);
+  const strength = Math.max(0, Math.min(1, (Number.isFinite(intensity) ? intensity : 3) / 5));
+  return { lean, strength, feeling: [primary.id, ...(secondary && secondary !== primary ? [secondary.id] : [])].join(', ') };
+}
+
 export function searchMemories(queryText, appraisal, vector = null, currentAffect = null) {
   const query = terms(queryText);
   // The appraisal's search phrases and its short read of the situation both point at the topic.
@@ -211,28 +272,54 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
       JOIN ltm_facts f ON f.id = v.memory_id WHERE f.generation = 2 AND f.status = 'active' AND v.model = ?`)
     .all(vector, EMBEDDING_VERSION).map(row => [row.memory_id, row.distance])) : new Map();
   const tint = moodTint(currentAffect);
+  const delta = feelingDelta(appraisal);
+  const T = RECALL_TUNING;
+  const queryWords = new Set([...query].map(fold));
+  const lookFor = new Set([...queryWords, ...[...keywords].map(fold)]);
+  const gateWords = new Set([...queryWords, ...[...searchPhrases].map(fold)]);
   const candidates = [];
   const eligible = new Map();
   for (const memory of listMemoryLibrary()) {
     if (!memory.recallEligible) continue;
     eligible.set(memory.id, memory);
-    const words = [...terms(memoryText(memory))];
-    const matchedWords = [...new Set(words.filter(word => query.has(word) || keywords.has(word)))];
-    const matches = words.filter(word => query.has(word)).length;
-    const keywordMatches = words.filter(word => keywords.has(word)).length;
-    const topicWord = words.some(word => query.has(word) || searchPhrases.has(word));
+    const label = foldedTerms(memoryLabel(memory));
+    const fact = foldedTerms(memory.fact);
+    const phrases = foldedTerms(memory.keywords.join(' '));
+    // The gate is unchanged: a word of the message or search phrases in the label or fact, or close in meaning.
+    const topicWord = [...gateWords].some(word => label.has(word) || fact.has(word));
     const distance = distances.get(memory.id);
     const similarity = Number.isFinite(distance) ? Math.max(0, 1 - distance) : null;
-    if (!(topicWord || similarity >= MEANING_THRESHOLD)) continue;
-    const relevance = Math.min(matches, 5) + Math.min(keywordMatches, 4) * 1.25 + (similarity || 0) * 3;
-    // A merged memory matches by whichever of its mood stamps leans most like Steve's mood now.
+    if (!(topicWord || similarity >= T.meaningGate)) continue;
+    const words = [...lookFor].map(word => {
+      const parts = [label.has(word) && 'label', fact.has(word) && 'fact', phrases.has(word) && 'phrases'].filter(Boolean);
+      return { word, parts, points: parts.reduce((sum, part) => sum + T.fields[part], 0) };
+    }).filter(word => word.points > 0).sort((a, b) => b.points - a.points);
+    const counted = words.slice(0, T.maxWords);
+    const wordPoints = counted.reduce((sum, word) => sum + word.points, 0);
+    const meaningPoints = (similarity || 0) * T.meaning;
+    const relevance = wordPoints + meaningPoints;
+    // A merged memory matches by whichever of its mood stamps leans most like the mood (or feeling) it is held to.
     const match = bestMoodMatch(tint.lean, memory);
+    const feelingMatch = delta ? bestMoodMatch(delta.lean, memory) : 0;
+    const mood = 1 + tint.tilt * match;
+    const feeling = 1 + T.feelingTilt * (delta?.strength || 0) * feelingMatch;
+    const emotion = Math.min(T.emotionCap, mood * feeling);
     const memoryLean = moodLean(memory.affect);
-    const salience = memoryLean ? Math.min(1, size(memoryLean) / STRONG_MOOD) : 0;
-    const score = relevance * (1 + tint.tilt * match) * (1 + SALIENCE_BONUS * salience) - memory.recentlyUsed * 1.25;
-    candidates.push({ memory, matches, keywordMatches, similarity, matchedWords, relevance, moodMatch: match, score });
+    const salience = 1 + T.salience * (memoryLean ? Math.min(1, size(memoryLean) / STRONG_MOOD) : 0);
+    const repetition = 1 - T.repetition * memory.recentlyUsed;
+    const score = relevance * emotion * salience * repetition;
+    const textWords = [...lookFor].filter(word => label.has(word) || fact.has(word));
+    candidates.push({ memory, similarity, relevance, moodMatch: match, feelingMatch, score,
+      matches: textWords.filter(word => queryWords.has(word)).length,
+      keywordMatches: textWords.filter(word => !queryWords.has(word)).length,
+      matchedWords: words.map(word => word.word),
+      breakdown: { words: counted, wordPoints, meaningPoints, relevance, mood, feeling, emotion, salience, repetition, score } });
   }
-  candidates.sort((a, b) => b.score - a.score || b.memory.date.localeCompare(a.memory.date) || b.memory.id - a.memory.id);
+  const newest = (a, b) => b.memory.date.localeCompare(a.memory.date) || b.memory.id - a.memory.id;
+  // Rank on relevance alone first, so each pick can show how far the modifiers moved it.
+  [...candidates].sort((a, b) => b.relevance - a.relevance || newest(a, b)).forEach((item, index) => { item.rawRank = index + 1; });
+  candidates.sort((a, b) => b.score - a.score || newest(a, b));
+  candidates.forEach((item, index) => { item.scoreRank = index + 1; });
 
   const included = new Set();
   const sourceTurns = new Set();
@@ -294,12 +381,26 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
   const found = pick();
   const selected = [...found, ...pickLinked(found)];
   const round = (value, digits = 2) => Number(value.toFixed(digits));
-  const explain = ({ memory, matches, keywordMatches, similarity, matchedWords, relevance, moodMatch: match, score, via, linkNote }) => ({
+  const roundBreakdown = breakdown => breakdown && ({
+    words: breakdown.words.map(word => ({ ...word })), wordPoints: round(breakdown.wordPoints), meaningPoints: round(breakdown.meaningPoints),
+    relevance: round(breakdown.relevance), mood: round(breakdown.mood), feeling: round(breakdown.feeling), emotion: round(breakdown.emotion),
+    salience: round(breakdown.salience), repetition: round(breakdown.repetition), score: round(breakdown.score),
+  });
+  const explain = ({ memory, matches, keywordMatches, similarity, matchedWords, relevance, moodMatch: match, feelingMatch, score, via, linkNote, breakdown, rawRank }) => ({
     id: memory.id, kind: memory.kind, matches, keywordMatches, matchedWords: matchedWords.slice(0, 8),
     similarity: similarity === null ? null : round(similarity, 3), relevance: round(relevance), moodMatch: round(match),
+    ...(feelingMatch !== undefined ? { feelingMatch: round(feelingMatch) } : {}),
     score: round(score), reactions: memory.reactions, recentlyUsed: memory.recentlyUsed > 0,
+    ...(rawRank ? { rawRank } : {}), ...(breakdown ? { breakdown: roundBreakdown(breakdown) } : {}),
     ...(feelingOf(memory.affect) ? { feeling: feelingOf(memory.affect) } : {}), ...(via ? { via, linkNote } : {}),
   });
+  // What the modifiers pushed out: memories in the top slots on relevance alone that did not come back, and why.
+  const displaced = candidates.filter(item => item.rawRank <= RECALL_SLOTS.topic && !included.has(item.memory.id))
+    .sort((a, b) => a.rawRank - b.rawRank).map(item => ({
+      ...explain(item), injected: false,
+      reason: blocked.get(item.memory.id) || (item.scoreRank <= RECALL_SLOTS.topic ? 'variety'
+        : item.breakdown.repetition < 1 ? 'repetition' : 'feelings'),
+    }));
   const skipped = candidates.filter(item => !included.has(item.memory.id)).slice(0, 6).map(item => ({
     ...explain(item), injected: false, reason: blocked.get(item.memory.id) || 'slots',
   }));
@@ -310,7 +411,9 @@ export function searchMemories(queryText, appraisal, vector = null, currentAffec
       ...(item.linkNote ? { linkNote: item.linkNote } : {}) })),
     strategy: distances.size ? 'hybrid' : 'keywords',
     mood: { intensity: tint.intensity, tilt: tint.tilt, ...(feelingOf(currentAffect) ? { feeling: feelingOf(currentAffect) } : {}) },
-    details: selected.map(item => ({ ...explain(item), bucket: item.bucket, injected: true })),
+    ...(delta ? { delta: { feeling: delta.feeling, strength: round(delta.strength) } } : {}),
+    details: selected.map((item, index) => ({ ...explain(item), bucket: item.bucket, injected: true, ...(item.bucket === 'topic' ? { rank: index + 1 } : {}) })),
     skipped,
+    displaced,
   };
 }
