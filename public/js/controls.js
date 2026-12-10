@@ -452,6 +452,11 @@ const turnDrawer = new TurnDrawer(document, {
 const memoryGraph = new MemoryGraph(document, {
   renderDetails: renderMemoryDetails,
   reload: () => reloadMemory(),
+  // A moon's card can jump to the same dream in Dreams & Imagination.
+  openDream: id => {
+    document.querySelector('[data-view="imagination"]')?.click();
+    dreams.showDream(id);
+  },
 });
 // A review can start a consolidation run on its own, so the Consolidation card checks in after each one.
 const memoryConversations = new MemoryConversations(document, {

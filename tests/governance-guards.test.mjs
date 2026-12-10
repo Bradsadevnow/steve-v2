@@ -878,6 +878,14 @@ test('a dream made from memories alone uses the dream writer and hangs exactly a
   const [moon] = consolidation.listDreamMoons().filter(item => item.id === dream.id);
   assert.equal(moon.source, 'exact');
   assert.deepEqual(moon.memoryIds, [cake, glaze], 'the moon hangs by exactly the memories it was made from');
+  assert.deepEqual([moon.origin, moon.motifs, moon.model], [{ kind: 'memories' }, ['glaze'], 'fixture-model'], 'the moon carries what the Dreams tab shows');
+  const imagination = await load('imagination');
+  imagination.applyAisfMutations('CREATE(artifact, The Glaze Treaty)', { source: 'test' });
+  imagination.applyAisfMutations('CREATE(place, Soup Kitchen)', { source: 'test' });
+  const named = await consolidation.writeMemoryDream([cake, glaze], config);
+  const [namedMoon] = consolidation.listDreamMoons().filter(item => item.id === named.id);
+  assert.deepEqual(namedMoon.pieces.map(piece => [piece.type, piece.name]), [['artifact', 'The Glaze Treaty']],
+    'a dream his world never recorded shows the pieces its story names, and only those');
   assert.equal(memory.getDb().prepare('SELECT count(*) n FROM dream_shows').get()?.n ?? 0, 0, 'no show is made');
   const { getDreamConsole } = await load('dream-preview');
   const listed = getDreamConsole().dreams.find(item => item.id === dream.id);

@@ -11,7 +11,7 @@ import { BehaviorControls, moodRibbon, movementStats, movePattern, peakOverlap }
 import { DreamControls } from '../public/js/dream-controls.js';
 import { TurnDrawer } from '../public/js/turn-drawer.js';
 import { Bedtime, stepOutcome, wakeSummary } from '../public/js/bedtime.js';
-import { MemoryGraph, dreamFeeling, feelingThreads, linksOf, memoryFeelings, memoryLabel, moonTarget, seedPosition, stepLayout } from '../public/js/memory-graph.js';
+import { MOON_GAP, MemoryGraph, dreamFeeling, feelingThreads, linksOf, memoryFeelings, memoryLabel, moonTarget, seedPosition, spreadMoons, stepLayout } from '../public/js/memory-graph.js';
 import { MemoryConversations, appendMemoryEvidence } from '../public/js/memory-conversations.js';
 import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel.js';
 import { IdentityPanel } from '../public/js/identity-panel.js';
@@ -508,17 +508,22 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
     const chips = find(popup, node => node.className === 'memory-popup-reactions').children;
     assert.deepEqual(chips.map(chip => chip.textContent), ['Sad', 'Curious'], 'the card shows what Steve felt');
     const legend = () => get('memory-reaction-legend').children.map(item => item.children[0]);
-    assert.deepEqual(legend().map(chip => chip.textContent), ['🔗 explains 1', '🔗 context for 1', 'Sad 2', 'Amused 1', 'Curious 1'],
-      'link-type chips come first, then feelings');
+    assert.deepEqual(legend().map(chip => chip.textContent), ['🏷️ Labels', '🔗 explains 1', '🔗 context for 1', 'Sad 2', 'Amused 1', 'Curious 1'],
+      'the labels switch, then link-type chips, then feelings');
     legend()[0].listeners.click();
+    assert.equal(graph.showLabels, false, 'labels can be switched off');
+    assert.equal(legend()[0]['aria-pressed'], 'false');
+    legend()[0].listeners.click();
+    assert.equal(graph.showLabels, true, 'and back on');
+    legend()[1].listeners.click();
     assert.ok(graph.hiddenRelations.has('explains'), 'a link-type chip hides that kind of link');
-    legend()[0].listeners.click();
+    legend()[1].listeners.click();
     assert.equal(graph.hiddenRelations.size, 0, 'and shows it again');
     chips[0].listeners.click();
     assert.equal(graph.reactionFocus, 'sad');
     assert.equal(graph.selected, null, 'choosing a reaction lights up its memories instead of one card');
     assert.equal(get('memory-popup').hidden, true);
-    assert.equal(get('memory-reaction-legend').children[0].children[0]['aria-pressed'], 'true');
+    assert.equal(get('memory-reaction-legend').children[1].children[0]['aria-pressed'], 'true');
     graph.select(15);
     assert.equal(graph.reactionFocus, null, 'choosing a star clears the reaction');
 
@@ -562,7 +567,14 @@ test('dreams hang in the sky as moons among their memories, with a card that pla
     const spot = moonTarget([1, 2], new Map([[1, { x: 0, y: 0 }], [2, { x: 100, y: 40 }]]));
     assert.equal(spot.x, 50);
     assert.ok(spot.y < -30, 'the moon floats above its memories');
-    assert.equal(get('memory-reaction-legend').children[0].children[0].textContent, '🌙 Dreams 1');
+    // Dreams from similar memories land on the same spot; they spread until no two overlap, moving as little as needed.
+    const crowd = spreadMoons(Array.from({ length: 6 }, () => ({ x: 0, y: 0 })));
+    for (let i = 0; i < crowd.length; i++) for (let j = i + 1; j < crowd.length; j++) {
+      assert.ok(Math.abs(crowd[i].x - crowd[j].x) >= MOON_GAP.x - 0.01 || Math.abs(crowd[i].y - crowd[j].y) >= MOON_GAP.y - 0.01,
+        `moons ${i} and ${j} overlap`);
+    }
+    assert.deepEqual(spreadMoons([{ x: 0, y: 0 }, { x: 500, y: 0 }]), [{ x: 0, y: 0 }, { x: 500, y: 0 }], 'moons already apart stay put');
+    assert.equal(get('memory-reaction-legend').children[1].children[0].textContent, '🌙 Dreams 1');
 
     graph.selectDream(8);
     const popup = get('memory-popup');
@@ -579,12 +591,32 @@ test('dreams hang in the sky as moons among their memories, with a card that pla
     assert.equal(graph.selected, 2, 'a memory in the dream card opens that star');
     assert.equal(graph.selectedDream, null);
 
+    // The card opens up to everything the Dreams tab shows, and can jump there.
+    const opened = [];
+    graph.openDream = id => opened.push(id);
+    Object.assign(dreams[0], { motifs: ['receipts', 'hold music'], model: 'gpt-test', turnCount: 4, origin: { kind: 'memories' },
+      pieces: [{ id: 3, type: 'character', name: 'The Auditor', anchorUrl: '' }, { id: 4, type: 'place', name: 'Fee Desk', anchorUrl: '/a/4' }] });
+    graph.setLibrary({ items: all, all, recallWindow: 50, dreams });
     graph.selectDream(8);
-    get('memory-reaction-legend').children[0].children[0].listeners.click();
+    assert.ok(!find(popup, node => node.className === 'memory-dream-full'), 'the card starts small');
+    find(popup, node => node.className === 'memory-popup-expand').listeners.click();
+    assert.equal(graph.dreamExpanded, true);
+    assert.equal(find(popup, node => node.className === 'memory-dream-meta').textContent, 'Dreamed from memories · 4 messages · gpt-test');
+    assert.equal(find(popup, node => node.className === 'memory-dream-full').textContent, dreams[0].summary, 'the whole story, no clipping');
+    assert.deepEqual(find(popup, node => node.className === 'memory-dream-motifs').children.map(motif => motif.textContent), ['receipts', 'hold music']);
+    const pieceNames = find(popup, node => node.className === 'memory-dream-piece-grid').children.map(card => card.children.at(-1).textContent);
+    assert.deepEqual(pieceNames, ['The Auditor', 'Fee Desk']);
+    find(popup, node => node.textContent === 'Open in Dreams & Imagination ↗').listeners.click();
+    assert.deepEqual(opened, [8]);
+    find(popup, node => node.className === 'memory-popup-expand').listeners.click();
+    assert.ok(!find(popup, node => node.className === 'memory-dream-full'), 'and folds back up');
+
+    graph.selectDream(8);
+    get('memory-reaction-legend').children[1].children[0].listeners.click();
     assert.equal(graph.showDreams, false, 'the moons can be hidden');
     assert.equal(graph.selectedDream, null, 'hiding them closes the dream card');
     assert.equal(graph.dreamAt({ x: 0, y: 0 }), null);
-    get('memory-reaction-legend').children[0].children[0].listeners.click();
+    get('memory-reaction-legend').children[1].children[0].listeners.click();
     assert.equal(graph.showDreams, true);
 
     graph.time = 5;

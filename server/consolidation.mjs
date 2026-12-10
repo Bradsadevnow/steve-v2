@@ -401,8 +401,11 @@ export function listDreamMoons({ db = getDb() } = {}) {
     WHERE f.status = 'active' AND e.turn_id IN (SELECT value FROM json_each(?)) ORDER BY e.memory_id`);
   const hasShows = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dream_shows'`).get();
   const ready = hasShows ? db.prepare(`SELECT id FROM dream_shows WHERE dream_id = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`) : null;
+  const latestShow = hasShows ? db.prepare('SELECT id, status FROM dream_shows WHERE dream_id = ? ORDER BY id DESC LIMIT 1') : null;
+  const pieces = dreamPieces(db);
   let facts = null;
-  return db.prepare('SELECT id, title, summary, created_at, source_turn_ids, memory_ids_json FROM dreams ORDER BY id').all().map(row => {
+  return db.prepare(`SELECT id, title, summary, created_at, source_turn_ids, memory_ids_json, motifs_json, model, turn_count,
+    consolidation_run_id, source_exchange_id, tags_json FROM dreams ORDER BY id`).all().map(row => {
     const madeFrom = row.memory_ids_json ? parseList(row.memory_ids_json) : null;
     let memoryIds = madeFrom ?? fromRuns.get(row.id) ?? traced.all(JSON.stringify(parseList(row.source_turn_ids))).map(item => item.id);
     let source = madeFrom || fromRuns.has(row.id) ? 'exact' : 'traced';
@@ -424,8 +427,40 @@ export function listDreamMoons({ db = getDb() } = {}) {
       memoryIds,
       source,
       showId: ready?.get(row.id)?.id ?? null,
+      // The rest of what the Dreams tab shows, so the moon's card can show it too (Brad, 2026-12-10).
+      motifs: [].concat(parse(row.motifs_json, []) ?? []).filter(motif => typeof motif === 'string'),
+      model: row.model || null,
+      turnCount: Number(row.turn_count) || 0,
+      origin: madeFrom ? { kind: 'memories' } : row.consolidation_run_id ? { kind: 'run', id: row.consolidation_run_id }
+        : row.source_exchange_id ? { kind: 'conversation', id: row.source_exchange_id }
+          : String(row.tags_json || '').includes('"daydream"') ? { kind: 'daydream' } : null,
+      show: latestShow?.get(row.id) ?? null,
+      pieces: pieces(row.id, `${row.title || ''} ${row.summary}`),
     };
   });
+}
+
+/**
+ * The imagination pieces in each dream: the ones his world recorded for it, or, for a dream his world never
+ * recorded, the ones whose names its story mentions. Read only; returns a lookup (dreamId, text) => pieces.
+ */
+function dreamPieces(db) {
+  const known = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('imagination_nodes', 'imagination_dream_nodes')`).all();
+  if (known.length < 2) return () => [];
+  const nodes = db.prepare('SELECT id, type, name, anchor_image FROM imagination_nodes ORDER BY id').all();
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const recorded = new Map();
+  for (const row of db.prepare('SELECT dream_id, node_id FROM imagination_dream_nodes ORDER BY dream_id, node_id').all()) {
+    if (!recorded.has(row.dream_id)) recorded.set(row.dream_id, new Set());
+    recorded.get(row.dream_id).add(row.node_id);
+  }
+  const card = node => ({ id: node.id, type: node.type, name: node.name, anchorUrl: node.anchor_image || '' });
+  return (dreamId, text) => {
+    const ids = recorded.get(dreamId);
+    if (ids) return [...ids].map(id => byId.get(id)).filter(Boolean).map(card);
+    const story = text.toLowerCase();
+    return nodes.filter(node => node.name.length >= 4 && story.includes(node.name.toLowerCase())).slice(0, 12).map(card);
+  };
 }
 
 const DREAM_ECHOES = 6;

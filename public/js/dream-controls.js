@@ -134,6 +134,18 @@ export class DreamControls {
     return node;
   }
 
+  /** Chooses a dream from elsewhere (a moon's card), as if it were clicked in the list, and brings it into view. */
+  showDream(id) {
+    // Before the Dreams tab has loaded, the choice waits and is picked up by its first render.
+    this.dreamId = id;
+    const dream = this.state?.dreams?.find(item => item.id === id);
+    if (!dream) return false;
+    this.render();
+    this.onSelectDream?.(dream);
+    this.selected?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    return true;
+  }
+
   render() {
     const { dreams, shows = [], playing } = this.state;
     const status = this.statusText();
