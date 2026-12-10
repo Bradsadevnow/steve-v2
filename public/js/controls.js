@@ -16,6 +16,7 @@ import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
+import { ChatShots, SHOT_MARKER } from './chat-shots.js';
 import { applyMoodTint, chatMascot, ChatStage, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel, sparkleMotion, sparkleOrigin, sparklePage } from './sparkle.js';
 
@@ -105,6 +106,11 @@ const pressureMeter = document.getElementById('pressure-meter');
 const pressureDetail = document.getElementById('pressure-detail');
 const pressureFill = document.getElementById('pressure-fill');
 const pressureCat = document.getElementById('pressure-cat');
+// Screenshots for Steve: paste or drop one into Chat, or 📸 to grab a frame from a shared window.
+const shots = new ChatShots(document, {
+  input: chatInput, dropZone: chatInput.closest?.('.chat-panel'), tray: document.getElementById('shot-tray'),
+  captureButton: document.getElementById('shot-btn'), onChange: () => syncChatAvailability?.(),
+});
 // The stage can sit behind the chat for one-screen demos (off, behind, or peek with the chat in the lower third).
 const chatStageHolder = document.getElementById('chat-stage');
 if (chatStageHolder) {
@@ -775,6 +781,16 @@ function renderChat(turns = []) {
     const body = document.createElement('div');
     body.className = 'chat-body';
     body.textContent = String(t.content || '');
+    // A screenshot shared from this page shows as a thumbnail; the saved turn only keeps its marker.
+    const thumb = t.role === 'user' && String(t.content || '').startsWith(SHOT_MARKER) ? shots.thumbnailFor(t.content) : null;
+    if (thumb) {
+      body.textContent = String(t.content).slice(SHOT_MARKER.length).trim();
+      const img = document.createElement('img');
+      img.className = 'chat-shot';
+      img.src = thumb;
+      img.alt = 'Screenshot you shared';
+      body.prepend(img);
+    }
 
     bubble.append(head, body);
     const turnReceipts = t.role === 'assistant' && t.trace_number != null ? tools.receiptsForTurn(t.trace_number) : [];
@@ -1239,7 +1255,9 @@ async function sendChat({ openingContextId, retry } = {}) {
   const isOpening = retry?.isOpening ?? (openingContextId !== undefined);
   const message = retry?.message ?? chatInput.value.trim();
   const speaker = retry?.speaker ?? (speakerInput.value.trim() || 'Brad');
-  if (!isOpening && !message) return;
+  // A screenshot can be the whole message.
+  const image = !retry && !isOpening ? shots.take(message) : null;
+  if (!isOpening && !message && !image) return;
   const effort = thinkingEffort.value || 'none';
   const thinking = effort !== 'none';
 
@@ -1267,6 +1285,13 @@ async function sendChat({ openingContextId, retry } = {}) {
   liveUserLabel.textContent = 'You';
   liveUserBubble.hidden = isOpening;
   liveUser.textContent = isOpening ? '' : message;
+  if (image) {
+    const img = document.createElement('img');
+    img.className = 'chat-shot';
+    img.src = image.data;
+    img.alt = 'Screenshot you shared';
+    liveUser.prepend(img);
+  }
   liveLabel.textContent = thinking ? 'Steve · thinking…' : 'Steve · replying…';
   chatLive.hidden = false;
   chatLive.setAttribute('aria-busy', 'true');
@@ -1279,6 +1304,7 @@ async function sendChat({ openingContextId, retry } = {}) {
       body: JSON.stringify({
         ...(retry ? { retry_id: retry.id, speaker }
           : isOpening ? { opening_context_id: openingContextId } : { message, speaker }),
+        ...(image && { image }),
         thinking_effort: effort,
         stream: true,
       }),
@@ -1321,6 +1347,7 @@ async function sendChat({ openingContextId, retry } = {}) {
     if (!res.ok || !data.ok) {
       chatError.textContent = data.error || 'Chat turn returned an error.';
       chatStatus.textContent = 'Error';
+      shots.restore(image);
       if (data.retryable && data.traceId) failedChat = { id: data.traceId, message, speaker, isOpening };
     } else {
       if (!isOpening && chatInput.value.trim() === message) chatInput.value = '';
@@ -1331,6 +1358,7 @@ async function sendChat({ openingContextId, retry } = {}) {
   } catch (err) {
     chatError.textContent = String(err);
     chatStatus.textContent = 'Error';
+    shots.restore(image);
   } finally {
     chatInFlight = false;
     flushPreview();

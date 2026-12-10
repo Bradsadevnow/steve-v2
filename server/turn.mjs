@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { getModelFacingCatalog, resolveModelPose } from './poses.mjs';
 import { callOpenAiChat, callOpenAiThinking, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { readShot, shotTokens, shotTurnText, withShot } from './screenshot.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import { SPEECH_TAGS, spokenWithTags, stripSpeechTags } from './voice-stream.mjs';
 import {
@@ -335,10 +336,14 @@ export async function runGovernedTurn({
   signal,
   retryId,
   gestureVariant,
+  image,
 }) {
+  let shot = null;
+  try { shot = readShot(image); } catch (error) { return { ok: false, error: error.message }; }
   const rehearsalCatalog = gestureVariant === undefined ? null : rehearsalGestureCatalog(gestureVariant);
   const isRetry = retryId !== undefined;
-  const operatorText = String(message || '').trim();
+  // A screenshot can be the whole message: Brad often opens a conversation with a meme or a post.
+  const operatorText = shot ? shotTurnText(message) : String(message || '').trim();
   if (!isRetry && openingContextId === undefined && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
   if (thinkingEffort !== undefined && !THINKING_EFFORTS.includes(thinkingEffort)) {
     return { ok: false, error: 'Choose a valid Thinking level.' };
@@ -361,14 +366,15 @@ export async function runGovernedTurn({
     onTurnStarted?.(trace.id);
     onProgress?.({ type: 'turn_started', id: trace.id, attemptId: trace.attemptId, number: trace.number });
     return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
-      applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog });
+      applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog,
+      shot: isOpening ? null : shot });
   } catch (error) {
     interruptBehaviorTurn(trace, Boolean(signal?.aborted), signal?.aborted ? 'Reply was interrupted.' : 'Turn failed before commit.');
     throw error;
   }
 }
 
-async function runAttempt({ trace, started, activity, sessionId, speaker, userText, applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog }) {
+async function runAttempt({ trace, started, activity, sessionId, speaker, userText, applyPoseFn, playPerformance, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, rehearsalCatalog, shot = null }) {
   const isOpening = trace.trigger === 'activity_opening';
 
   const cfg = getLlmConfig();
@@ -445,7 +451,12 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     conversationTitle,
   });
 
-  const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
+  // The screenshot rides only on this reply call: the quick appraisal and a tool's follow-up go without it,
+  // so each one is paid for once, and later turns only see the text it left behind.
+  const messages = withShot([{ role: 'system', content: systemPrompt }, ...activeMessages], shot,
+    { openAi: Boolean(openAi), responses: summaryMode, speaker });
+  if (shot) recordBehaviorEvent(trace, 'screenshot', { width: shot.width, height: shot.height, seen: Boolean(openAi),
+    tokens: openAi ? shotTokens(shot.width, shot.height) : 0 });
   lastPrompt = {
     systemPrompt, promptVersion, at: new Date().toISOString(), activity: activity.label,
     historyMessages: activeMessages.length, recalled: recalled.memories.length,

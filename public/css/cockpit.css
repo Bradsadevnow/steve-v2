@@ -477,7 +477,7 @@ main#workspace[data-view="chat"] { width: min(100% - 48px, 1230px); }
 }
 .composer > * { width: min(100%, var(--reading-width)); margin-inline: auto; }
 .chat-input-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px;
   padding: 5px; border: 1px solid var(--border); border-radius: 15px; background: var(--well);
 }
 .chat-input-row:focus-within { border-color: #986ca6; }
@@ -2929,3 +2929,18 @@ body::before {
   -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%); mask-image: linear-gradient(180deg, transparent, #000 22%);
 }
 @media (prefers-reduced-motion: reduce) { .chat-stage-frame { animation: none; } }
+
+/* ---- Screenshots for Steve (2026-12-10) ------------------------------------------------------------------ */
+.shot-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.shot-chip { position: relative; border-radius: 12px; padding: 3px; background: var(--glitter-gradient); box-shadow: 0 0 14px rgb(255 140 210 / .4); }
+.shot-chip img { display: block; max-width: 150px; max-height: 90px; border-radius: 9px; }
+:root:not([data-sparkle="off"]) .shot-chip { animation: shot-pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
+@keyframes shot-pop { from { transform: scale(.6) rotate(-6deg); opacity: 0; } }
+.shot-watching { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid #ff9fdc88; border-radius: 999px; background: rgb(40 20 50 / .7); color: #ffd8ef; font: 700 .78rem/1.2 var(--label); }
+.shot-remove { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: #2a1736; color: #ffd8ef; font-size: .7rem; line-height: 22px; cursor: pointer; }
+.shot-chip .shot-remove { position: absolute; top: -7px; right: -7px; box-shadow: 0 0 0 2px #ff9fdc; }
+.shot-btn { font-size: 1rem; line-height: 1; padding-inline: 8px; }
+.shot-btn.is-watching { border-color: #ff9fdc; box-shadow: 0 0 10px rgb(255 140 210 / .55); }
+.chat-panel.is-dropping .chat-scroll { outline: 2px dashed #ff9fdc; outline-offset: -10px; }
+.chat-shot { display: block; max-width: min(100%, 320px); max-height: 240px; margin-bottom: 6px; border-radius: 10px; border: 1px solid #ffffff22; }
+@media (prefers-reduced-motion: reduce) { .shot-chip { animation: none; } }
