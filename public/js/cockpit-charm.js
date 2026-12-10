@@ -108,7 +108,10 @@ export function newIds(before, now) {
   return now.filter(id => !before.has(id));
 }
 
-export const STAGE_MODES = ['off', 'behind', 'peek'];
+// One stage layout (Brad, 2026-12-10): the stage on top, the chat tucked into the lower third. It was called Peek;
+// the full-height "behind" layout is gone, and either old saved choice opens as Stage.
+export const STAGE_MODES = ['off', 'stage'];
+const OLD_STAGE_MODES = { behind: 'stage', peek: 'stage' };
 const STAGE_MODE_KEY = 'steve.chat.stage';
 
 /**
@@ -121,6 +124,7 @@ export class ChatStage {
     let saved = 'off';
     try { saved = storage?.getItem(STAGE_MODE_KEY) || 'off'; } catch { /* first visit */ }
     for (const button of buttons) button.addEventListener('click', () => this.set(button.dataset.stageMode));
+    saved = OLD_STAGE_MODES[saved] || saved;
     this.set(STAGE_MODES.includes(saved) ? saved : 'off', { save: false });
   }
 
@@ -129,7 +133,6 @@ export class ChatStage {
     this.mode = mode;
     for (const button of this.buttons) button.setAttribute('aria-pressed', String(button.dataset.stageMode === mode));
     this.panel.classList.toggle('has-stage', mode !== 'off');
-    this.panel.classList.toggle('stage-peek', mode === 'peek');
     this.holder.hidden = mode === 'off';
     if (mode === 'off') {
       this.holder.innerHTML = '';

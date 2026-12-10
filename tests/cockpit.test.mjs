@@ -1611,14 +1611,14 @@ test('cockpit charm: his mood tints the art, the token cat gets sleepy, new memo
   assert.match(empty.children.find(child => child.className === 'chat-mascot-peek').innerHTML, /mascot-ear-left/);
 });
 
-test('the stage behind the chat exists only while shown, and remembers off, behind or peek', () => {
+test('the stage above the chat exists only while shown, and remembers off or stage', () => {
   const store = new Map();
   const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
   const classes = new Set();
   const panel = { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
   const holder = { hidden: true, kids: [], innerHTML: '', append(kid) { this.kids.push(kid); } };
   Object.defineProperty(holder, 'innerHTML', { set() { this.kids = []; }, get: () => '' });
-  const buttons = ['off', 'behind', 'peek'].map(mode => ({ dataset: { stageMode: mode }, attrs: {}, listeners: {},
+  const buttons = ['off', 'stage'].map(mode => ({ dataset: { stageMode: mode }, attrs: {}, listeners: {},
     setAttribute(key, value) { this.attrs[key] = value; }, addEventListener(type, fn) { this.listeners[type] = fn; } }));
   const doc = { createElement: () => ({ setAttribute() {} }) };
   const stage = new ChatStage(doc, { panel, holder, buttons, storage });
@@ -1627,15 +1627,15 @@ test('the stage behind the chat exists only while shown, and remembers off, behi
   buttons[1].listeners.click();
   assert.equal(holder.kids.length, 1);
   assert.equal(holder.kids[0].src, '/stage?embed', 'the framed stage hides its own overlays');
-  assert.ok(classes.has('has-stage') && !classes.has('stage-peek'));
-  buttons[2].listeners.click();
-  assert.equal(holder.kids.length, 1, 'switching to peek keeps the same stage running');
-  assert.ok(classes.has('stage-peek'));
-  assert.equal(buttons[2].attrs['aria-pressed'], 'true');
+  assert.ok(classes.has('has-stage'));
+  assert.equal(buttons[1].attrs['aria-pressed'], 'true');
   buttons[0].listeners.click();
   assert.equal(holder.kids.length, 0, 'turning it off removes the frame and its render');
   assert.equal(holder.hidden, true);
-  buttons[2].listeners.click();
+  buttons[1].listeners.click();
   const again = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage });
-  assert.equal(again.mode, 'peek', 'the choice is remembered');
+  assert.equal(again.mode, 'stage', 'the choice is remembered');
+  store.set('steve.chat.stage', 'peek');
+  assert.equal(new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage }).mode, 'stage',
+    'an old Peek or Stage choice opens as the one Stage layout');
 });

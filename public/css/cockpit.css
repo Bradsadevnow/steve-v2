@@ -2912,22 +2912,17 @@ body::before {
 .chat-stage-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
 :root:not([data-sparkle="off"]) .chat-stage-frame { animation: chat-stage-in .8s ease both; }
 @keyframes chat-stage-in { from { opacity: 0; filter: blur(6px) brightness(1.6); } }
-/* With the stage on, the message area turns to glass so Steve shows through; bubbles get a darker backing to read. */
-.chat-panel.has-stage .chat-scroll { position: relative; z-index: 1; background: linear-gradient(180deg, transparent 35%, rgb(12 7 20 / .55)); pointer-events: none; }
-/* Clicks between bubbles reach the stage underneath, so its Enable audio and ♪ buttons (and the first click
-   browsers need before sound) work. Only the bubbles themselves catch the pointer. */
-.chat-panel.has-stage .chat-log, .chat-panel.has-stage .chat-live { pointer-events: none; }
-.chat-panel.has-stage .chat-bubble { pointer-events: auto; }
+/* With the stage on, the chat tucks into the lower third over a soft fade, so Steve is fully in view above it.
+   The stage's own buttons sit in the open part above, so the chat keeps its clicks and its scrollbar. */
+.chat-panel.has-stage .chat-scroll {
+  position: relative; z-index: 1; align-self: end; height: 38%; min-height: 150px;
+  background: linear-gradient(180deg, transparent, rgb(12 7 20 / .72) 30%);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%); mask-image: linear-gradient(180deg, transparent, #000 22%);
+}
 .chat-panel.has-stage .chat-bubble { backdrop-filter: blur(10px) saturate(1.2); box-shadow: 0 6px 22px rgb(0 0 0 / .35); }
 .chat-panel.has-stage .chat-bubble.assistant { background: rgb(37 24 52 / .78); }
 .chat-panel.has-stage .chat-bubble.user { background: rgb(45 35 57 / .8); }
 .chat-panel.has-stage .chat-mascot { display: none; }
-/* Peek: the chat tucks into the lower third so Steve is fully in view above it. */
-.chat-panel.stage-peek .chat-scroll {
-  align-self: end; height: 38%; min-height: 150px;
-  background: linear-gradient(180deg, transparent, rgb(12 7 20 / .72) 30%);
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%); mask-image: linear-gradient(180deg, transparent, #000 22%);
-}
 @media (prefers-reduced-motion: reduce) { .chat-stage-frame { animation: none; } }
 
 /* ---- Screenshots for Steve (2026-12-10) ------------------------------------------------------------------ */
