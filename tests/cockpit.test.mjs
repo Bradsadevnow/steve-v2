@@ -17,6 +17,7 @@ import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel
 import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { feelingLabel } from '../public/js/feelings.js';
+import { applyMoodTint, chatMascot, MASCOT_LINES, moodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState } from '../public/js/cockpit-charm.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
@@ -697,6 +698,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {},
     sparklePage: page => pageSweeps.push(page.dataset.view),
     sparkleOrigin: () => ({ x: 1, y: 1 }), sparkleMotion: (_, cls) => sparkleEvents.push(cls), feelingOf, feelingLabel,
+    // The empty-chat line rotates on a timer; the test page gets no timer so nothing keeps running after it.
+    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }),
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener(type, handler) { windowEvents[type] = handler; } },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -1575,4 +1578,35 @@ test('a memory with no reaction tags shows the feelings its mood stamp lifted', 
   const resting = { reactions: [], affect_json: JSON.stringify({ joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 }) };
   assert.deepEqual(memoryFeelings(resting).feelings, [], 'a resting mood stays untagged');
   assert.deepEqual(memoryFeelings({ reactions: [], affect_json: 'not json' }).feelings, []);
+});
+
+test('cockpit charm: his mood tints the art, the token cat gets sleepy, new memories are spotted, Steve peeks into an empty chat', () => {
+  const happy = moodTint({ joy: 0.9, sadness: 0.05, curiosity: 0.2 });
+  assert.equal(happy.feeling, 'joy');
+  assert.deepEqual(happy.rgb, [0xff, 0xd1, 0x66], 'a clear feeling shows in its own colour');
+  assert.ok(happy.strength > moodTint({ joy: 0.3 }).strength, 'a stronger feeling tints more');
+  const torn = moodTint({ joy: 0.6, sadness: 0.6 });
+  assert.notDeepEqual(torn.rgb, happy.rgb, 'two feelings tied for first blend');
+  assert.equal(moodTint({}), null, 'no mood leaves the art alone');
+  const props = {};
+  applyMoodTint({ style: { setProperty: (key, value) => { props[key] = value; } }, dataset: {} }, { sadness: 0.8, joy: 0.1 });
+  assert.match(props['--mood-tint'], /^rgb\(114 181 255 \/ /);
+
+  assert.equal(pressureCatState(20, false), 'awake');
+  assert.equal(pressureCatState(70, false), 'drowsy');
+  assert.equal(pressureCatState(90, false), 'asleep');
+  assert.equal(pressureCatState(10, true), 'asleep', 'a bedtime recommendation always puts him to sleep');
+
+  assert.deepEqual(newIds(null, [1, 2]), [], 'the first look at proposals flies nothing');
+  assert.deepEqual(newIds(new Set([1, 2]), [1, 2, 3]), [3]);
+
+  const made = [];
+  const doc = { createElement: tag => { const el = { tag, children: [], classList: { add() {}, remove() {} }, append(...kids) { this.children.push(...kids); } }; made.push(el); return el; } };
+  let tick = null;
+  const empty = chatMascot(doc, { timers: { setInterval: fn => { tick = fn; return 1; }, clearInterval() {} } });
+  const line = empty.children.find(child => child.className === 'chat-mascot-line');
+  assert.equal(line.textContent, MASCOT_LINES[0]);
+  tick();
+  assert.equal(line.textContent, MASCOT_LINES[1], 'the line rotates');
+  assert.match(empty.children.find(child => child.className === 'chat-mascot-peek').innerHTML, /mascot-ear-left/);
 });

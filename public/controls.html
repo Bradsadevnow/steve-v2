@@ -135,7 +135,7 @@
             </div>
             <div id="chat-live" class="chat-live" hidden aria-busy="false">
               <div id="live-user-bubble" class="chat-bubble user"><div id="live-user-label" class="chat-head">You</div><div id="live-user" class="chat-body"></div></div>
-              <div class="chat-bubble assistant"><div class="chat-head"><span id="live-label">Steve · replying…</span><span class="thinking-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i></span></div><div id="live-dialogue" class="chat-body"></div></div>
+              <div class="chat-bubble assistant"><div class="chat-head"><span id="live-label">Steve · replying…</span><span class="thinking-sparkles waiting-paws" aria-hidden="true"><i class="paw"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13.5" rx="5" ry="4.2"/><circle cx="4.2" cy="8" r="2.2"/><circle cx="8" cy="4.6" r="2.2"/><circle cx="12.4" cy="4.6" r="2.2"/><circle cx="16" cy="8" r="2.2"/></svg></i><i class="paw"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13.5" rx="5" ry="4.2"/><circle cx="4.2" cy="8" r="2.2"/><circle cx="8" cy="4.6" r="2.2"/><circle cx="12.4" cy="4.6" r="2.2"/><circle cx="16" cy="8" r="2.2"/></svg></i><i class="paw"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13.5" rx="5" ry="4.2"/><circle cx="4.2" cy="8" r="2.2"/><circle cx="8" cy="4.6" r="2.2"/><circle cx="12.4" cy="4.6" r="2.2"/><circle cx="16" cy="8" r="2.2"/></svg></i><i class="tail"><svg viewBox="0 0 34 22"><path d="M3 19 C 12 19, 14 6, 22 6 S 31 12, 30 4"/></svg></i></span></div><div id="live-dialogue" class="chat-body"></div></div>
             </div>
           </div>
           <div class="composer">
@@ -144,9 +144,23 @@
                 <span id="pressure-label" class="token-pressure-label">Token pressure</span>
                 <span id="pressure-detail" class="subtext"></span>
               </div>
+              <div class="token-pressure-row">
               <div id="pressure-meter" class="token-pressure-track" role="meter" aria-labelledby="pressure-label"
                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                 <div id="pressure-fill" class="token-pressure-fill"></div>
+              </div>
+              <button id="pressure-cat" class="pressure-cat" type="button" data-state="awake" data-sparkle-click="custom" title="Steve is wide awake" aria-label="Steve is wide awake">
+                <svg viewBox="0 0 40 34" aria-hidden="true">
+                  <path class="cat-head" d="M6 30 Q3 14 8 4 L15 11 Q20 9 25 11 L32 4 Q37 14 34 30 Q20 36 6 30 Z"/>
+                  <path class="cat-ear-in" d="M9 8 L13 12 L9.5 14 Z M31 8 L27 12 L30.5 14 Z"/>
+                  <g class="cat-eyes-open"><ellipse cx="14" cy="20" rx="2.6" ry="3.2"/><ellipse cx="26" cy="20" rx="2.6" ry="3.2"/></g>
+                  <g class="cat-eyes-drowsy"><path d="M11 20 h6 M23 20 h6"/><path d="M11.5 20 a2.5 2 0 0 0 5 0 M23.5 20 a2.5 2 0 0 0 5 0"/></g>
+                  <g class="cat-eyes-asleep"><path d="M11 19 q3 3 6 0 M23 19 q3 3 6 0"/></g>
+                  <path class="cat-mouth" d="M18 25 q2 2 4 0"/>
+                  <ellipse class="cat-yawn" cx="20" cy="26.5" rx="2.4" ry="3"/>
+                </svg>
+                <span class="cat-z" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></span>
+              </button>
               </div>
             </div>
             <details id="thinking-panel" class="thinking-panel" hidden>

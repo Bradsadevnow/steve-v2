@@ -25,6 +25,8 @@ Steve runs on Node 24 (`http://127.0.0.1:3737`). Affect is six emotions (`joy`, 
 
 ### Session 16: 2026-12-10: Midnight Observatory
 
+- **Cockpit charm (Claude, after Codex's pass):** `public/js/cockpit-charm.js` adds the mood tint (`--mood-tint` on `:root`, a `screen` overlay on `body::before`, a 4 s `@property` fade), the chibi peek in an empty chat (kept across brain updates so the peek-in plays once), paw prints and a thinking tail on the live reply, the token-pressure cat (awake under 60%, drowsy to 85%, asleep at 85% or when bedtime is recommended), and a star to the Memory tab for each new proposal (first load flies none, at most 3). Seen in the browser: tint, peek, paws, tail, drowsy and asleep cat (states forced in the page only). Not seen live: a real reply's paws or a new proposal's star, since that needs a real chat turn.
+
 - Added a brief glitter sweep on cockpit page changes and click bursts for ordinary controls. Buttons with custom sparkle keep their dedicated effects. Both new effects honor Sparkle Off and reduced motion.
 
 - Added one-shot cockpit sparkle for Send, the first visible reply text, successful starter draws and memory approvals, and accepted cue drops. Dream Theater gets a timed cherry blossom entrance. Memory effects wait for the server and land on the actual star when it is visible.

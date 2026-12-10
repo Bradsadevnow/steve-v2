@@ -16,6 +16,7 @@ import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
+import { applyMoodTint, chatMascot, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel, sparkleMotion, sparkleOrigin, sparklePage } from './sparkle.js';
 
 initSparkle();
@@ -103,6 +104,19 @@ const tokenPressure = document.getElementById('token-pressure');
 const pressureMeter = document.getElementById('pressure-meter');
 const pressureDetail = document.getElementById('pressure-detail');
 const pressureFill = document.getElementById('pressure-fill');
+const pressureCat = document.getElementById('pressure-cat');
+// The sleepy cat points you to "Tuck him in" instead of pressing it, so bedtime only ever starts from its own button.
+pressureCat?.addEventListener('click', () => {
+  const tuck = document.getElementById('bedtime-tuck');
+  const lock = document.getElementById('bedtime-lock');
+  if (pressureCat.dataset.state === 'asleep' && tuck && lock && !lock.hidden) {
+    tuck.focus();
+    sparkleMotion(tuck, 'sparkle-catch');
+    burstFrom(tuck, { count: 10, speed: 70, size: 3, colors: ['#cbb8ff', '#ffe9a8', '#fff3ff'] });
+  } else {
+    sparkleMotion(pressureCat, 'is-purring');
+  }
+});
 const proposalCount = document.getElementById('proposal-count');
 const navProposalBadge = document.getElementById('nav-proposal-badge');
 const proposalsList = document.getElementById('proposals-list');
@@ -718,6 +732,10 @@ function renderChat(turns = []) {
   renderChatTitle(currentBrain?.conversationTitle);
   const atBottom = isChatAtBottom();
   const focusedTurnId = document.activeElement?.dataset.turnId;
+  const hasTurns = turns.some(turn => !(turn.role === 'system'
+    && ['conversation_starters', 'premise_deck'].includes(turn.activity_id || turn.activity?.activity_id)));
+  // Steve is already peeking into the empty chat: leave him be, so his peek-in doesn't replay on every update.
+  if (!hasTurns && emptyMascot && chatLog.firstChild === emptyMascot && chatLog.children.length === 1) return;
   chatLog.innerHTML = '';
   const traceIds = new Set(turns.map(turn => turn.trace_id));
   for (const id of turnCueCounts.keys()) {
@@ -726,10 +744,9 @@ function renderChat(turns = []) {
   const visibleTurns = turns.filter(turn => !(turn.role === 'system'
     && ['conversation_starters', 'premise_deck'].includes(turn.activity_id || turn.activity?.activity_id)));
   if (!visibleTurns.length) {
-    const empty = document.createElement('div');
-    empty.className = 'chat-empty cute-empty';
-    empty.textContent = 'Say hey to Steve. He’s been waiting.';
-    chatLog.appendChild(empty);
+    // Keep the same peeking Steve across brain updates so his peek-in plays once instead of on every update.
+    emptyMascot = chatMascot(document);
+    chatLog.appendChild(emptyMascot);
     return;
   }
 
@@ -786,6 +803,19 @@ function renderChat(turns = []) {
     if (inspect && t.trace_id === focusedTurnId) inspect.focus({ preventScroll: true });
   }
   if (atBottom) scrollToLatest();
+}
+
+let emptyMascot = null;
+
+// A new memory proposal from chat sends a star from his latest words to the Memory tab.
+let seenProposals = null;
+function flyNewMemories(items) {
+  const ids = items.map(item => item.id);
+  const fresh = newIds(seenProposals, ids);
+  seenProposals = new Set(ids);
+  if (!fresh.length) return;
+  const words = !chatLive.hidden ? liveDialogue : [...chatLog.querySelectorAll('.chat-bubble.assistant')].at(-1);
+  fresh.slice(0, 3).forEach((id, index) => setTimeout(() => sendToSky(sparkleOrigin(words || chatInput)), index * 260));
 }
 
 function renderProposals(items = []) {
@@ -1163,7 +1193,15 @@ function renderBrain(brain) {
     pressureMeter.setAttribute('aria-valuetext', budget);
     pressureFill.style.width = fillPercent + '%';
     tokenPressure.classList.toggle('warn', Boolean(sleepRecommended));
+    if (pressureCat) {
+      const state = pressureCatState(fillPercent, sleepRecommended);
+      pressureCat.dataset.state = state;
+      pressureCat.title = PRESSURE_CAT_TITLES[state];
+      pressureCat.setAttribute('aria-label', PRESSURE_CAT_TITLES[state]);
+    }
   }
+  applyMoodTint(document.documentElement, brain.affect);
+  flyNewMemories(brain.proposals || []);
 
   if (!chatInFlight) {
     renderChat(brain.stmTurns || []);
@@ -1208,6 +1246,9 @@ async function sendChat({ openingContextId, retry } = {}) {
     burstFrom(sendChatBtn, { count: 8, speed: 65, size: 3, colors: ['#ffafd8', '#ffd8ef'] });
   }
   liveLabel.classList.remove('reply-first-star');
+  // Paw prints wait for a reply; a swishing tail waits while he thinks. Both step aside when his words arrive.
+  chatLive.classList.toggle('is-thinking', thinking);
+  chatLive.classList.remove('has-words');
   let firstWords = true;
   syncChatAvailability();
   thinkingDraft = '';
@@ -1250,6 +1291,7 @@ async function sendChat({ openingContextId, retry } = {}) {
           dialogueDraft = update.text || '';
           if (firstWords && dialogueDraft.trim()) {
             firstWords = false;
+            chatLive.classList.add('has-words');
             sparkleMotion(liveLabel, 'reply-first-star');
           }
           liveLabel.textContent = 'Steve · replying…';

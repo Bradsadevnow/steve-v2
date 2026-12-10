@@ -16,6 +16,8 @@ The cockpit uses a left navigation rail on wide screens and a top navigation bar
 | **NerdStats** | Tool receipts and attestation, then **Turn by turn**: how Steve reads, remembers, feels, speaks and performs across recent turns, and each turn's whole story. |
 | **Settings** | Set Sparkle level, model, voice, and chat and memory preferences. |
 
+**Cockpit charm.** His strongest feeling softly tints the observatory art and eases in over a few seconds. An empty chat has a chibi Steve peeking up from the bottom edge (ears twitch, he blinks) under a rotating line. While a reply is on its way, paw prints step along in his mood colour, or a tail swishes while he thinks. A cat at the end of the token pressure bar gets drowsy past 60%, then curls up asleep with floating z's when bedtime is recommended; clicking it then points you to **Tuck him in** (it never starts bedtime itself). A new memory proposal from chat sends a star from his words to the Memory tab. All of it follows Sparkle Off and reduced motion.
+
 **Action sparkle.** With Sparkle on, cockpit page switches sweep stars across the new view, and ordinary button presses sparkle from the pointer or keyboard focus. Actions with custom effects use those instead. Sending a chat message launches the paper-plane sticker and the first reply text gets a gold star. A successful starter draw flips the card in Starters or the draw sticker in Chat. Confirmed memory approvals send a star to the memory on the map when it is visible, with the Memory tab as a fallback. Dropped cues briefly shimmer on the timeline, and Dream Theater opens with a short sweep of cherry blossom petals. These effects honor reduced motion.
 
 ## Chat and model behavior
