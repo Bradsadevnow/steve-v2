@@ -7,7 +7,7 @@
 import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
 import { DATA_DIR, getAffectStateForTurns, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
-import { feelingOf } from './affect.mjs';
+import { feelingOf, resetAffectOnSleep } from './affect.mjs';
 import { prepareMemoryQuery, searchMemories } from './memory-recall.mjs';
 import { extractSteveMemories, selfMemoryBacklog } from './memory-extraction.mjs';
 import { listMemoryLinks } from './memory-links.mjs';
@@ -69,7 +69,8 @@ const AUTO_RETRY_MS = 30 * 60 * 1000;
 function reviewedSinceLastRun(d, scope = sinceLastRun(d)) {
   const done = new Set(d.prepare(`SELECT x.id FROM training_exchanges x JOIN memory_extractions r ON r.exchange_id = x.id
     WHERE r.finished_at IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'pending')`).all().map(row => row.id));
+      AND NOT EXISTS (SELECT 1 FROM memory_proposals p WHERE p.extraction_id = x.id AND p.status = 'pending'
+        AND p.memory_action IS NOT 'correction')`).all().map(row => row.id));
   return scope.exchanges.filter(id => done.has(id));
 }
 
@@ -176,7 +177,7 @@ async function execute(runId, config, snapshot, trigger) {
     });
     // Sleeping on it (Brad, 2026-12-09): the model reads his whole memory and reorganizes it; the runtime checks the
     // plan and applies it with receipts (memory-sleep.mjs). This replaced the catch-up link pass.
-    await step(steps, 'sleep', () => sleepOnMemories({ runId, config }));
+    await step(steps, 'sleep', () => sleepOnMemories({ runId, exchangeIds: scope.exchanges, config }));
     let dreamResult = null;
     await step(steps, 'dream', async () => {
       if (!scope.exchanges.length) return { skipped: 'Nothing new to dream about.' };
@@ -199,6 +200,11 @@ async function execute(runId, config, snapshot, trigger) {
     queueShow();
     await step(steps, 'identity', () => proposeIdentity(runId, config));
     const failed = RUN_STEPS.every(name => steps[name]?.error);
+    if (!failed) {
+      const exchange = d.prepare('SELECT source_turn_ids FROM training_exchanges WHERE id = ?');
+      const sourceTurnIds = scope.exchanges.flatMap(id => parseList(exchange.get(id)?.source_turn_ids));
+      steps.affectReset = resetAffectOnSleep({ sourceTurnIds, sourceScope: 'consolidation_batch' });
+    }
     d.prepare(`UPDATE consolidation_runs SET status = ?, finished_at = ?, error = ?, exchange_ids_json = ?, memory_ids_json = ?, steps_json = ?
       WHERE id = ?`).run(failed ? 'failed' : 'complete', new Date().toISOString(), failed ? 'Every step failed.' : null,
       JSON.stringify(failed ? [] : scope.exchanges), JSON.stringify(failed ? [] : scope.memories), JSON.stringify(steps), runId);

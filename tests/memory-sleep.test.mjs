@@ -54,6 +54,48 @@ async function setup(t) {
   return { memory, sleep, links, d, ids, turns: { t1, t2, t3 } };
 }
 
+test('Bedtime corrects a memory from a saved conversation and keeps the old version and exact source', async (t) => {
+  const { memory, sleep, d, ids, turns } = await setup(t);
+  const quote = 'It was my cousin, not my Navy friend.';
+  const correction = memory.appendStmTurn({ role: 'user', content: quote, activity }).id;
+  const assistant = memory.appendStmTurn({ role: 'assistant', content: quote, activity }).id;
+  const exchange = Number(d.prepare(`INSERT INTO training_exchanges (session_id, source_turn_ids, activity_refs_json, turns_json, created_at)
+    VALUES ('main', ?, '[]', '[]', 'now')`).run(JSON.stringify([correction, assistant])).lastInsertRowid);
+  const entry = { id: ids.expert, fact: 'The user played Guitar Hero on Expert with his cousin.',
+    reason: 'He corrected who he played with.', turnId: correction, quote };
+  const plan = { corrections: [entry, { ...entry, id: ids.antics, turnId: assistant }, { ...entry, id: ids.surgery, quote: 'invented' }] };
+  const library = sleep.readSleepLibrary(d, [exchange]);
+  const checked = sleep.checkSleepPlan(plan, library);
+  assert.equal(checked.accepted.corrections.length, 1);
+  assert.equal(checked.refused.length, 2);
+  const blocked = await sleep.checkWordings(checked.accepted, library, {}, async () => ({ verdicts: [{ n: 1, supported: false }] }));
+  assert.equal(blocked.kept.corrections.length, 0);
+  const result = await sleep.sleepOnMemories({ exchangeIds: [exchange], d, config: {}, ask: async messages => {
+    if (messages.length === 2 && messages[0].content === sleep.sleepPrompt) return plan;
+    if (messages[0].content === sleep.wordingPrompt) {
+      const [item] = JSON.parse(messages[1].content).items;
+      assert.equal(item.sourceTurn.content, quote);
+      return { verdicts: [{ n: 1, supported: true }] };
+    }
+    return { memories: [] };
+  } });
+  assert.equal(result.corrections, 1);
+  const [change] = result.changes;
+  assert.equal(change.evidence.quote, quote);
+  assert.deepEqual(change.ids, [ids.expert]);
+  const old = d.prepare('SELECT * FROM ltm_facts WHERE id = ?').get(ids.expert);
+  assert.equal(old.status, 'superseded');
+  assert.equal(old.superseded_by, change.resultId);
+  assert.equal(memory.memoryEvidence('memory', ids.expert)[0].turn_id, turns.t1);
+  const replacement = memory.listActiveFacts(-1).find(row => row.id === change.resultId);
+  assert.equal(replacement.fact, entry.fact);
+  assert.deepEqual(JSON.parse(d.prepare('SELECT source_turn_ids FROM ltm_facts WHERE id = ?').get(replacement.id).source_turn_ids), [correction]);
+  assert.equal(JSON.parse(d.prepare('SELECT evidence_json FROM memory_sleep_changes WHERE id = ?').get(change.receipt).evidence_json).quote, quote);
+  const stale = sleep.applySleepPlan(d, checked.accepted);
+  assert.equal(stale.applied.length, 0);
+  assert.match(stale.refused[0].why, /changed/);
+});
+
 test('a plan is checked whole: missing memories, mixed sides, different feelings, conflicts and limits are refused', async (t) => {
   const { sleep, d, ids } = await setup(t);
   d.prepare(`INSERT INTO memory_links (from_id, to_id, relation, reason, status, source, created_at)

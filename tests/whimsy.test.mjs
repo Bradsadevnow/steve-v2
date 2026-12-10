@@ -1,11 +1,11 @@
 import test from 'node:test';
+import { WHIMSY_GENRE_LABELS } from '../public/js/whimsy-genres.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   StageWhimsyPlayer,
-  WHIMSY_GENRE_LABELS,
   affectModulationFor,
   bedGainForVolume,
   compileWhimsySession,

@@ -22,7 +22,6 @@ import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
 import { DaydreamDeck } from '../public/js/daydream-deck.js';
-import { extractYouTubeId } from '../public/js/music-player.js';
 import { StageSpeechBubble, splitSpeechChunks } from '../public/js/stage-speech.js';
 import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
 import { reactionCatalog, scheduleCues } from '../server/reactions.mjs';
@@ -263,6 +262,7 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   await get('bedtime-tuck').listeners.click();
   assert.deepEqual(posted[0], ['/api/bedtime', 'POST']);
   assert.equal(get('bedtime-overlay').hidden, false, 'the night sky comes up');
+  assert.equal(get('bedtime-overlay').dataset.phase, 'asleep');
   assert.equal(get('bedtime-lock').hidden, true);
   assert.equal(bedtime.locked, true, 'still no chat while he sleeps');
 
@@ -281,6 +281,7 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   assert.deepEqual(locks, [true, false]);
   assert.equal(get('bedtime-title').textContent, '☀️ Good morning, Steve!');
   assert.equal(get('bedtime-dream-title').textContent, 'He dreamed “The Mustard Ladder”');
+  assert.equal(get('bedtime-overlay').dataset.celebrate, 'true');
   assert.deepEqual(get('bedtime-steps').children.map(row => row.dataset.state), ['done', 'done', 'done', 'done', 'failed']);
   assert.equal(get('bedtime-missed').textContent, 'Didn’t finish: Who he’s becoming');
   await new Promise(resolve => setImmediate(resolve));
@@ -288,6 +289,7 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   await get('bedtime-watch').listeners.click();
   assert.deepEqual(posted.at(-1), ['/api/dreams/shows/12/play', 'POST']);
   assert.equal(get('bedtime-overlay').hidden, true);
+  assert.equal(get('bedtime-overlay').dataset.celebrate, undefined);
   bedtime.close();
 
   assert.deepEqual(wakeSummary(run).chips.map(chip => chip.text), ['Slept on 5 conversations', '3 new links', '1 merge to review',
@@ -311,6 +313,13 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   assert.equal(slept.changes[1].detail, '“The user said hello once.”');
   assert.equal(slept.refused.length, 1);
   assert.equal(stepOutcome('sleep', { summary: 'reworded 3' }).text, 'reworded 3');
+  const corrected = wakeSummary({ steps: { sleep: { changes: [{
+    op: 'correct', ids: [59], was: ['Played with a Navy friend.'], fact: 'Played with his cousin.',
+    reason: 'He corrected who he played with.', evidence: { quote: 'It was my cousin.' },
+  }] } } }).changes[0];
+  assert.equal(corrected.title, 'Corrected #59');
+  assert.equal(corrected.detail, '“Played with his cousin.”');
+  assert.equal(corrected.source, 'It was my cousin.');
 });
 
 test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
@@ -1294,7 +1303,11 @@ test('sparkle reads feelings from reaction ids and starts at Cozy unless motion 
 });
 
 test('ToolsPanel renders the attestation and receipt undo, and no longer draws a music deck', async () => {
-  assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  const markup = fs.readFileSync(new URL('../public/controls.html', import.meta.url), 'utf8');
+  const ids = Array.from(markup.matchAll(/\sid="(tools-whimsy-[^"]+)"/g), match => match[1]);
+  assert.ok(ids.includes('tools-whimsy-card'));
+  assert.equal(ids.length, new Set(ids).size, 'Whimsy controls bind to a single set of IDs');
+
   const elements = new Map();
   const document = {
     getElementById: id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
@@ -1330,9 +1343,7 @@ test('ToolsPanel renders the attestation and receipt undo, and no longer draws a
   const original = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
-    if (url === '/api/tools/deck') {
-      state = { ...state, deck: { ...state.deck, paused: true } };
-    } else if (url === '/api/tools/undo') {
+    if (url === '/api/tools/undo') {
       state = { ...state, deck: { ...state.deck, playing: null, paused: false }, undoneReceiptIds: ['77'] };
     }
     return Response.json(state);

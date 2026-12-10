@@ -38,6 +38,8 @@ export function describeChange(change) {
   const was = change.was || [];
   if (change.op === 'merge') return { glyph, title: `Merged ${idList(change.ids)}`, detail: quoted(change.fact), was, reason: change.reason };
   if (change.op === 'reword') return { glyph, title: `Reworded #${change.ids[0]}`, detail: quoted(change.fact), was, reason: change.reason };
+  if (change.op === 'correct') return { glyph: '✦', title: `Corrected #${change.ids[0]}`, detail: quoted(change.fact), was, reason: change.reason,
+    source: change.evidence?.quote };
   if (change.op === 'retire') return { glyph, title: `#${change.ids[0]} is resting`, detail: was[0] ? quoted(was[0]) : '', was: [], reason: change.reason };
   if (change.op === 'link') return { glyph, title: `Linked ${change.ids.map(id => `#${id}`).join(' ↔ ')}`, detail: change.reason, was, reason: '' };
   if (change.op === 'unlink') return { glyph, title: `Unlinked ${change.ids.map(id => `#${id}`).join(' ↔ ')}`, detail: change.reason, was, reason: '' };
@@ -55,6 +57,7 @@ export function wakeSummary(run) {
   if (steps.imagination?.applied) chips.push({ glyph: '✨', text: `${plural(steps.imagination.applied, 'world piece')} grew` });
   if (steps.self?.proposals) chips.push({ glyph: '🧠', text: `${plural(steps.self.proposals, 'self-memory', 'self-memories')} to review` });
   if (steps.identity?.proposalId) chips.push({ glyph: '🪞', text: 'New identity notes to review' });
+  if (steps.affectReset) chips.push({ glyph: '☀️', text: 'Mood back to baseline' });
   const missed = BEDTIME_STEPS.filter(step => steps[step.id]?.error).map(step => step.label);
   return {
     dream: steps.dream?.id ? { id: steps.dream.id, title: steps.dream.title } : null,
@@ -131,6 +134,7 @@ export class Bedtime {
     this.stopWatching();
     this.overlay.hidden = false;
     this.overlay.dataset.phase = 'asleep';
+    delete this.overlay.dataset.celebrate;
     this.setMini(false);
     this.get('title').textContent = 'Shhh… Steve is sleeping';
     this.get('subtitle').textContent = 'He’s tucking his memories in for the night.';
@@ -159,8 +163,9 @@ export class Bedtime {
   wake(run) {
     this.overlay.hidden = false;
     this.setMini(false);
-    this.overlay.dataset.phase = 'awake';
     const summary = wakeSummary(run);
+    this.overlay.dataset.phase = 'awake';
+    this.overlay.dataset.celebrate = String(!summary.failed);
     this.renderSteps(null, run || {});
     this.get('title').textContent = summary.failed ? 'Steve tossed and turned' : '☀️ Good morning, Steve!';
     this.get('subtitle').textContent = summary.failed
@@ -208,6 +213,7 @@ export class Bedtime {
       if (change.detail) body.append(this.el('span', change.detail, 'bedtime-change-detail'));
       for (const was of change.was) body.append(this.el('span', `was ${quoted(was)}`, 'bedtime-change-was'));
       if (change.reason) body.append(this.el('span', change.reason, 'bedtime-change-reason'));
+      if (change.source) body.append(this.el('span', `From the conversation: ${quoted(change.source)}`, 'bedtime-change-was'));
       item.append(body);
       return item;
     }));
@@ -280,5 +286,6 @@ export class Bedtime {
     this.stopWatching();
     this.overlay.hidden = true;
     this.overlay.dataset.phase = '';
+    delete this.overlay.dataset.celebrate;
   }
 }

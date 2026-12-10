@@ -2,7 +2,7 @@
 // budget (Settings), Brad's Whimsy bed music controls (Stage), the boundary
 // attestation and receipts (NerdStats), and the receipts the Chat cards read.
 // The YouTube music deck is gone (2026-12-07): Steve only searches and rickrolls.
-import { WHIMSY_GENRE_LABELS } from './stage-whimsy.js';
+import { WHIMSY_GENRE_LABELS } from './whimsy-genres.js';
 import { burstFrom } from './sparkle.js';
 
 const endpoint = '/api/tools';

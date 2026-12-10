@@ -59,7 +59,6 @@ const CHARS_PER_TOKEN = 4;
 const TIMEOUT_MS = 120_000;
 
 let seedInFlight = false;
-export const isSeedingImagination = () => seedInFlight;
 
 /** Ensure the imagination_* tables exist in the given SQLite database. */
 export function ensureImaginationTables(d = getDb()) {

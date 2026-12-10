@@ -8,6 +8,7 @@
     <title>Steve · Cockpit</title>
     <link rel="icon" href="/assets/steve-sticker.png" />
     <link rel="stylesheet" href="/css/headings.css" />
+    <link rel="stylesheet" href="/css/bedtime-effects.css" />
     <link rel="stylesheet" href="/css/cockpit.css" />
     <link rel="stylesheet" href="/css/sticker-controls.css" />
   </head>
@@ -860,41 +861,6 @@
                 <div id="dream-story" class="dream-story"></div>
                 <p id="dream-motifs" class="subtext"></p>
               </details>
-              <details id="tools-whimsy-card" class="steve-hands-deck tools-whimsy-card" data-playing="false">
-                <summary class="tools-deck-head">
-                  <span class="tools-deck-title-wrap">
-                    <span id="tools-whimsy-title" class="field-label">Whimsy bed music</span>
-                    <span id="tools-whimsy-eq" class="tools-eq" data-playing="false" aria-hidden="true"><span></span><span></span><span></span></span>
-                  </span>
-                  <span id="tools-whimsy-now" class="tools-deck-now">Quiet</span>
-                </summary>
-                <div class="steve-hands-deck-body">
-                  <form id="tools-whimsy-form" class="tools-whimsy-form">
-                    <input id="tools-whimsy-phrase" type="text" maxlength="120" placeholder="Mood or phrase (e.g. velvet midnight rain)" aria-label="Whimsy bed music phrase">
-                    <select id="tools-whimsy-genre" aria-label="Whimsy genre"></select>
-                    <button id="tools-whimsy-play" class="btn sm primary" type="submit">Play on stage</button>
-                    <button id="tools-whimsy-stop" class="btn sm" type="button" disabled>Stop</button>
-                  </form>
-                  <div class="tools-whimsy-presets" aria-label="Quick Whimsy vibes">
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
-                  </div>
-                  <div class="tools-whimsy-foot">
-                    <label class="tools-whimsy-check">
-                      <input id="tools-whimsy-dream-auto" type="checkbox" checked>
-                      <span>Auto-score Dream Theater</span>
-                    </label>
-                    <label class="tools-volume-wrap">
-                      <span class="subtext">Bed Vol</span>
-                      <input id="tools-whimsy-volume" type="range" min="0" max="100" step="1" value="35" aria-label="Whimsy bed music volume">
-                      <span id="tools-whimsy-volume-val" class="tools-volume-val">35</span>
-                    </label>
-                  </div>
-                  <p id="tools-whimsy-msg" class="subtext tools-deck-msg" role="status"></p>
-                </div>
-              </details>
             </section>
             <section id="dream-theater" class="dream-show" aria-labelledby="dream-theater-title" hidden>
               <header class="dream-show-head">
@@ -916,41 +882,6 @@
                 <summary>Show options</summary>
                 <p id="dream-palette" class="subtext"></p>
                 <div id="dream-show-secondary" class="dream-show-actions"></div>
-              </details>
-              <details id="tools-whimsy-card" class="steve-hands-deck tools-whimsy-card" data-playing="false">
-                <summary class="tools-deck-head">
-                  <span class="tools-deck-title-wrap">
-                    <span id="tools-whimsy-title" class="field-label">Whimsy bed music</span>
-                    <span id="tools-whimsy-eq" class="tools-eq" data-playing="false" aria-hidden="true"><span></span><span></span><span></span></span>
-                  </span>
-                  <span id="tools-whimsy-now" class="tools-deck-now">Quiet</span>
-                </summary>
-                <div class="steve-hands-deck-body">
-                  <form id="tools-whimsy-form" class="tools-whimsy-form">
-                    <input id="tools-whimsy-phrase" type="text" maxlength="120" placeholder="Mood or phrase (e.g. velvet midnight rain)" aria-label="Whimsy bed music phrase">
-                    <select id="tools-whimsy-genre" aria-label="Whimsy genre"></select>
-                    <button id="tools-whimsy-play" class="btn sm primary" type="submit">Play on stage</button>
-                    <button id="tools-whimsy-stop" class="btn sm" type="button" disabled>Stop</button>
-                  </form>
-                  <div class="tools-whimsy-presets" aria-label="Quick Whimsy vibes">
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
-                  </div>
-                  <div class="tools-whimsy-foot">
-                    <label class="tools-whimsy-check">
-                      <input id="tools-whimsy-dream-auto" type="checkbox" checked>
-                      <span>Auto-score Dream Theater</span>
-                    </label>
-                    <label class="tools-volume-wrap">
-                      <span class="subtext">Bed Vol</span>
-                      <input id="tools-whimsy-volume" type="range" min="0" max="100" step="1" value="35" aria-label="Whimsy bed music volume">
-                      <span id="tools-whimsy-volume-val" class="tools-volume-val">35</span>
-                    </label>
-                  </div>
-                  <p id="tools-whimsy-msg" class="subtext tools-deck-msg" role="status"></p>
-                </div>
               </details>
             </section>
           </div>
@@ -1188,9 +1119,11 @@
     </dialog>
     <div id="bedtime-overlay" class="bedtime-overlay" role="dialog" aria-modal="false" aria-labelledby="bedtime-title" hidden>
       <div class="bedtime-sky" aria-hidden="true">
+        <div class="bedtime-fx bedtime-fx--night"><i></i><i></i><i></i></div>
         <span class="bedtime-moon">🌙</span>
         <span class="bedtime-zzz">z</span><span class="bedtime-zzz">z</span><span class="bedtime-zzz">Z</span>
       </div>
+      <div class="bedtime-fx bedtime-fx--dawn" aria-hidden="true"><i></i><i></i><i></i></div>
       <div id="bedtime-card" class="bedtime-card">
         <h2 id="bedtime-title">Shhh… Steve is sleeping</h2>
         <p id="bedtime-subtitle" class="bedtime-subtitle"></p>

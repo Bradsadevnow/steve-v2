@@ -931,6 +931,7 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   const memory = await load('memory');
   const extraction = await load('memory-extraction');
   const consolidation = await load('consolidation');
+  const affect = await load('affect');
   const previousKey = process.env.STEVE_OPENAI_API_KEY;
   process.env.STEVE_OPENAI_API_KEY = 'fixture-cloud-key';
   t.after(() => {
@@ -1007,6 +1008,8 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   const announced = [];
   consolidation.onRunStep(() => announced.push(consolidation.getBedtime().step));
   consolidation.onRunDream(dreamId => announced.push(`show for dream ${dreamId}`));
+  affect.applyAffectShift({ joy: 0.3 });
+  assert.notDeepEqual(affect.getAffectState(), affect.AFFECT_BASELINE);
   const first = consolidation.startConsolidation({ trigger: 'bedtime' });
   assert.equal(consolidation.getBedtime().running, true);
   assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'asleep is not due');
@@ -1017,6 +1020,8 @@ test('consolidation searches for Steve, links what is new, dreams, and only prop
   assert.deepEqual(announced, ['self', 'self', 'sleep', 'dream', 'imagination', `show for dream ${run.steps.dream.id}`, 'identity', null],
     'every step reaches the ritual, then the wake; the dream’s show waits until his world has grown, so new pieces get their art');
   assert.equal(run.status, 'complete');
+  assert.deepEqual(run.steps.affectReset, affect.AFFECT_BASELINE);
+  assert.deepEqual(memory.getLatestAffectState(), affect.AFFECT_BASELINE);
   assert.equal(run.steps.trigger, 'bedtime');
   assert.equal(consolidation.getBedtime().lastRun.id, run.id);
   assert.equal(consolidation.isBedtimeDue({ every: 1 }), false, 'covered conversations do not make him sleepy again');

@@ -19,6 +19,7 @@ const subjectOf = memory => (memory.provenance === 'steve_self' ? 'steve' : 'use
 const steveGuide = 'For Steve, keep what makes him a recognizable character of his own: preferences he has expressed (preference), opinions he holds or has revised (opinion), experiences he took part in (experience), creative decisions he made (creative), mistakes he acknowledged (mistake), and recurring habits in how he acts (tendency). A revised opinion is a correction of his earlier one. Do not describe Steve by how he treats the user, and do not credit him with the user’s traits.';
 const shared = [
   'Use support when the existing memory still holds and this is additional evidence. Use correction when someone updates or corrects a specific existing fact about themselves. Both require its supplied ID as targetId, and the existing memory must be about the same person. New proposals use null.',
+  'If Steve recalls something and the user corrects him, quote the user’s actual correction. Keep earlier and current preferences distinct when both are true. A correction can still be important when the exchange is mostly about something else.',
   'Use one to three short evidence excerpts per proposal. Copy each excerpt character for character, including case and punctuation. Do not add ellipses or combine separate statements. Never invent a turn ID.',
 ];
 const prompt = [

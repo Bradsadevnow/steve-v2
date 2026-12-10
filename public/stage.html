@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#17111e" />
     <title>Steve — Stage</title>
     <link rel="stylesheet" href="/css/headings.css" />
+    <link rel="stylesheet" href="/css/bedtime-effects.css" />
     <style>
       * {
         box-sizing: border-box;
@@ -310,21 +311,23 @@
       .stage-zzz:nth-of-type(3) { animation-delay: 1.45s; font-size: clamp(36px, 4.4vw, 66px); }
       .stage-zzz:nth-of-type(4) { animation-delay: 2.9s; font-size: clamp(44px, 5.4vw, 82px); }
       .stage-night-card {
-        position: absolute; left: 50%; top: 22px; transform: translateX(-50%); text-align: center; padding: 10px 22px;
+        position: absolute; left: 50%; top: 22px; transform: translateX(-50%); text-align: center;
+        width: max-content; max-width: calc(100% - 24px); padding: clamp(9px, 1.4vw, 18px) clamp(18px, 3vw, 44px);
         border-radius: 999px; background: rgba(24, 16, 48, 0.78); border: 1px solid rgba(197, 176, 255, 0.5);
         box-shadow: 0 0 26px rgba(143, 123, 255, 0.45); backdrop-filter: blur(8px);
       }
-      .stage-night-title { font-family: var(--heading-font); color: var(--heading-lilac); font-size: clamp(16px, 1.8vw, 24px); font-weight: 800; text-shadow: 0 0 12px #b59cff; }
-      .stage-night-step { color: #ffd2f0; font-size: clamp(12px, 1.2vw, 16px); }
+      .stage-night-title { font-family: var(--heading-font); color: var(--heading-lilac); font-size: clamp(19px, 2.5vw, 36px); font-weight: 800; text-shadow: 0 0 12px #b59cff; }
+      .stage-night-step { color: #ffd2f0; font-size: clamp(14px, 1.6vw, 23px); }
       #stage-morning {
         position: fixed; left: 50%; top: 24px; transform: translateX(-50%); z-index: 22; pointer-events: none; text-align: center;
-        padding: 12px 28px; border-radius: 22px; font-family: "Shantell Sans", ui-rounded, system-ui, sans-serif;
+        width: max-content; max-width: calc(100% - 24px); padding: clamp(12px, 1.8vw, 24px) clamp(20px, 4vw, 58px);
+        border-radius: 22px; font-family: "Shantell Sans", ui-rounded, system-ui, sans-serif;
         background: linear-gradient(135deg, rgba(255, 213, 158, 0.92), rgba(255, 159, 214, 0.92));
         color: #3a1640; box-shadow: 0 0 34px rgba(255, 207, 143, 0.8), 0 12px 30px rgba(0, 0, 0, 0.35);
         animation: morning-pop 0.9s cubic-bezier(.2, .9, .3, 1.4) both;
       }
-      .stage-morning-title { font-family: var(--heading-font); color: var(--heading-ink); font-size: clamp(20px, 2.4vw, 34px); font-weight: 900; }
-      .stage-morning-dream { font-size: clamp(13px, 1.3vw, 18px); font-weight: 700; }
+      .stage-morning-title { font-family: var(--heading-font); color: var(--heading-ink); font-size: clamp(24px, 3.4vw, 48px); font-weight: 900; }
+      .stage-morning-dream { font-size: clamp(15px, 1.8vw, 25px); font-weight: 700; }
       body.bedtime-morning #stage-canvas { animation: morning-light 3s ease both; }
       @keyframes night-fall { from { opacity: 0; } }
       @keyframes night-twinkle { 50% { opacity: 0.45; } }
@@ -543,6 +546,7 @@
     <div id="stage-movement" role="status" hidden></div>
     <div id="stage-card-overlay" aria-live="polite" hidden></div>
     <div id="stage-night" aria-live="polite" hidden>
+      <div class="bedtime-fx bedtime-fx--night" aria-hidden="true"><i></i><i></i><i></i></div>
       <span class="stage-night-moon" aria-hidden="true">🌙</span>
       <span class="stage-zzz" aria-hidden="true">z</span><span class="stage-zzz" aria-hidden="true">z</span><span class="stage-zzz" aria-hidden="true">Z</span>
       <div class="stage-night-card">
@@ -550,6 +554,7 @@
         <div id="stage-night-step" class="stage-night-step"></div>
       </div>
     </div>
+    <div class="bedtime-fx bedtime-fx--dawn bedtime-fx--stage" aria-hidden="true"><i></i><i></i><i></i></div>
     <div id="stage-morning" aria-live="polite" hidden>
       <div class="stage-morning-title">☀️ Good morning, Steve!</div>
       <div id="stage-morning-dream" class="stage-morning-dream"></div>

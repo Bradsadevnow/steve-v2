@@ -331,6 +331,9 @@ export function initMemoryStore() {
     );
     CREATE INDEX IF NOT EXISTS memory_sleep_changes_run ON memory_sleep_changes(run_id);`);
   const proposalColumns = db.prepare('PRAGMA table_info(memory_proposals)').all();
+  if (!db.prepare('PRAGMA table_info(memory_sleep_changes)').all().some(column => column.name === 'evidence_json')) {
+    db.exec('ALTER TABLE memory_sleep_changes ADD COLUMN evidence_json TEXT');
+  }
   for (const [name, type] of [
     ['extraction_id', 'INTEGER REFERENCES memory_extractions(exchange_id)'],
     ['memory_action', 'TEXT'], ['target_memory_id', 'INTEGER REFERENCES ltm_facts(id)'],
