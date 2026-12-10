@@ -3,30 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#14101b" />
+    <meta name="theme-color" content="#17111e" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Steve · Cockpit</title>
     <link rel="icon" href="/assets/steve-sticker.png" />
+    <link rel="stylesheet" href="/css/headings.css" />
     <link rel="stylesheet" href="/css/cockpit.css" />
+    <link rel="stylesheet" href="/css/sticker-controls.css" />
   </head>
   <body>
     <header class="masthead">
       <div class="masthead-inner">
-        <img class="steve-logo" src="/assets/steve-sticker.png" alt="Steve" width="176" height="88" />
+        <div class="cockpit-brand">
+          <img class="steve-logo" src="/assets/steve-sticker.png" alt="Steve" width="176" height="88" />
+        </div>
         <nav class="workspace-nav" aria-label="Cockpit views">
-          <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="sticker sticker-chat"><span>Chat</span></span></button>
-          <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="sticker sticker-starters"><span>Starters</span></span></button>
-          <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="sticker sticker-reactions"><span>Stage</span></span></button>
+          <button type="button" class="view-btn active" data-view="chat" aria-pressed="true"><span class="nav-icon sticker-glyph" data-sticker="chat" aria-hidden="true"></span><span>Chat</span></button>
+          <button type="button" class="view-btn" data-view="starters" aria-pressed="false" aria-controls="starters-panel"><span class="nav-icon sticker-glyph" data-sticker="deck" aria-hidden="true"></span><span>Starters</span></button>
+          <button type="button" class="view-btn" data-view="reactions" aria-pressed="false" aria-controls="reactions-panel"><span class="nav-icon sticker-glyph" data-sticker="stage" aria-hidden="true"></span><span>Stage</span></button>
           <button type="button" class="view-btn" data-view="memory-dreams" aria-pressed="false" aria-controls="memory-dreams-panel" aria-label="Memory">
-            <span class="sticker sticker-memory"><span>Memory</span></span>
+            <span class="nav-icon sticker-glyph" data-sticker="memory" aria-hidden="true"></span><span>Memory</span>
             <span class="nav-badge-group">
               <span id="nav-proposal-badge" class="nav-badge" aria-hidden="true" hidden>0</span>
               <span id="nav-identity-badge" class="nav-badge" aria-hidden="true" hidden>1</span>
             </span>
           </button>
-          <button type="button" class="view-btn" data-view="imagination" aria-pressed="false" aria-controls="dreams-imagination-panel"><span class="sticker sticker-dreams"><span>Dreams &amp; Imagination</span></span></button>
-          <button type="button" class="view-btn" data-view="nerdstats" aria-pressed="false" aria-controls="nerdstats-panel"><span class="sticker sticker-behavior"><span>NerdStats</span></span></button>
-          <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="sticker sticker-settings"><span>Settings</span></span></button>
+          <button type="button" class="view-btn" data-view="imagination" aria-pressed="false" aria-controls="dreams-imagination-panel"><span class="nav-icon sticker-glyph" data-sticker="moon" aria-hidden="true"></span><span>Dreams &amp; Imagination</span></button>
+          <button type="button" class="view-btn" data-view="nerdstats" aria-pressed="false" aria-controls="nerdstats-panel"><span class="nav-icon sticker-glyph" data-sticker="stats" aria-hidden="true"></span><span>NerdStats</span></button>
+          <button type="button" class="view-btn" data-view="settings" aria-pressed="false"><span class="nav-icon sticker-glyph" data-sticker="settings" aria-hidden="true"></span><span>Settings</span></button>
         </nav>
         <span class="connection" role="status"><span id="conn-dot" class="dot"></span><span id="conn-text">Connecting…</span></span>
       </div>
@@ -75,10 +79,10 @@
             <section id="chat-activity-strip" class="chat-activity-strip" aria-labelledby="current-starter-title">
               <div class="row starter-card-meta">
                 <h3 id="current-starter-title" class="field-label">Activity</h3>
-                <button class="btn quiet sm" data-open-starters type="button">Starters</button>
+                <button class="btn quiet sm" data-sticker="deck" data-open-starters type="button">Starters</button>
               </div>
               <p id="starter-configuration" class="subtext"></p>
-              <button id="chat-starter-draw" class="btn primary sm" type="button" disabled hidden>Draw</button>
+              <button id="chat-starter-draw" data-sparkle-click="custom" data-sticker="deck" class="btn primary sm" type="button" disabled hidden>Draw</button>
             </section>
             <section id="steve-reaction" aria-labelledby="steve-reaction-title" hidden>
               <div class="steve-reaction-heading">
@@ -92,8 +96,8 @@
               </div>
             </section>
             <div class="row">
-              <button id="cockpit-voice-button" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Stage voice is deferred">Stage voice paused</button>
-              <button id="stop-cues" class="btn quiet sm" type="button" disabled>Stop cues</button>
+              <button id="cockpit-voice-button" data-sticker="stage" class="btn quiet sm" type="button" aria-pressed="false" disabled title="Connecting to the stage">Stage voice</button>
+              <button id="stop-cues" data-sticker="close" class="btn quiet sm" type="button" disabled>Stop cues</button>
             </div>
             <button id="open-recent-turns" class="turn-link" type="button" aria-controls="turn-drawer">Recent turns <span aria-hidden="true">›</span></button>
           </div>
@@ -107,10 +111,10 @@
               <span id="activity-label" class="activity-pill" hidden></span>
             </div>
             <div class="row">
-              <button id="save-exchange" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
-              <button id="bin-exchange" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
+              <button id="save-exchange" data-sticker="save" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
+              <button id="bin-exchange" data-sticker="trash" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
               <div id="thinking-options" class="thinking-switch">
-                <label for="thinking-effort" class="sticker sticker-thinking"><span>Thinking level</span></label>
+                <label for="thinking-effort" class="thinking-label">Thinking level</label>
                 <div class="thinking-level">
                   <select id="thinking-effort" aria-describedby="thinking-level-note" disabled>
                     <option value="none" data-note="Paste is good." data-effort="Off">1 · Steve Stifler</option>
@@ -135,30 +139,16 @@
             </div>
           </div>
           <div class="composer">
-            <details id="chat-memory-tools" class="rehearsal-notes">
-              <summary>Memory tools <span id="pressure-detail" class="subtext">0 / 10000 tok</span></summary>
-              <div class="behavior-note-form">
-                <div class="meter-bar"><div id="pressure-fill" class="meter-fill"></div></div>
-                <div class="row">
-                  <button id="sleep-btn" class="btn quiet sm" type="button">Run Sleep</button>
-                  <span id="sleep-status" class="subtext" role="status"></span>
-                </div>
+            <div id="token-pressure" class="token-pressure" hidden>
+              <div class="token-pressure-head">
+                <span id="pressure-label" class="token-pressure-label">Token pressure</span>
+                <span id="pressure-detail" class="subtext"></span>
               </div>
-            </details>
-            <details id="rehearsal-notes" class="rehearsal-notes">
-              <summary>Rehearsal notes <span id="behavior-note-target" class="subtext"></span> <span id="behavior-quick-status" class="subtext" role="status"></span></summary>
-              <form id="behavior-note-form" class="behavior-note-form">
-                <label for="behavior-note-text">Private note</label>
-                <textarea id="behavior-note-text" rows="2" maxlength="4000"></textarea>
-                <div id="behavior-rating-fields" class="behavior-rating-fields"></div>
-                <div class="row">
-                  <button id="behavior-note-save" class="btn primary sm" type="submit" disabled>Save feedback</button>
-                  <button id="behavior-pin" class="btn quiet sm" type="button" disabled>Pin for Stream Deck</button>
-                  <button id="behavior-note-latest" class="btn quiet sm" type="button">Use latest</button>
-                  <span id="behavior-note-status" class="subtext" role="status"></span>
-                </div>
-              </form>
-            </details>
+              <div id="pressure-meter" class="token-pressure-track" role="meter" aria-labelledby="pressure-label"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="pressure-fill" class="token-pressure-fill"></div>
+              </div>
+            </div>
             <details id="thinking-panel" class="thinking-panel" hidden>
               <summary id="thinking-summary">Reasoning summary</summary>
               <div id="thinking-text"></div>
@@ -170,12 +160,12 @@
                 <p class="subtext"><span id="bedtime-ready"></span>. Tuck him in so he can sleep and dream on them.</p>
                 <p id="bedtime-lock-status" class="error-msg" role="alert"></p>
               </div>
-              <button id="bedtime-tuck" class="btn bedtime-tuck" type="button">💤 Tuck him in</button>
+              <button id="bedtime-tuck" data-sticker="moon" class="btn bedtime-tuck" type="button">💤 Tuck him in</button>
             </section>
             <div class="chat-input-row">
               <input id="chat-input" type="text" aria-label="Message Steve" placeholder="Message Steve…" autocomplete="off" />
               <button id="ptt-btn" class="btn quiet sm" type="button" aria-pressed="false" title="Push to Talk">Mic</button>
-              <button id="send-chat-btn" class="btn sticker-action" type="button"><span class="sticker sticker-send"><span>Send</span></span></button>
+              <button id="send-chat-btn" data-sparkle-click="custom" data-sticker="send" class="btn primary" type="button">Send</button>
             </div>
             <div id="chat-status" class="chat-status" role="status" aria-live="polite"></div>
             <div class="row">
@@ -190,7 +180,7 @@
               <h2 id="turn-drawer-title">Turn details</h2>
               <span id="turn-drawer-number" class="subtext"></span>
             </div>
-            <button id="turn-drawer-close" class="btn quiet sm" type="button" aria-label="Close turn details">Close</button>
+            <button id="turn-drawer-close" data-sticker="close" class="btn quiet sm" type="button" aria-label="Close turn details">Close</button>
           </header>
           <div class="turn-drawer-body" id="turn-drawer-scroll">
             <div id="turn-drawer-detail" class="turn-drawer-content">
@@ -213,12 +203,12 @@
       <section id="starters-panel" class="settings starter-setup" aria-labelledby="starters-title" hidden>
         <div class="reactions-header">
           <h1 id="starters-title">Starters</h1>
-          <button class="btn quiet" data-open-chat type="button">Back to chat</button>
+          <button class="btn quiet" data-sticker="chat" data-open-chat type="button">Back to chat</button>
         </div>
         <div class="card stack">
           <div class="row starter-card-meta">
             <h2 class="field-label">Active deck &amp; opener</h2>
-            <button id="starter-draw" class="btn primary" type="button" disabled>Draw</button>
+            <button id="starter-draw" data-sparkle-click="custom" data-sticker="deck" class="btn primary" type="button" disabled>Draw</button>
           </div>
           <div id="starter-controls" hidden>
             <div class="starter-current" id="starter-current" hidden>
@@ -230,7 +220,7 @@
               <p id="activity-challenge" class="challenge" hidden></p>
             </div>
             <div class="row">
-              <button id="starter-repeat" class="btn quiet sm" type="button">Repeat opener</button>
+              <button id="starter-repeat" data-sticker="deck" class="btn quiet sm" type="button">Repeat opener</button>
               <button id="starter-reset" class="btn quiet sm" type="button">Reset deck</button>
             </div>
             <form id="challenge-form" class="row" hidden>
@@ -255,8 +245,8 @@
             <div class="row starter-card-meta">
               <span id="starter-topic-count" class="subtext"></span>
               <div class="row">
-                <button id="starter-all-topics" class="btn quiet sm" type="button">Select all</button>
-                <button id="starter-clear-topics" class="btn quiet sm" type="button">Clear topics</button>
+                <button id="starter-all-topics" data-sticker="save" class="btn quiet sm" type="button">Select all</button>
+                <button id="starter-clear-topics" data-sticker="close" class="btn quiet sm" type="button">Clear topics</button>
               </div>
             </div>
             <fieldset id="starter-topics" class="starter-topics" aria-label="Question topics"></fieldset>
@@ -280,24 +270,19 @@
             <button type="button" class="subview-btn" data-memory-subview="identity" aria-pressed="false">Identity</button>
           </nav>
         </header>
-      <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-title" hidden>
-        <div class="memory-hero">
-          <div class="memory-hero-copy">
-            <h1 id="memory-title">Memory</h1>
-          </div>
-          <div class="memory-hero-stats">
-            <a id="proposal-count" class="memory-stat-pill" href="#memory-proposals">0 pending</a>
-            <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 saved</span>
-          </div>
+      <section id="memory-panel" class="settings memory-page" aria-labelledby="memory-dreams-title" hidden>
+        <div class="memory-hero-stats" role="group" aria-label="Memory counts">
+          <span id="facts-count" class="memory-stat-pill memory-stat-pill--cyan">0 saved</span>
+          <a id="proposal-count" class="memory-stat-pill" href="#memory-proposals">0 pending</a>
         </div>
         <section class="card memory-card consolidate-card" aria-labelledby="consolidate-title">
           <div class="consolidate-head">
             <div>
-              <h2 id="consolidate-title">Consolidation</h2>
+              <h2 id="consolidate-title">Bedtime</h2>
               <p id="consolidate-waiting" class="subtext"></p>
             </div>
-            <button id="consolidate-run" class="btn primary glitter-btn" type="button" disabled
-              title="Search older conversations for Steve’s own memories, link new memories, dream, and propose identity notes. You review everything except the dream.">✦ Consolidate</button>
+            <button id="consolidate-run" data-sticker="moon" class="btn primary glitter-btn" type="button" disabled
+              title="Sort memories, dream, and suggest identity notes">Tuck Steve in</button>
           </div>
           <div id="consolidate-auto" class="consolidate-auto" hidden>
             <span id="consolidate-auto-pips" class="consolidate-pips" aria-hidden="true"></span>
@@ -310,10 +295,10 @@
           <div class="memory-map-heading">
             <h2 id="memory-map-title">Memory map</h2>
             <div class="memory-map-actions">
-              <button id="memory-find-links" class="btn sm primary memory-find-links" type="button" title="Steve looks through his memories for links and for ones that say the same thing. Everything he finds waits for your review.">✦ Find links &amp; merges</button>
+              <button id="memory-find-links" data-sticker="wand" class="btn sm primary memory-find-links" type="button" title="Steve looks through his memories for links and for ones that say the same thing. Everything he finds waits for your review.">✦ Find links &amp; merges</button>
               <div class="memory-view-switch" role="group" aria-label="Memory view">
-                <button id="memory-view-map" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
-                <button id="memory-view-list" class="btn sm quiet" type="button" aria-pressed="false">List</button>
+                <button id="memory-view-map" data-sticker="memory" class="btn sm quiet" type="button" aria-pressed="true">Map</button>
+                <button id="memory-view-list" data-sticker="memory" class="btn sm quiet" type="button" aria-pressed="false">List</button>
               </div>
             </div>
           </div>
@@ -334,7 +319,7 @@
                 <div class="memory-sky-zoom" role="group" aria-label="Zoom">
                   <button id="memory-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
                   <button id="memory-zoom-out" class="btn sm quiet" type="button" aria-label="Zoom out">−</button>
-                  <button id="memory-fit" class="btn sm quiet" type="button" hidden>Fit all</button>
+                  <button id="memory-fit" data-sticker="search" class="btn sm quiet" type="button" hidden>Fit all</button>
                 </div>
                 <ul class="memory-sky-legend" aria-label="Link types">
                   <li data-relation="explains">explains</li>
@@ -373,7 +358,7 @@
           </div>
           <form id="snapshot-form" class="snapshot-form" aria-label="Save a snapshot">
             <input id="snapshot-label" type="text" maxlength="48" placeholder="Name it (optional)" aria-label="Snapshot name" />
-            <button id="snapshot-save" class="btn sm glitter-btn" type="submit">✦ Save snapshot</button>
+            <button id="snapshot-save" data-sticker="save" class="btn sm glitter-btn" type="submit">✦ Save snapshot</button>
           </form>
           <ul id="snapshot-list" class="snapshot-list" aria-label="Snapshots, newest first"></ul>
           <button id="snapshot-more" class="btn sm quiet snapshot-more" type="button" hidden></button>
@@ -405,8 +390,8 @@
                 <span id="memory-exchange-state" class="memory-stat-pill" hidden></span>
               </header>
               <div class="row convo-actions">
-                <button id="memory-exchange-extract" class="btn primary glitter-btn" type="button" disabled>✦ Extract memories</button>
-                <button id="memory-exchange-delete" class="btn quiet" type="button" title="Delete this saved conversation. Its chat lines are binned." disabled>Delete</button>
+                <button id="memory-exchange-extract" data-sticker="wand" class="btn primary glitter-btn" type="button" disabled>✦ Extract memories</button>
+                <button id="memory-exchange-delete" data-sticker="trash" class="btn quiet" type="button" title="Delete this saved conversation. Its chat lines are binned." disabled>Delete</button>
               </div>
               <p id="memory-exchange-status" class="subtext" role="status"></p>
               <section id="memory-exchange-proposals-box" class="convo-proposals" aria-label="Memories from this conversation" hidden>
@@ -440,8 +425,8 @@
           <ul id="identity-proposal-changes" class="identity-proposal-changes"></ul>
           <div id="identity-proposal-notes" class="identity-dossier"></div>
           <div class="row">
-            <button id="identity-proposal-approve" class="btn sm primary" type="button">Approve</button>
-            <button id="identity-proposal-dismiss" class="btn sm quiet" type="button">Dismiss</button>
+            <button id="identity-proposal-approve" data-sticker="save" class="btn sm primary" type="button">Approve</button>
+            <button id="identity-proposal-dismiss" data-sticker="close" class="btn sm quiet" type="button">Dismiss</button>
           </div>
         </section>
         <section class="card memory-card memory-card--identity" aria-labelledby="identity-told-title">
@@ -496,9 +481,9 @@
           <h1 id="reactions-title">Stage</h1>
           <div class="row">
             <p id="cue-stage-status" class="pill" role="status">Connecting to stage…</p>
-            <button id="stage-mood-demo-open" type="button" class="btn quiet sm">Mood demo on stage</button>
-            <button id="stop-rehearsal" type="button" class="btn pink sm" hidden>Stop playback</button>
-            <a class="btn quiet sm" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
+            <button id="stage-mood-demo-open" data-sticker="settings" type="button" class="btn quiet sm">Mood demo on stage</button>
+            <button id="stop-rehearsal" data-sticker="close" type="button" class="btn pink sm" hidden>Stop playback</button>
+            <a class="btn quiet sm" data-sticker="stage" href="/stage" target="_blank" rel="noopener">Open stage ↗</a>
           </div>
         </div>
         <div class="reactions-cast-bar" role="group" aria-label="Cast on stage">
@@ -560,6 +545,20 @@
             </div>
           </div>
         </details>
+        <details id="pose-settings" class="reaction-sheet stage-controls-sheet">
+          <summary class="tools-deck-head">
+            <span class="field-label">Manual stage tools</span>
+          </summary>
+          <div class="stack">
+            <div class="row">
+              <button id="burst-btn" data-sparkle-click="custom" data-sticker="wand" class="btn pink sm" type="button">Fireworks</button>
+              <button id="reset-btn" class="btn sm" type="button">Reset pose</button>
+              <span class="subtext">Keys 1-9 select a pose. Esc resets it.</span>
+            </div>
+            <p id="manual-pose-status" class="error-msg" role="status"></p>
+            <div id="pose-grid" class="pose-grid" role="group" aria-label="Base poses"></div>
+          </div>
+        </details>
         <details id="stage-props-sheet" class="reaction-sheet stage-controls-sheet" open>
           <summary class="tools-deck-head">
             <span class="tools-deck-title-wrap">
@@ -581,8 +580,8 @@
                 <span>Anchor</span>
                 <select id="stage-anchor-select"></select>
               </label>
-              <button id="stage-prop-spawn" type="button" class="btn primary sm">+ Spawn prop</button>
-              <button id="stage-prop-clear" type="button" class="btn quiet sm">Clear props</button>
+              <button id="stage-prop-spawn" data-sticker="add" type="button" class="btn primary sm">+ Spawn prop</button>
+              <button id="stage-prop-clear" data-sticker="close" type="button" class="btn quiet sm">Clear props</button>
             </div>
             <div id="stage-active-props" class="row" style="flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;"></div>
           </div>
@@ -625,8 +624,8 @@
                   </div>
                 </details>
                 <div class="reaction-dock-actions">
-                  <button id="test-cue" type="button" class="btn primary sm" disabled>Try on stage</button>
-                  <button id="add-cue" type="button" class="btn quiet sm" disabled>Add to sequence</button>
+                  <button id="test-cue" data-sticker="play" type="button" class="btn primary sm" disabled>Try on stage</button>
+                  <button id="add-cue" data-sticker="add" type="button" class="btn quiet sm" disabled>Add to sequence</button>
                 </div>
               </div>
             </div>
@@ -639,8 +638,8 @@
               <span id="cue-count" class="subtext" hidden></span>
             </div>
             <div class="row" id="sequence-actions" hidden>
-              <button id="play-cues" type="button" class="btn primary sm" disabled>Play sequence</button>
-              <button id="clear-cues" type="button" class="btn quiet sm">Clear</button>
+              <button id="play-cues" data-sticker="play" type="button" class="btn primary sm" disabled>Play sequence</button>
+              <button id="clear-cues" data-sticker="close" type="button" class="btn quiet sm">Clear</button>
             </div>
           </div>
           <p id="cue-error" class="error-msg" role="alert" hidden></p>
@@ -665,14 +664,14 @@
             <form id="tools-whimsy-form" class="tools-whimsy-form">
               <input id="tools-whimsy-phrase" type="text" maxlength="120" placeholder="Mood or phrase (e.g. velvet midnight rain)" aria-label="Whimsy bed music phrase">
               <select id="tools-whimsy-genre" aria-label="Whimsy genre"></select>
-              <button id="tools-whimsy-play" class="btn sm primary" type="submit">Play on stage</button>
-              <button id="tools-whimsy-stop" class="btn sm" type="button" disabled>Stop</button>
+              <button id="tools-whimsy-play" data-sparkle-click="custom" data-sticker="play" class="btn sm primary" type="submit">Play on stage</button>
+              <button id="tools-whimsy-stop" data-sparkle-click="custom" data-sticker="close" class="btn sm" type="button" disabled>Stop</button>
             </form>
             <div class="tools-whimsy-presets" aria-label="Quick Whimsy vibes">
-              <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
-              <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
-              <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
-              <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
+              <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
+              <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
+              <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
+              <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
             </div>
             <div class="tools-whimsy-foot">
               <label class="tools-whimsy-check">
@@ -688,7 +687,7 @@
                 <input id="tools-whimsy-volume" type="range" min="0" max="100" step="1" value="35" aria-label="Whimsy bed music volume">
                 <span id="tools-whimsy-volume-val" class="tools-volume-val">35</span>
               </label>
-              <button id="tools-whimsy-mute" class="btn sm quiet" type="button" aria-pressed="false">Mute</button>
+              <button id="tools-whimsy-mute" data-sparkle-click="custom" class="btn sm quiet" type="button" aria-pressed="false">Mute</button>
             </div>
             <p id="tools-whimsy-msg" class="subtext tools-deck-msg" role="status"></p>
           </div>
@@ -699,10 +698,7 @@
         </details>
       </section>
 
-      <section id="dreams-imagination-panel" class="settings memory-dreams-page" aria-labelledby="dreams-imagination-title" hidden>
-        <header class="memory-dreams-head">
-          <h1 id="dreams-imagination-title">Dreams &amp; Imagination</h1>
-        </header>
+      <section id="dreams-imagination-panel" class="settings memory-dreams-page" aria-label="Dreams &amp; Imagination" hidden>
       <section id="imagination-panel" class="settings imagination-page" aria-labelledby="imagination-title" hidden>
         <header class="imagination-head">
           <div>
@@ -711,13 +707,13 @@
           </div>
           <div class="row">
             <input id="imagination-search" type="search" placeholder="Filter places, cast, props…" aria-label="Search imagination" />
-            <button id="imagination-seed" class="btn primary sm" type="button">Re-seed from dreams</button>
+            <button id="imagination-seed" data-sticker="wand" class="btn primary sm" type="button">Re-seed from dreams</button>
           </div>
         </header>
         <div class="imagination-toolbar">
           <div class="memory-view-switch" role="group" aria-label="Imagination view">
             <button id="imagination-view-tree" class="btn sm quiet" type="button" aria-pressed="false">Tree</button>
-            <button id="imagination-view-sky" class="btn sm quiet" type="button" aria-pressed="true">Sky</button>
+            <button id="imagination-view-sky" data-sticker="moon" class="btn sm quiet" type="button" aria-pressed="true">Sky</button>
           </div>
           <div class="subview-nav" role="group" aria-label="Node types">
             <button type="button" class="subview-btn active" data-imagination-type="all" aria-pressed="true">All</button>
@@ -739,14 +735,14 @@
             <div class="memory-sky-zoom" role="group" aria-label="Zoom">
               <button id="imagination-zoom-in" class="btn sm quiet" type="button" aria-label="Zoom in">+</button>
               <button id="imagination-zoom-out" class="btn sm quiet" type="button" aria-label="Zoom out">−</button>
-              <button id="imagination-fit" class="btn sm quiet" type="button">Fit</button>
+              <button id="imagination-fit" data-sticker="search" class="btn sm quiet" type="button">Fit</button>
             </div>
           </div>
           <div class="imagination-side-wrap">
             <div class="imagination-side-toggle" role="group" aria-label="Sidebar view">
-              <button id="imagination-side-dreams" class="btn sm quiet active" type="button" aria-pressed="true">Dream library</button>
-              <button id="imagination-side-daydreams" class="btn sm quiet" type="button" aria-pressed="false">✨ Daydreams</button>
-              <button id="imagination-side-inspector" class="btn sm quiet" type="button" aria-pressed="false">Inspector</button>
+              <button id="imagination-side-dreams" data-sticker="moon" class="btn sm quiet active" type="button" aria-pressed="true">Dream library</button>
+              <button id="imagination-side-daydreams" data-sticker="moon" class="btn sm quiet" type="button" aria-pressed="false">✨ Daydreams</button>
+              <button id="imagination-side-inspector" data-sticker="search" class="btn sm quiet" type="button" aria-pressed="false">Inspector</button>
             </div>
             <aside id="imagination-dream-drawer" class="card imagination-dream-drawer" aria-label="Dream library filter">
               <div class="row" style="justify-content: space-between; align-items: center;">
@@ -774,8 +770,8 @@
                 <option value="uw">Unicorn Warehouse</option>
                 <option value="standard">Standard</option>
               </select>
-              <button id="daydream-draw" class="btn primary sm" type="button">Draw black card</button>
-              <button id="daydream-redraw" class="btn quiet sm" type="button" disabled>Redraw hand</button>
+              <button id="daydream-draw" data-sticker="deck" class="btn primary sm" type="button">Draw black card</button>
+              <button id="daydream-redraw" data-sticker="deck" class="btn quiet sm" type="button" disabled>Redraw hand</button>
             </div>
           </header>
           <div class="cards-tabletop daydream-table">
@@ -791,13 +787,13 @@
             <article class="cards-played-slot" aria-label="Your filled-in card">
               <span class="cards-tag">Your daydream</span>
               <p id="daydream-picked" data-empty="true">Your card goes here.</p>
-              <button id="daydream-go" class="btn primary sm daydream-go" type="button" hidden>✨ Daydream it</button>
+              <button id="daydream-go" data-sticker="wand" class="btn primary sm daydream-go" type="button" hidden>✨ Daydream it</button>
             </article>
             <article class="cards-steve-card daydream-steve-card" aria-label="Steve's daydream">
               <span class="cards-tag">Steve</span>
               <p id="daydream-steve" class="cards-steve-reply" role="status">Steve is waiting for a card…</p>
               <div id="daydream-bar" class="daydream-bar" hidden><span></span></div>
-              <button id="daydream-play" class="btn sm sticker-action" type="button" hidden>▶ Play on stage</button>
+              <button id="daydream-play" data-sticker="play" class="btn sm sticker-action" type="button" hidden>▶ Play on stage</button>
             </article>
           </div>
           <p id="daydream-message" class="subtext" role="status"></p>
@@ -818,7 +814,7 @@
           <h1 id="dreams-title">Dreams</h1>
           <div class="dream-page-status">
             <p id="dream-status" class="subtext" role="status"></p>
-            <button id="dream-stop" class="btn pink sm" type="button" hidden>Stop show</button>
+            <button id="dream-stop" data-sticker="close" class="btn pink sm" type="button" hidden>Stop show</button>
           </div>
         </header>
         <div class="dream-workspace">
@@ -834,7 +830,7 @@
                   <h2 id="dream-selected-title"></h2>
                   <p id="dream-date" class="subtext"></p>
                 </div>
-                <button id="dream-make" class="btn sm sticker-action" type="button" hidden>Make a show</button>
+                <button id="dream-make" data-sticker="wand" class="btn sm sticker-action" type="button" hidden>Make a show</button>
               </header>
               <details id="dream-story-disclosure" class="dream-story-disclosure">
                 <summary>Read dream</summary>
@@ -858,10 +854,10 @@
                     <button id="tools-whimsy-stop" class="btn sm" type="button" disabled>Stop</button>
                   </form>
                   <div class="tools-whimsy-presets" aria-label="Quick Whimsy vibes">
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
                   </div>
                   <div class="tools-whimsy-foot">
                     <label class="tools-whimsy-check">
@@ -915,10 +911,10 @@
                     <button id="tools-whimsy-stop" class="btn sm" type="button" disabled>Stop</button>
                   </form>
                   <div class="tools-whimsy-presets" aria-label="Quick Whimsy vibes">
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
-                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="velvet midnight rain" data-genre="neo_soul">Midnight lo-fi</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="starlight clockwork dream" data-genre="silent_film_lydian">Starlight dream</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="warm sunbeam cafe" data-genre="bossa_nova_salon">Bossa salon</button>
+                    <button type="button" class="btn sm quiet tools-whimsy-preset" data-sparkle-click="custom" data-phrase="gilded cathedral echo" data-genre="gothic_horror">Cathedral organ</button>
                   </div>
                   <div class="tools-whimsy-foot">
                     <label class="tools-whimsy-check">
@@ -943,12 +939,12 @@
         <header class="behavior-heading">
           <h1 id="nerdstats-title">NerdStats™</h1>
           <div class="row">
-            <button id="behavior-refresh" class="btn quiet sm" type="button">Refresh</button>
+            <button id="behavior-refresh" data-sticker="stats" class="btn quiet sm" type="button">Refresh</button>
           </div>
         </header>
 
         <details class="card nerdstats-section" open>
-          <summary>Governance <span class="subtext">Boundary attestation, gate receipts, nominations, ACCEPT / DENY / HOLD</span></summary>
+          <summary>Governance <span class="subtext">Tool permissions and receipts</span></summary>
           <div class="nerdstats-section-body">
             <details id="tools-attestation" class="tools-attestation">
               <summary>
@@ -974,12 +970,12 @@
         </details>
 
         <details class="card nerdstats-section ns-turns-section" open>
-          <summary>✦ Turn by turn <span class="subtext">How Steve reads, remembers, feels, speaks and performs, across his recent turns</span></summary>
+          <summary>✦ Turn by turn <span class="subtext">Inspect Steve’s recent turns</span></summary>
           <div id="behavior-panel" class="behavior-panel nerdstats-section-body">
             <p id="behavior-status" role="status" class="subtext"></p>
             <div class="ns-scope-bar">
               <p id="behavior-scope" class="ns-scope" role="status"></p>
-              <button id="behavior-reset-cell" class="btn quiet sm" type="button" hidden>Show every reaction</button>
+              <button id="behavior-reset-cell" data-sticker="stats" class="btn quiet sm" type="button" hidden>Show every reaction</button>
             </div>
             <div class="ns-bands">
               <section class="ns-band" data-band="reads" aria-labelledby="ns-reads-title">
@@ -1017,7 +1013,7 @@
               </header>
               <div id="behavior-turns-body" class="behavior-turns">
                 <div id="behavior-turn-list" class="behavior-turn-list"></div>
-                <button id="behavior-show-more" class="btn quiet sm" type="button" hidden>Show more</button>
+                <button id="behavior-show-more" data-sticker="add" class="btn quiet sm" type="button" hidden>Show more</button>
               </div>
             </section>
           </div>
@@ -1025,7 +1021,7 @@
       </section>
 
       <dialog id="behavior-detail" class="premise-editor behavior-detail" aria-labelledby="behavior-detail-title">
-        <header class="premise-editor-header"><h2 id="behavior-detail-title">Turn details</h2><button id="behavior-close" class="btn quiet sm" type="button">Close</button></header>
+        <header class="premise-editor-header"><h2 id="behavior-detail-title">Turn details</h2><button id="behavior-close" data-sticker="close" class="btn quiet sm" type="button">Close</button></header>
         <div id="behavior-detail-body" class="behavior-detail-body"></div>
         <p id="behavior-replay-status" class="subtext behavior-replay-status" role="status"></p>
         <details id="behavior-episode" class="behavior-episode" hidden>
@@ -1033,11 +1029,10 @@
           <form id="behavior-episode-form" class="behavior-note-form">
             <label>Title <input id="behavior-episode-title" required maxlength="80" /></label>
             <label>What should Steve remember? <textarea id="behavior-episode-summary" required maxlength="1200" rows="2"></textarea></label>
-            <button id="behavior-episode-save" class="btn primary sm" type="submit">Save episode</button>
+            <button id="behavior-episode-save" data-sticker="save" class="btn primary sm" type="submit">Save episode</button>
             <span id="behavior-episode-status" class="subtext" role="status"></span>
           </form>
         </details>
-        <footer class="premise-editor-footer"><button id="behavior-note-on-turn" class="btn primary sm" type="button" disabled>Note on this turn</button></footer>
       </dialog>
 
       <section id="settings-panel" class="settings cockpit-settings" aria-labelledby="settings-title" hidden>
@@ -1053,9 +1048,9 @@
             <fieldset class="settings-field settings-sparkle">
               <legend>Sparkle</legend>
               <div class="row sparkle-levels">
-                <button class="seg-btn" type="button" data-sparkle-level="off" aria-pressed="false">Off</button>
-                <button class="seg-btn" type="button" data-sparkle-level="cozy" aria-pressed="false">Cozy</button>
-                <button class="seg-btn" type="button" data-sparkle-level="max" aria-pressed="false">Max ✨</button>
+                <button class="seg-btn" type="button" data-sparkle-level="off" data-sparkle-click="custom" aria-pressed="false">Off</button>
+                <button class="seg-btn" type="button" data-sparkle-level="cozy" data-sparkle-click="custom" aria-pressed="false">Cozy</button>
+                <button class="seg-btn" type="button" data-sparkle-level="max" data-sparkle-click="custom" aria-pressed="false">Max ✨</button>
               </div>
               <p id="sparkle-level-help" class="subtext"></p>
             </fieldset>
@@ -1069,7 +1064,7 @@
             <p id="tools-status" role="status" class="subtext"></p>
             <p class="subtext">He can search the web (with a free Wikimedia picture he gets to look at) and, at most once an hour, rickroll you. Each use shows up as a card under his reply.</p>
             <div class="row steve-hands-freeze-row">
-              <button id="tools-freeze" class="btn tools-freeze-btn sm" type="button" aria-pressed="false">Freeze</button>
+              <button id="tools-freeze" data-sparkle-click="custom" data-sticker="key" class="btn tools-freeze-btn sm" type="button" aria-pressed="false">Freeze</button>
               <span id="tools-frozen-note" class="subtext" role="status"></span>
             </div>
             <ul id="tools-chips" class="tools-chips"></ul>
@@ -1095,85 +1090,12 @@
                 <input id="toggle-autosleep" type="checkbox" />
               </label>
               <div class="settings-save-row">
-                <button id="save-memory-settings" class="btn primary sm" type="submit" disabled>Save memory settings</button>
+                <button id="save-memory-settings" data-sticker="save" class="btn primary sm" type="submit" disabled>Save memory settings</button>
                 <span id="memory-settings-status" class="subtext" role="status"></span>
               </div>
             </form>
           </section>
         </div>
-
-        <details id="settings-diagnostics" class="settings-group settings-diagnostics">
-          <summary><span aria-hidden="true">◈</span> Diagnostics</summary>
-          <div class="settings-content stack">
-            <div class="pills">
-              <span class="pill">Stage tabs <strong id="stage-count">0</strong></span>
-              <span class="pill">Base pose <strong id="active-pose-label">neutral</strong></span>
-              <span class="pill">Mood <strong id="mood-pill">steady</strong></span>
-              <span class="pill">Memory pressure <strong id="pressure-pill">0%</strong></span>
-            </div>
-            <details id="pose-settings" class="settings-group">
-              <summary>Manual stage tools</summary>
-              <div class="settings-content stack">
-                <div class="row">
-                  <button id="burst-btn" class="btn pink sm" type="button">Fireworks</button>
-                  <button id="reset-btn" class="btn sm" type="button">Reset pose</button>
-                  <span class="subtext">Keys 1–9 select a pose. Esc resets it.</span>
-                </div>
-                <div id="pose-grid" class="pose-grid"></div>
-                <div class="stack">
-                  <label class="field-label" for="ai-json">Raw JSON pose simulator</label>
-                  <textarea id="ai-json" class="mono">{
-  "response": "Oh, absolutely not.",
-  "pose": "annoyed"
-}</textarea>
-                  <div class="row">
-                    <button id="send-ai-btn" class="btn sm" type="button">Send raw pose</button>
-                    <span id="ai-error" class="error-msg" role="status"></span>
-                  </div>
-                </div>
-              </div>
-            </details>
-            <div class="card">
-              <h2><span>Ambient mood</span><span id="affect-mood-label" class="subtext">steady</span></h2>
-              <div class="affect-grid">
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-joy-label" class="affect-help-button" type="button" data-affect-help="joy">Joy</button></div>
-                  <strong id="aff-joy">0.35</strong>
-                </div>
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-sadness-label" class="affect-help-button" type="button" data-affect-help="sadness">Sadness</button></div>
-                  <strong id="aff-sadness">0.05</strong>
-                </div>
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-anger-label" class="affect-help-button" type="button" data-affect-help="anger">Anger</button></div>
-                  <strong id="aff-anger">0.02</strong>
-                </div>
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-anxiety-label" class="affect-help-button" type="button" data-affect-help="anxiety">Anxiety</button></div>
-                  <strong id="aff-anxiety">0.08</strong>
-                </div>
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-excitement-label" class="affect-help-button" type="button" data-affect-help="excitement">Excitement</button></div>
-                  <strong id="aff-excitement">0.25</strong>
-                </div>
-                <div class="affect-box">
-                  <div class="affect-help"><button id="diag-curiosity-label" class="affect-help-button" type="button" data-affect-help="curiosity">Curiosity</button></div>
-                  <strong id="aff-curiosity">0.40</strong>
-                </div>
-              </div>
-            </div>
-            <div class="settings-columns">
-              <section class="card">
-                <h2><span>Governance receipts</span><span class="subtext">Latest 15</span></h2>
-                <div id="receipts-list" class="list-box"></div>
-              </section>
-              <section class="card">
-                <h2><span>Stage transition log</span><span class="subtext">Latest 25</span></h2>
-                <div id="history-list" class="list-box"></div>
-              </section>
-            </div>
-          </div>
-        </details>
       </section>
     </main>
 
@@ -1207,16 +1129,19 @@
           <h2 id="premise-editor-title">Manage cards</h2>
           <p id="premise-editor-help" class="subtext">Saved changes apply after a deck reset.</p>
         </div>
-        <button id="premise-add" class="btn" type="button" disabled>Add card</button>
+        <button id="premise-add" data-sticker="add" class="btn primary" type="button" disabled>Add card</button>
       </header>
       <div class="premise-editor-layout">
-        <div class="stack">
-          <input id="premise-search" type="text" aria-label="Find a card" placeholder="Find a card…" />
-          <div id="premise-list" class="premise-list" aria-label="Cards"></div>
+        <div class="premise-browser">
+          <div class="premise-filters">
+            <label><span id="premise-search-label" class="field-label">Find a card</span><input id="premise-search" type="search" placeholder="Search the deck" autofocus /></label>
+            <label id="premise-filter-field" hidden><span class="field-label">Filter by topic</span><select id="premise-topic-filter"><option value="">All topics</option></select></label>
+          </div>
+          <div id="premise-list" class="premise-list" role="group" aria-label="Cards"></div>
           <p id="premise-count" class="subtext"></p>
         </div>
         <fieldset id="premise-fields" class="stack" disabled>
-          <label for="premise-text" class="premise-field-label">Card text</label>
+          <label id="premise-text-label" for="premise-text" class="premise-field-label">Card text</label>
           <textarea id="premise-text" rows="4" maxlength="500"></textarea>
           <label id="premise-topic-field" hidden><span class="field-label">Topic</span><select id="premise-topic"></select></label>
           <label class="toggle"><span>Include in deck</span><input id="premise-enabled" type="checkbox" /></label>
@@ -1225,15 +1150,17 @@
             <button id="premise-earlier" class="btn sm" type="button">Move up</button>
             <button id="premise-later" class="btn sm" type="button">Move down</button>
           </div>
-          <button id="premise-remove-draft" class="btn quiet sm" type="button" hidden>Delete card</button>
+          <button id="premise-remove-draft" data-sticker="trash" class="btn quiet sm" type="button" hidden>Delete card</button>
         </fieldset>
       </div>
       <footer class="premise-editor-footer">
-        <p id="premise-error" class="error-msg" role="alert"></p>
-        <p id="premise-status" class="subtext" role="status"></p>
+        <div class="premise-feedback">
+          <p id="premise-error" class="error-msg" role="alert"></p>
+          <p id="premise-status" class="subtext" role="status"></p>
+        </div>
         <div class="row">
-          <button id="premise-close" class="btn quiet" type="button">Close</button>
-          <button id="premise-save" class="btn primary" type="button" disabled>Save deck</button>
+          <button id="premise-close" data-sticker="close" class="btn quiet" type="button">Close</button>
+          <button id="premise-save" data-sticker="save" class="btn primary" type="button" disabled>Save changes</button>
         </div>
       </footer>
     </dialog>
@@ -1256,13 +1183,13 @@
           </details>
           <p id="bedtime-missed" class="subtext"></p>
           <div class="row bedtime-wake-actions">
-            <button id="bedtime-watch" class="btn bedtime-tuck" type="button" disabled>▶ Watch his dream</button>
+            <button id="bedtime-watch" data-sticker="moon" class="btn bedtime-tuck" type="button" disabled>▶ Watch his dream</button>
             <span id="bedtime-watch-status" class="subtext" role="status"></span>
           </div>
         </div>
         <div class="row bedtime-actions">
-          <button id="bedtime-minimize" class="btn quiet sm" type="button">Watch from the corner</button>
-          <button id="bedtime-done" class="btn quiet sm" type="button" hidden>Back to chat</button>
+          <button id="bedtime-minimize" data-sticker="moon" class="btn quiet sm" type="button">Watch from the corner</button>
+          <button id="bedtime-done" data-sticker="chat" class="btn quiet sm" type="button" hidden>Back to chat</button>
         </div>
       </div>
       <button id="bedtime-pill" class="bedtime-pill" type="button" hidden><span id="bedtime-pill-text">💤 Steve is asleep</span></button>

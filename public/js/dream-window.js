@@ -87,6 +87,20 @@ const STYLE = `
   background: linear-gradient(120deg, #ffe0f4, #ffc6ea 50%, #e3d4ff); box-shadow: 0 0 28px #ff9bd8aa, 0 4px 14px #0008;
   opacity: 0; pointer-events: none; transition: opacity .8s ease, transform .8s cubic-bezier(.2, 1.5, .4, 1); }
 .dream-window-title.shown { opacity: 1; transform: translate(-50%, 0) rotate(-1.5deg); }
+.dream-petal-entry { position: fixed; inset: 0; overflow: hidden; z-index: 34; pointer-events: none; }
+.dream-petal { position: absolute; top: var(--petal-y); left: var(--petal-x);
+  width: var(--petal-size); height: calc(var(--petal-size) * .66);
+  border-radius: 86% 20% 75% 36%; background: linear-gradient(140deg, #fff0f9, #ffaddb 65%, #ba66a5);
+  box-shadow: 0 0 9px #ffa5dc85; opacity: 0;
+  animation: dream-petal-drift var(--petal-time) ease-out var(--petal-delay) both; }
+@keyframes dream-petal-drift {
+  0% { transform: translate(-8vw, -10vh) rotate(-40deg); opacity: 0; }
+  22% { opacity: .84; }
+  58% { transform: translate(18vw, 15vh) rotate(115deg); opacity: .7; }
+  100% { transform: translate(33vw, 34vh) rotate(245deg); opacity: 0; }
+}
+:root[data-sparkle="off"] .dream-petal-entry { display: none; }
+@media (prefers-reduced-motion: reduce) { .dream-petal-entry { display: none; } }
 .dream-window-dots { position: fixed; left: 50%; bottom: 2.2vh; z-index: 36; transform: translateX(-50%); display: flex; gap: 9px;
   opacity: 0; transition: opacity .8s ease; pointer-events: none; }
 .dream-window-dots.shown { opacity: 1; }
@@ -200,6 +214,7 @@ export class DreamWindow {
       this.root.classList.add('visible');
       this.dots.classList.add('shown');
       this.spawnMotes();
+      this.spawnEntryPetals();
       this.onActive(true);
     }
     this.title.classList.toggle('shown', index === 0);
@@ -308,6 +323,30 @@ export class DreamWindow {
   }
 
   /** Glowing motes drifting up through the dream. */
+  spawnEntryPetals() {
+    const level = this.sparkle();
+    if (level === 'off' || this.reducedMotion) return;
+    const layer = this.make('div', 'dream-petal-entry');
+    layer.setAttribute('aria-hidden', 'true');
+    this.entryPetals = layer;
+    const count = level === 'max' ? 18 : 10;
+    // A short sweep along the sides of the stage, clear of the title and captions.
+    for (let i = 0; i < count; i++) {
+      const petal = this.make('span', 'dream-petal');
+      petal.style.setProperty('--petal-x', (5 + ((i * 17) % 82)) + '%');
+      petal.style.setProperty('--petal-y', (4 + ((i * 11) % 39)) + '%');
+      petal.style.setProperty('--petal-size', (8 + i % 6) + 'px');
+      petal.style.setProperty('--petal-delay', (i * 23) + 'ms');
+      petal.style.setProperty('--petal-time', (1050 + (i % 5) * 65) + 'ms');
+      layer.append(petal);
+    }
+    this.document.body.append(layer);
+    this.entryPetalTimer = setTimeout(() => {
+      layer.remove();
+      if (this.entryPetals === layer) this.entryPetals = null;
+    }, 1800);
+  }
+
   spawnMotes() {
     this.motes.replaceChildren();
     const level = this.sparkle();
@@ -348,6 +387,9 @@ export class DreamWindow {
   end(now = false) {
     if (!this.show && !now) return;
     const wasVisible = this.root.classList.contains('visible');
+    clearTimeout(this.entryPetalTimer);
+    this.entryPetals?.remove();
+    this.entryPetals = null;
     this.show = null;
     this.current = null;
     this.beat = null;

@@ -16,7 +16,7 @@ import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
-import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel } from './sparkle.js';
+import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel, sparkleMotion, sparkleOrigin, sparklePage } from './sparkle.js';
 
 initSparkle();
 const SPARKLE_HELP = {
@@ -38,21 +38,18 @@ for (const button of sparkleButtons) {
   button.addEventListener('click', () => {
     setSparkleLevel(button.dataset.sparkleLevel);
     renderSparkleLevel();
-    burstFrom(button, { count: 16 });
+    if (sparkleOrigin(button)) burstFrom(button, { count: 16 });
   });
 }
 renderSparkleLevel();
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
-const stageCount = document.getElementById('stage-count');
-const activePoseLabel = document.getElementById('active-pose-label');
-const moodPill = document.getElementById('mood-pill');
-const pressurePill = document.getElementById('pressure-pill');
 
 const poseGrid = document.getElementById('pose-grid');
 const burstBtn = document.getElementById('burst-btn');
 const resetBtn = document.getElementById('reset-btn');
+const manualPoseStatus = document.getElementById('manual-pose-status');
 
 // Chat
 const chatLog = document.getElementById('chat-log');
@@ -102,10 +99,10 @@ const toggleChatBox = document.getElementById('toggle-chat-box');
 const toggleMusicTitle = document.getElementById('toggle-music-title');
 
 // Memory and identity
+const tokenPressure = document.getElementById('token-pressure');
+const pressureMeter = document.getElementById('pressure-meter');
 const pressureDetail = document.getElementById('pressure-detail');
 const pressureFill = document.getElementById('pressure-fill');
-const sleepStatus = document.getElementById('sleep-status');
-const sleepBtn = document.getElementById('sleep-btn');
 const proposalCount = document.getElementById('proposal-count');
 const navProposalBadge = document.getElementById('nav-proposal-badge');
 const proposalsList = document.getElementById('proposals-list');
@@ -121,20 +118,9 @@ let libraryRequest = 0;
 let recallWindow;
 let memoryLinks = { links: [], merges: [], replaced: [], dreams: [], retired: [], findingLinks: false, linkPass: null };
 
-// Affect & Receipts
-const affectMoodLabel = document.getElementById('affect-mood-label');
-const affectReadouts = ['joy', 'sadness', 'anger', 'anxiety', 'excitement', 'curiosity'].map(key => [
-  key,
-  document.getElementById(`aff-${key}`),
-]);
 document.getElementById('stage-mood-demo-open')?.addEventListener('click', () => {
   sendWs({ type: 'stage_mood_demo_toggle' });
 });
-const receiptsList = document.getElementById('receipts-list');
-const historyList = document.getElementById('history-list');
-const aiJsonInput = document.getElementById('ai-json');
-const aiError = document.getElementById('ai-error');
-const sendAiBtn = document.getElementById('send-ai-btn');
 
 let ws = null;
 let poses = {};
@@ -158,7 +144,6 @@ function syncChatAvailability() {
   saveExchange.disabled = binExchange.disabled = sendChatBtn.disabled || !currentBrain?.stmTurns?.length || Boolean(currentBrain.sleepRunning);
   chatInput.disabled = chatInFlight || bedtime.locked;
   thinkingEffort.disabled = chatInFlight || preferencesBusy || !currentBrain?.llm;
-  sleepBtn.disabled = chatInFlight || Boolean(currentBrain?.sleepRunning);
   starterControls.setBusy(chatInFlight || preferencesBusy || activityBusy || clearBusy || bedtime.locked);
 }
 
@@ -197,6 +182,7 @@ const starterControls = new StarterControls(document, {
 });
 
 function triggerPose(poseId) {
+  manualPoseStatus.textContent = '';
   sendWs({ type: 'set_pose', pose: poseId, source: 'human' });
 }
 
@@ -210,7 +196,7 @@ const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
 const dreamsImaginationPanel = document.getElementById('dreams-imagination-panel');
 const dreamsPanel = document.getElementById('dreams-panel');
-const behavior = new BehaviorControls(document, () => showView('chat'));
+const behavior = new BehaviorControls(document);
 // Every five reviewed conversations Steve gets sleepy; chat locks until he's tucked in and wakes up.
 const bedtime = new Bedtime(document, { onLockChange: () => syncChatAvailability() });
 const dreams = new DreamControls(document, {
@@ -444,7 +430,11 @@ const memoryGraph = new MemoryGraph(document, {
 // A review can start a consolidation run on its own, so the Consolidation card checks in after each one.
 const memoryConversations = new MemoryConversations(document, {
   activityLabel: memoryActivityLabel,
-  onDecision: brain => { renderBrain(brain); consolidation.load(); },
+  onDecision: (brain, { admittedFact, replayed } = {}, origin) => {
+    renderBrain(brain);
+    consolidation.load();
+    if (!replayed) void celebrateMemoryApproval(admittedFact?.id, origin);
+  },
 });
 // A finished run leaves suggestions in conversations, links on the map, and maybe a new identity proposal.
 const consolidation = new ConsolidationPanel(document, {
@@ -496,7 +486,6 @@ const expandCard = id => setCollapsed(id, false);
 
 const steveSidebar = new SteveSidebar(document, (id, number, opener) => turnDrawer.show({ id, number }, opener));
 const settingsPanel = document.getElementById('settings-panel');
-const diagnosticsSettings = document.getElementById('settings-diagnostics');
 const poseSettings = document.getElementById('pose-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
 const memorySubviewButtons = document.querySelectorAll('[data-memory-subview]');
@@ -533,8 +522,10 @@ function applyDreamsSubview() {
 
 for (const btn of memorySubviewButtons) {
   btn.addEventListener('click', () => {
+    const changed = memorySubview !== btn.dataset.memorySubview;
     memorySubview = btn.dataset.memorySubview;
     applyMemorySubview();
+    if (changed) sparklePage(workspace);
   });
 }
 
@@ -546,6 +537,8 @@ for (const btn of dreamsSubviewButtons) {
 }
 
 function showView(requestedView) {
+  const previousView = workspace.dataset.view;
+  const previousMemorySubview = memorySubview;
   let view = requestedView;
   if (view === 'memory' || view === 'identity') {
     memorySubview = view;
@@ -576,16 +569,16 @@ function showView(requestedView) {
   applyDreamsSubview();
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
-    // A newly picked tab bounces and throws a few stars.
-    if (active && !button.classList.contains('active')) {
+    // The page sweep and button click already supply the stars.
+    if (active && !button.classList.contains('active') && sparkleOrigin(button)) {
       button.classList.add('just-picked');
       button.addEventListener('animationend', () => button.classList.remove('just-picked'), { once: true });
-      burstFrom(button, { count: 8, speed: 110, size: 4 });
     }
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
   if (atBottom && !conversation.hidden) scrollToLatest();
+  if (previousView !== view || (view === 'memory-dreams' && previousMemorySubview !== memorySubview)) sparklePage(workspace);
 }
 
 memoryFilters.addEventListener('input', () => renderMemoryLibrary());
@@ -667,45 +660,11 @@ function syncActivePoseHighlight() {
   }
 }
 
-function renderHistory(items) {
-  historyList.innerHTML = '';
-  for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'item-row';
-
-    const top = document.createElement('div');
-    top.className = 'item-top';
-
-    const left = document.createElement('span');
-    const fromEl = document.createElement('strong');
-    fromEl.textContent = String(item.from ?? '');
-    const toEl = document.createElement('strong');
-    toEl.textContent = String(item.to ?? '');
-    const meta = document.createElement('span');
-    meta.className = 'muted';
-    const interrupted = item.interrupted ? ' · interrupted' : '';
-    meta.textContent = ` (${String(item.source ?? '')}${interrupted})`;
-    left.append(fromEl, document.createTextNode(' → '), toEl, meta);
-
-    const right = document.createElement('span');
-    right.className = 'muted';
-    right.textContent = item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '';
-
-    top.append(left, right);
-    row.appendChild(top);
-    historyList.appendChild(row);
-  }
-}
-
-function renderState(state, clients) {
+function renderState(state) {
   currentState = state;
 
-  if (clients) {
-    stageCount.textContent = String(clients.stages ?? 0);
-  }
   if (!state) return;
 
-  activePoseLabel.textContent = state.activePose;
   syncActivePoseHighlight();
 
   if (state.stage) {
@@ -727,8 +686,6 @@ function renderState(state, clients) {
     toggleChatBox.checked = Boolean(state.stage.showChatBox);
     toggleMusicTitle.checked = state.stage.showMusicTitle !== false;
   }
-
-  renderHistory(state.history || []);
 }
 
 function replyDetailsLabel(reaction, count, effort) {
@@ -869,11 +826,9 @@ function renderProposals(items = []) {
     actions.className = 'row memory-item-actions';
     const approveBtn = document.createElement('button');
     approveBtn.className = 'btn sm primary';
+    approveBtn.dataset.sparkleClick = 'custom';
     approveBtn.textContent = 'Approve';
-    approveBtn.addEventListener('click', () => {
-      sendToSky(approveBtn);
-      reviewProposal(p.id, 'approved');
-    });
+    approveBtn.addEventListener('click', () => reviewProposal(p.id, 'approved', sparkleOrigin(approveBtn)));
 
     const rejectBtn = document.createElement('button');
     rejectBtn.className = 'btn sm quiet';
@@ -1067,47 +1022,6 @@ function renderIdentityDossier(markdown = '') {
   }
 }
 
-function renderReceipts(items = []) {
-  receiptsList.innerHTML = '';
-  if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'muted';
-    empty.textContent = 'No governance receipts yet.';
-    receiptsList.appendChild(empty);
-    return;
-  }
-
-  for (const r of items) {
-    const row = document.createElement('div');
-    row.className = 'item-row';
-    const top = document.createElement('div');
-    top.className = 'item-top';
-
-    const title = document.createElement('strong');
-    if (r.kind === 'sleep_cycle') {
-      title.textContent = `SLEEP (${r.mode}) · ${r.consolidatedTurns} turns`;
-    } else {
-      const modeTag = `${r.activity?.label || 'Activity unknown'} · `;
-      title.textContent = `${modeTag}${r.gateDecision || 'ACCEPT'} · ${r.proposedPose ?? 'none'} → ${r.committedPose}`;
-    }
-
-    const ts = document.createElement('span');
-    ts.className = 'muted';
-    ts.textContent = r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '';
-    top.append(title, ts);
-
-    const detail = document.createElement('div');
-    detail.className = 'muted';
-    detail.textContent =
-      r.kind === 'sleep_cycle'
-        ? `Dream: ${r.dreamFile} · Staged: ${r.proposalsStaged}`
-        : `${r.gateReason || ''} · recalled=${(r.recalledFactIds || []).length}`;
-
-    row.append(top, detail);
-    receiptsList.appendChild(row);
-  }
-}
-
 function renderActivity(brain) {
   const activity = brain.conversationActivity || brain.activity;
   if (!activity) return;
@@ -1219,7 +1133,6 @@ function renderThinkingLevel() {
 function renderBrain(brain) {
   if (!brain) return;
   const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant' && turn.trace_id);
-  if (latest) behavior.observeTurn({ id: latest.trace_id, number: latest.trace_number });
   if (latest) turnDrawer.followLatest({ id: latest.trace_id, number: latest.trace_number });
   steveSidebar.setBrain(brain);
   bedtime.render(brain.bedtime);
@@ -1240,27 +1153,17 @@ function renderBrain(brain) {
   }
   lastReplyModel.textContent = brain.receipts?.find(receipt => receipt.kind === 'chat_turn')?.model || '—';
 
-  if (brain.affect) {
-    moodPill.textContent = brain.affect.mood || 'steady';
-    affectMoodLabel.textContent = brain.affect.mood || 'steady';
-    for (const [key, el] of affectReadouts) {
-      if (el) el.textContent = String(brain.affect[key] ?? 0);
-    }
-  }
-
+  tokenPressure.hidden = !brain.pressure;
   if (brain.pressure) {
-    pressurePill.textContent = `${brain.pressure.percent}%`;
-    pressureDetail.textContent = `${brain.pressure.totalTokens} / ${brain.pressure.thresholdTokens} tok (${brain.pressure.turnCount} turns)`;
-    pressureFill.style.width = `${brain.pressure.percent}%`;
-    pressureFill.classList.toggle('warn', Boolean(brain.pressure.sleepRecommended));
+    const { totalTokens, thresholdTokens, percent, sleepRecommended } = brain.pressure;
+    const fillPercent = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
+    const budget = totalTokens.toLocaleString() + ' / ' + thresholdTokens.toLocaleString() + ' tokens';
+    pressureDetail.textContent = budget;
+    pressureMeter.setAttribute('aria-valuenow', String(fillPercent));
+    pressureMeter.setAttribute('aria-valuetext', budget);
+    pressureFill.style.width = fillPercent + '%';
+    tokenPressure.classList.toggle('warn', Boolean(sleepRecommended));
   }
-
-  sleepBtn.disabled = chatInFlight || Boolean(brain.sleepRunning);
-  sleepStatus.textContent = brain.sleepRunning
-    ? 'Consolidating…'
-    : brain.pressure?.sleepRecommended
-      ? 'Consolidation recommended!'
-      : 'Ready';
 
   if (!chatInFlight) {
     renderChat(brain.stmTurns || []);
@@ -1275,7 +1178,6 @@ function renderBrain(brain) {
   }
   renderProposals(brain.proposals || []);
   if (workspace.dataset.view === 'memory') reloadMemory();
-  renderReceipts(brain.receipts || []);
   identityAnchors.innerHTML = '';
   const pinned = brain.identityAnchors || [];
   for (const line of pinned) {
@@ -1289,7 +1191,7 @@ function renderBrain(brain) {
 }
 
 async function sendChat({ openingContextId, retry } = {}) {
-  if (chatInFlight || preferencesBusy || activityBusy || clearBusy) return;
+  if (chatInFlight || preferencesBusy || activityBusy || clearBusy || bedtime.locked) return;
   const isOpening = retry?.isOpening ?? (openingContextId !== undefined);
   const message = retry?.message ?? chatInput.value.trim();
   const speaker = retry?.speaker ?? (speakerInput.value.trim() || 'Brad');
@@ -1301,6 +1203,12 @@ async function sendChat({ openingContextId, retry } = {}) {
   chatStatus.textContent = thinking ? 'Thinking…' : 'Replying…';
   failedChat = null;
   chatInFlight = true;
+  if (!isOpening && !retry && sparkleOrigin(sendChatBtn)) {
+    sparkleMotion(sendChatBtn, 'send-sticker-launch');
+    burstFrom(sendChatBtn, { count: 8, speed: 65, size: 3, colors: ['#ffafd8', '#ffd8ef'] });
+  }
+  liveLabel.classList.remove('reply-first-star');
+  let firstWords = true;
   syncChatAvailability();
   thinkingDraft = '';
   thinkingIsSummary = currentBrain?.llm?.liveProvider === 'openai';
@@ -1332,9 +1240,7 @@ async function sendChat({ openingContextId, retry } = {}) {
     if (res.ok && res.headers.get('content-type')?.includes('text/event-stream')) {
       for await (const event of readSseEvents(res.body)) {
         const update = JSON.parse(event.data);
-        if (event.event === 'turn_started') {
-          behavior.observeTurn(update);
-        } else if (event.event === 'thinking') {
+        if (event.event === 'thinking') {
           thinkingIsSummary = update.source === 'summary';
           thinkingSummary.textContent = thinkingIsSummary ? 'Reasoning summary' : 'Local model thinking';
           thinkingDraft += update.delta || '';
@@ -1342,6 +1248,10 @@ async function sendChat({ openingContextId, retry } = {}) {
           schedulePreview();
         } else if (event.event === 'dialogue') {
           dialogueDraft = update.text || '';
+          if (firstWords && dialogueDraft.trim()) {
+            firstWords = false;
+            sparkleMotion(liveLabel, 'reply-first-star');
+          }
           liveLabel.textContent = 'Steve · replying…';
           chatStatus.textContent = 'Replying…';
           schedulePreview();
@@ -1397,7 +1307,13 @@ function celebrateReply() {
   burstFrom(bubble.querySelector('.chat-head strong'), { count: 16, speed: 160 });
 }
 
-async function reviewProposal(id, decision) {
+async function celebrateMemoryApproval(factId, origin) {
+  if (factId == null) return;
+  await reloadMemory();
+  sendToSky(origin, () => memoryGraph.approvalPoint(factId));
+}
+
+async function reviewProposal(id, decision, origin) {
   const res = await fetch('/api/proposals/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1405,6 +1321,7 @@ async function reviewProposal(id, decision) {
   });
   const data = await res.json();
   if (data.brain) renderBrain(data.brain);
+  if (res.ok && data.ok && !data.replayed) void celebrateMemoryApproval(data.admittedFact?.id, origin);
 }
 
 async function supersedeFact(id) {
@@ -1415,23 +1332,6 @@ async function supersedeFact(id) {
   });
   const data = await res.json();
   if (data.brain) renderBrain(data.brain);
-}
-
-async function runSleepNow() {
-  sleepBtn.disabled = true;
-  sleepStatus.textContent = 'Running Sleep / Dream Cycle…';
-  try {
-    const res = await fetch('/api/sleep', { method: 'POST' });
-    const data = await res.json();
-    if (data.brain) renderBrain(data.brain);
-    sleepStatus.textContent = data.ok
-      ? `Consolidated ${data.consolidatedTurns} turns (${data.mode})`
-      : data.error || 'Nothing to consolidate';
-  } catch (err) {
-    sleepStatus.textContent = String(err);
-  } finally {
-    syncChatAvailability();
-  }
 }
 
 function syncMemorySettings() {
@@ -1581,7 +1481,7 @@ function connectWebSocket() {
       behavior.setCatalog(msg.reactions);
 
       renderPoses();
-      renderState(msg.state, msg.clients);
+      renderState(msg.state);
       renderBrain(msg.brain);
       void refreshStageAssets();
       return;
@@ -1593,7 +1493,7 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'state_update' || msg.type === 'presence') {
-      renderState(msg.state, msg.clients);
+      renderState(msg.state);
       return;
     }
 
@@ -1641,7 +1541,7 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'error') {
-      aiError.textContent = msg.error || 'Command rejected.';
+      manualPoseStatus.textContent = msg.error || 'Command rejected.';
     }
   });
 
@@ -1673,7 +1573,6 @@ chatInput.addEventListener('keydown', (e) => {
   }
 });
 
-sleepBtn.addEventListener('click', runSleepNow);
 llmThreshold.addEventListener('input', () => editMemorySetting('sleepThresholdTokens', llmThreshold.valueAsNumber));
 toggleAutoSleep.addEventListener('change', () => editMemorySetting('autoSleep', toggleAutoSleep.checked));
 memoryPreferences.addEventListener('submit', saveMemorySettings);
@@ -1684,6 +1583,7 @@ burstBtn.addEventListener('click', () => {
 });
 
 resetBtn.addEventListener('click', () => {
+  manualPoseStatus.textContent = '';
   sendWs({ type: 'reset_neutral', source: 'human-reset' });
 });
 
@@ -1727,42 +1627,14 @@ toggleMusicTitle.addEventListener('change', () => {
   sendWs({ type: 'set_stage', patch: { showMusicTitle: toggleMusicTitle.checked } });
 });
 
-sendAiBtn.addEventListener('click', async () => {
-  aiError.textContent = '';
-  let parsed;
-  try {
-    parsed = JSON.parse(aiJsonInput.value);
-  } catch {
-    aiError.textContent = 'Invalid JSON syntax.';
-    return;
-  }
-
-  try {
-    const res = await fetch('/api/pose', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        pose: parsed.pose,
-        response: parsed.response ?? '',
-        source: 'ai-sim',
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      aiError.textContent = data.error || 'Server rejected pose.';
-    }
-  } catch (err) {
-    aiError.textContent = String(err);
-  }
-});
-
 window.addEventListener('keydown', (event) => {
-  if (workspace.dataset.view !== 'settings' || !diagnosticsSettings.open || !poseSettings.open ||
+  if (workspace.dataset.view !== 'reactions' || !poseSettings.open ||
       event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-      (event.target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(event.target.tagName))) {
+      event.target?.closest?.('textarea, input, select, [contenteditable]:not([contenteditable="false"]), dialog[open]')) {
     return;
   }
   if (event.key === 'Escape' || event.key === '0') {
+    manualPoseStatus.textContent = '';
     sendWs({ type: 'reset_neutral', source: 'human-hotkey' });
     return;
   }

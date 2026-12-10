@@ -48,9 +48,14 @@ const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
 });
 runtime.readVoiceMouth = () => voice.mouthShapes();
 // The stage follows the cockpit's Sparkle setting, including changes made while it's open.
-runtime.vfx.setSparkleLevel(sparkleLevel());
+function applyStageSparkle() {
+  const level = sparkleLevel();
+  document.documentElement.dataset.sparkle = level;
+  runtime.vfx.setSparkleLevel(level);
+}
+applyStageSparkle();
 addEventListener('storage', event => {
-  if (event.key === 'steve.sparkle') runtime.vfx.setSparkleLevel(sparkleLevel());
+  if (event.key === 'steve.sparkle') applyStageSparkle();
 });
 
 // How Steve is delivering the current reply. While his voice is audible the speaking motion follows the
@@ -140,6 +145,7 @@ function applyBackground(bg) {
   for (const name of valid) {
     document.body.classList.toggle(`bg-${name}`, name === next);
   }
+  document.body.classList.remove('stage-loading');
 }
 
 let latestStmTurns = [];

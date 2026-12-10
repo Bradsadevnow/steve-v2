@@ -679,14 +679,25 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const activityCalls = [];
   const clearCalls = [];
   const settingsCalls = [];
+  const sparkleEvents = [];
+  const pageSweeps = [];
   const frames = new Map(); let frameId = 0;
-  class Socket { static OPEN = 1; addEventListener() {} }
+  const stageCommands = [];
+  const windowEvents = {};
+  class Socket {
+    static OPEN = 1;
+    readyState = Socket.OPEN;
+    addEventListener() {}
+    send(payload) { stageCommands.push(JSON.parse(payload)); }
+  }
   const ctx = vm.createContext({
     readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, Bedtime, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, DaydreamDeck, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
-    initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {}, feelingOf, feelingLabel,
-    location: { protocol: 'http:', host: 'test' }, window: { addEventListener() {} },
+    initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {},
+    sparklePage: page => pageSweeps.push(page.dataset.view),
+    sparkleOrigin: () => ({ x: 1, y: 1 }), sparkleMotion: (_, cls) => sparkleEvents.push(cls), feelingOf, feelingLabel,
+    location: { protocol: 'http:', host: 'test' }, window: { addEventListener(type, handler) { windowEvents[type] = handler; } },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame(id) { frames.delete(id); },
@@ -748,6 +759,15 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('thinking-options').hidden, false);
   assert.equal(el('thinking-effort').value, 'low');
   assert.equal(el('live-model-status').textContent, 'OpenAI');
+  assert.equal(el('token-pressure').hidden, true, 'a missing snapshot hides the meter');
+  ctx.renderBrain({ ...brain, pressure: { totalTokens: 2400, thresholdTokens: 10000, percent: 24 } });
+  assert.equal(el('token-pressure').hidden, false);
+  assert.equal(el('pressure-meter')['aria-valuenow'], '24');
+  assert.equal(el('pressure-fill').style.width, '24%');
+  ctx.renderBrain({ ...brain, pressure: { totalTokens: 13000, thresholdTokens: 10000, percent: 130, sleepRecommended: true } });
+  assert.equal(el('pressure-meter')['aria-valuenow'], '100');
+  assert.equal(el('pressure-fill').style.width, '100%');
+  assert.equal(el('pressure-meter')['aria-valuetext'], (13000).toLocaleString() + ' / ' + (10000).toLocaleString() + ' tokens');
   el('llm-threshold').value = '12000';
   el('llm-threshold').valueAsNumber = 12000;
   el('llm-threshold').listeners.input();
@@ -771,10 +791,12 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   const paint = async () => { await new Promise(resolve => setImmediate(resolve)); for (const fn of [...frames.values()]) fn(); };
   emit('thinking', { delta: 'Consider a hoodie bit.' });
   emit('dialogue', { text: 'We could try ' });
+  emit('dialogue', { text: 'We could try something.' });
   await paint();
+  assert.deepEqual(sparkleEvents, ['send-sticker-launch', 'reply-first-star'], 'only the first nonempty dialogue chunk lands a star');
   assert.equal(el('thinking-text').textContent, 'Consider a hoodie bit.');
   assert.equal(el('thinking-panel').hidden, false);
-  assert.equal(el('live-dialogue').textContent, 'We could try ');
+  assert.equal(el('live-dialogue').textContent, 'We could try something.');
   assert.equal(el('chat-live').hidden, false);
   ctx.showView('memory');
   assert.equal(el('memory-dreams-panel').hidden, false);
@@ -796,6 +818,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('dreams-panel').hidden, true);
   assert.equal(el('memory-dreams-panel').hidden, true);
   assert.equal(el('nerdstats-panel').hidden, false);
+  assert.deepEqual(pageSweeps.slice(0, 3), ['memory-dreams', 'imagination', 'nerdstats'],
+    'the page sweep plays on navigation and skips repeat views and aliases');
   ctx.showView('settings');
   assert.equal(el('nerdstats-panel').hidden, true);
   assert.equal(el('memory-panel').hidden, true);
@@ -804,6 +828,25 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('settings-panel').hidden, true);
   assert.equal(el('reactions-panel').hidden, false);
   assert.equal(el('conversation').hidden, true);
+  vm.runInContext('poseOrder = ["happy"]', ctx);
+  stageCommands.length = 0;
+  windowEvents.keydown({ key: '1' });
+  assert.deepEqual(stageCommands, [], 'a closed pose panel ignores shortcuts');
+  el('pose-settings').open = true;
+  windowEvents.keydown({ key: '1', target: { closest: () => ({}) } });
+  assert.deepEqual(stageCommands, [], 'editing ignores pose shortcuts');
+  windowEvents.keydown({ key: '1' });
+  windowEvents.keydown({ key: 'Escape' });
+  el('burst-btn').listeners.click();
+  assert.deepEqual(stageCommands, [
+    { type: 'set_pose', pose: 'happy', source: 'human' },
+    { type: 'reset_neutral', source: 'human-hotkey' },
+    { type: 'trigger_burst', kind: 'fireworks_joy' },
+  ]);
+  ctx.showView('settings');
+  windowEvents.keydown({ key: '1' });
+  assert.equal(stageCommands.length, 3, 'shortcuts stay on the Stage view');
+  ctx.showView('reactions');
   ctx.showView('starters');
   assert.equal(el('reactions-panel').hidden, true);
   assert.equal(el('conversation').hidden, true);
@@ -812,7 +855,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('starters-panel').hidden, true);
   assert.equal(el('conversation').hidden, false);
   assert.equal(el('chat-live').hidden, false, 'tab changes keep the stream in the same composer');
-  assert.equal(el('live-dialogue').textContent, 'We could try ');
+  assert.equal(el('live-dialogue').textContent, 'We could try something.');
   brain = {
     ...brain,
     affect: { mood: 'warm', joy: 0.68, sadness: 0.04, anger: 0.02, anxiety: 0.05, excitement: 0.41, curiosity: 0.55 },
@@ -992,17 +1035,13 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
     { id: 'first', number: 1, status: 'committed', activity_id: 'open', activity_label: 'Open conversation', reaction: 'happy', intensity: 2, ratings: {},
       affectAfter: { mood: 'happy' }, playback: { cues: [{ id: 'small_smile', status: 'played' }] } },
   ];
-  const saved = [];
   const replayed = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/replay')) {
       replayed.push({ url, ...JSON.parse(options.body) });
       return Response.json({ id: 'replay-' + replayed.length });
     }
-    if (options) {
-      saved.push({ url, ...JSON.parse(options.body) });
-      return Response.json({ number: 2 });
-    }
+    assert.equal(options, undefined, 'the turn inspector only reads until Replay is pressed');
     if (url === '/api/memory/library') return Response.json({ ok: true, memories: [] });
     if (url === '/api/behavior/second') return Response.json({ turn: { id: 'second', number: 2, status: 'committed', activity_label: 'Open conversation', started_at: '2026-12-08' },
       dialogue: [], feedback: [], events: [{ kind: 'gate', attempt_id: 'a', data: { decision: 'ACCEPT', reason: 'Valid.', cues: [], rejectedCues: [] } }] });
@@ -1060,13 +1099,6 @@ test('Behavior keeps a draft on its turn and drills into the heatmap count', asy
   el('behavior-reset-cell').listeners.click();
   assert.equal(el('behavior-reset-cell').hidden, true);
   assert.equal(el('behavior-turn-list').children.length, 3);
-
-  controls.observeTurn(replies[1]);
-  el('behavior-note-text').value = 'For the second reply';
-  controls.observeTurn(replies[0]);
-  await controls.saveFeedback();
-  assert.deepEqual(saved, [{ url: '/api/behavior/second/feedback', note: 'For the second reply', ratings: {} }]);
-  assert.match(el('behavior-note-target').textContent, /Turn #3/);
 });
 
 test('Starters sends the drawn card to Steve while keeping its raw text in history', async () => {
@@ -1123,14 +1155,19 @@ test('Behavior tracks stacked moves, holds, waits, and repeated patterns', () =>
     { ...move('head_turn_left', 0, 1250, { regions: ['head'], holdMs: 400, enterMs: 196, label: 'Head left' }) },
     { ...move('brow_raise', 0, 850, { regions: ['brows'], label: 'Brow raise' }) },
     { ...move('head_shake', 1250, 920, { regions: ['head'], requestedStartMs: 0, waitedFor: ['head'], label: 'Head shake' }) },
+    move('double_take', 250, 1200, { regions: ['head'], status: 'skipped', holdMs: 400, enterMs: 150, label: 'Double take' }),
   ]);
   const rows = chart.children.filter(child => child.className === 'behavior-lane');
   assert.deepEqual(rows.map(row => row.children[0].textContent), ['Brows', 'Head'], 'rows follow the body, top to bottom');
-  const head = rows[1].children[1].children;
-  assert.deepEqual(head.map(node => node.className), ['behavior-move', 'behavior-move-ghost', 'behavior-move']);
-  assert.equal(head[0].children[0].className, 'behavior-move-hold');
-  assert.equal(head[1].style.left, '0.00%', 'the ghost sits where Steve asked for the shake');
-  assert.equal(head[2].style.left, '50.00%');
+  const [played, skipped, requested] = rows[1].children[1].children.map(track => track.children);
+  assert.deepEqual(played.map(node => node.className), ['behavior-move', 'behavior-move']);
+  assert.equal(played[0].children[0].className, 'behavior-move-hold');
+  assert.equal(played[1].style.left, '50.00%', 'the scheduled move starts as the previous one ends');
+  assert.equal(skipped[0].dataset.status, 'skipped');
+  assert.equal(skipped[0].children[0].className, 'behavior-move-label', 'a skipped bar has no bright hold');
+  assert.equal(skipped[0].style.left, '10.00%', 'the skipped move keeps its timestamp');
+  assert.equal(requested[0].className, 'behavior-move-ghost');
+  assert.equal(requested[0].style.left, '0.00%', 'the ghost sits where Steve asked for the shake');
   assert.match(chart['aria-label'], /Head shake on head at 1.3 s/);
 });
 

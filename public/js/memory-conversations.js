@@ -1,4 +1,4 @@
-import { sendToSky } from './sparkle.js';
+import { sparkleOrigin } from './sparkle.js';
 
 const endpoint = '/api/memory/exchanges';
 const actionLabel = { new: 'New memory', support: 'More evidence', correction: 'Possible correction' };
@@ -302,9 +302,10 @@ export class MemoryConversations {
         const button = element(this.document, 'button', label, `btn sm ${decision === 'approved' ? 'primary' : 'quiet'}`);
         button.type = 'button';
         button.disabled = Boolean(this.busy);
+        if (decision === 'approved') button.dataset.sparkleClick = 'custom';
         button.addEventListener('click', () => {
-          if (decision === 'approved') sendToSky(button);
-          this.decide(proposal.id, decision);
+          const origin = decision === 'approved' ? sparkleOrigin(button) : null;
+          this.decide(proposal.id, decision, origin);
         });
         actions.append(button);
       }
@@ -355,7 +356,7 @@ export class MemoryConversations {
     }
   }
 
-  async decide(id, decision) {
+  async decide(id, decision, origin) {
     if (this.busy) return;
     this.busy = true;
     this.status.textContent = '';
@@ -365,7 +366,7 @@ export class MemoryConversations {
       const result = await request('/api/proposals/review', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, decision }),
       });
-      this.onDecision(result.brain);
+      this.onDecision(result.brain, result, origin);
       this.busy = false;
       await this.loadDetail(this.detail.id, { quiet: true });
     } catch (error) {

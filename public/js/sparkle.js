@@ -28,6 +28,7 @@ let dust = [];
 let frame = 0;
 let lastTime = 0;
 let lastTrail = null;
+let pageSweep = 0;
 
 function makeCanvas(className) {
   const canvas = document.createElement('canvas');
@@ -118,19 +119,21 @@ function tick(now) {
 
   const front = fit(overlay);
   front.clearRect(0, 0, innerWidth, innerHeight);
-  particles = particles.filter(p => (p.age += dt) < p.life);
+  particles = particles.filter(p => !p.landed && (p.path || p.age < p.life));
+  for (const p of particles) p.age += dt;
   for (const p of particles) {
     if (p.path) {
       // A flying star follows a curve and leaves a short trail.
       const t = Math.min(1, p.age / p.life);
       const ease = t * t * (3 - 2 * t);
-      const x = (1 - ease) ** 2 * p.from.x + 2 * (1 - ease) * ease * p.via.x + ease ** 2 * p.to.x;
-      const y = (1 - ease) ** 2 * p.from.y + 2 * (1 - ease) * ease * p.via.y + ease ** 2 * p.to.y;
+      const end = p.targetPoint?.() || p.to;
+      const x = (1 - ease) ** 2 * p.from.x + 2 * (1 - ease) * ease * p.via.x + ease ** 2 * end.x;
+      const y = (1 - ease) ** 2 * p.from.y + 2 * (1 - ease) * ease * p.via.y + ease ** 2 * end.y;
       if (Math.random() < 0.7) spawn(x, y, { count: 1, speed: 18, life: 0.5, size: 2.2 });
       star(front, x, y, p.size, p.color, 1, p.age * 6);
       if (t >= 1 && !p.landed) {
         p.landed = true;
-        p.onLand?.();
+        p.onLand?.(end);
       }
       continue;
     }
@@ -139,7 +142,7 @@ function tick(now) {
     p.vy *= 1 - 1.6 * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    const fade = 1 - p.age / p.life;
+    const fade = Math.max(0, 1 - p.age / p.life);
     if (p.dot) {
       front.globalAlpha = fade;
       front.fillStyle = p.color;
@@ -197,35 +200,65 @@ export function burstFrom(element, options = {}) {
   burst(x, y, options);
 }
 
-/** A star that flies from one element to another and bursts where it lands. */
-export function flyStar(from, to, { onLand } = {}) {
-  if (level === 'off' || !onScreen(from)) {
-    onLand?.();
-    return;
+/** Restart a decorative CSS animation while honoring motion preferences. */
+export function sparkleMotion(element, className) {
+  if (level === 'off' || reducedMotion() || !onScreen(element)) return;
+  element.classList.remove(className);
+  void element.offsetWidth;
+  element.classList.add(className);
+}
+
+/** Save the launch position before a successful action redraws its button. */
+export function sparkleOrigin(element) {
+  return level !== 'off' && !reducedMotion() && onScreen(element) ? centerOf(element) : null;
+}
+
+/** Scatter a short sweep of stars along the top of the newly visible page. */
+export function sparklePage(element) {
+  const sweep = ++pageSweep;
+  if (!sparkleOrigin(element)) return;
+  const count = level === 'max' ? 9 : 6;
+  for (let index = 0; index < count; index++) {
+    setTimeout(() => {
+      if (sweep !== pageSweep || !sparkleOrigin(element) || document.hidden) return;
+      const rect = element.getBoundingClientRect();
+      const left = Math.max(0, rect.left);
+      const right = Math.min(innerWidth, rect.right);
+      const top = Math.max(rect.top + 14, 18);
+      if (right <= left || top >= innerHeight) return;
+      const x = left + (right - left) * ((index + 0.5) / count);
+      burst(x, top + (index % 3) * 8, { count: 4, speed: 65, size: 4, life: 0.85 });
+    }, index * 48);
   }
-  const start = centerOf(from);
-  const end = onScreen(to) ? centerOf(to) : { x: start.x, y: -20 };
+}
+
+function onControlClick(event) {
+  const control = event.target?.closest?.('button, a.btn, summary');
+  if (!control || control.matches(':disabled, [aria-disabled="true"], [data-sparkle-click="custom"]')) return;
+  const center = sparkleOrigin(control);
+  if (!center) return;
+  // Keyboard activation has no pointer position, so start in the center of the control.
+  const { x, y } = event.detail > 0 ? { x: event.clientX, y: event.clientY } : center;
+  burst(x, y, { count: 7, speed: 95, size: 3.4, life: 0.75 });
+}
+
+/** An approved memory flies to its star, or to the Memory tab if its star is out of view. */
+export function sendToSky(from, point) {
+  if (level === 'off' || reducedMotion() || !from) return;
+  const tab = document.querySelector('.view-btn[data-view="memory-dreams"]');
+  const targetPoint = () => point?.() || (onScreen(tab) ? centerOf(tab) : null);
+  const to = targetPoint();
+  if (!to) return;
   particles.push({
-    path: true, from: start, to: end,
-    via: { x: (start.x + end.x) / 2 + (Math.random() - 0.5) * 160, y: Math.min(start.y, end.y) - 120 },
-    age: 0, life: 0.95, size: 8, color: '#ffe9a8',
-    onLand: () => {
-      burst(end.x, end.y, { count: 18, speed: 170 });
-      if (onScreen(to)) {
-        to.classList.remove('sparkle-catch');
-        void to.offsetWidth;
-        to.classList.add('sparkle-catch');
-      }
-      onLand?.();
+    path: true, from, to, targetPoint,
+    via: { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 110 },
+    age: 0, life: 0.85, size: 7, color: '#ffe9a8',
+    onLand: end => {
+      burst(end.x, end.y, { count: 18, speed: 130, colors: ['#ffe9a8', '#fff3ff', '#ff9fdc'] });
+      if (!point?.()) sparkleMotion(tab, 'sparkle-catch');
     },
   });
   schedule();
-}
-
-/** An approved memory flies up into the constellation, or into the Memory tab when the map isn't showing. */
-export function sendToSky(from) {
-  const sky = document.getElementById('memory-sky');
-  flyStar(from, onScreen(sky) ? sky : document.querySelector('.view-btn[data-view="memory"]'));
 }
 
 /** A shower of bursts across an element for about a second and a half. */
@@ -287,6 +320,7 @@ function apply(next) {
   level = next;
   document.documentElement.dataset.sparkle = level;
   if (level === 'off') {
+    pageSweep++;
     particles = [];
     dust = [];
     for (const canvas of [overlay, backdrop]) canvas?.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
@@ -310,6 +344,8 @@ export function setSparkleLevel(next) {
 export function initSparkle() {
   apply(sparkleLevel());
   addEventListener('pointermove', onPointerMove, { passive: true });
+  // Capture the clicked control before an action can replace it with a new render.
+  document.addEventListener('click', onControlClick, { capture: true, passive: true });
   document.addEventListener('pointerleave', () => { lastTrail = null; });
   addEventListener('resize', () => { if (level !== 'off') seedDust(); });
   // A frame asked for while the tab was hidden may never come, so start the loop afresh when it shows.

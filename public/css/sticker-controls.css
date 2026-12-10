@@ -1,0 +1,107 @@
+/* One illustrated icon sheet for the cockpit and stage controls. Keep the visible labels as text. */
+:root {
+  --control-ink: #fff0e4;
+  --control-edge: #9a749d;
+  --control-pink: #ffd2ec;
+  --control-lilac: #e9d3ff;
+  --control-enamel: linear-gradient(155deg, #4a3255e8, #2a1d35e8 78%);
+  --control-gloss: inset 0 1px #ffe8fa30, 0 2px 0 #1b1024;
+}
+
+[data-sticker="chat"]     { --sticker-column: 0%;       --sticker-row: 0%; }
+[data-sticker="deck"]     { --sticker-column: 33.3333%; --sticker-row: 0%; }
+[data-sticker="stage"]    { --sticker-column: 66.6667%; --sticker-row: 0%; }
+[data-sticker="memory"]   { --sticker-column: 100%;     --sticker-row: 0%; }
+[data-sticker="moon"]     { --sticker-column: 0%;       --sticker-row: 33.3333%; }
+[data-sticker="stats"]    { --sticker-column: 33.3333%; --sticker-row: 33.3333%; }
+[data-sticker="settings"] { --sticker-column: 66.6667%; --sticker-row: 33.3333%; }
+[data-sticker="send"]     { --sticker-column: 100%;     --sticker-row: 33.3333%; }
+[data-sticker="wand"]     { --sticker-column: 0%;       --sticker-row: 66.6667%; }
+[data-sticker="key"]      { --sticker-column: 33.3333%; --sticker-row: 66.6667%; }
+[data-sticker="play"]     { --sticker-column: 66.6667%; --sticker-row: 66.6667%; }
+[data-sticker="add"]      { --sticker-column: 100%;     --sticker-row: 66.6667%; }
+[data-sticker="search"]   { --sticker-column: 0%;       --sticker-row: 100%; }
+[data-sticker="save"]     { --sticker-column: 33.3333%; --sticker-row: 100%; }
+[data-sticker="trash"]    { --sticker-column: 66.6667%; --sticker-row: 100%; }
+[data-sticker="close"]    { --sticker-column: 100%;     --sticker-row: 100%; }
+
+.sticker-glyph, :is(button, a)[data-sticker]::before {
+  width: var(--sticker-size, 1.45em);
+  height: var(--sticker-size, 1.45em);
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: -.36em;
+  background: url("/assets/control-stickers.png") var(--sticker-column) var(--sticker-row) / 400% 400% no-repeat;
+}
+
+:is(button, a)[data-sticker]::before { content: ""; }
+.stage-sticker-action::before { margin-inline-end: .3em; }
+
+:is(.view-btn, .btn, .seg-btn, .subview-btn, .cast-pill, .stage-sticker-action) {
+  font-family: var(--heading-font);
+}
+.view-btn {
+  gap: 8px;
+  letter-spacing: .012em;
+}
+.view-btn .sticker-glyph { --sticker-size: 27px; }
+.view-btn[aria-pressed="true"] {
+  border-color: #f1bee799;
+  background: linear-gradient(145deg, #7b4b82, #4c325a 75%);
+  box-shadow: var(--control-gloss);
+}
+
+:is(.btn, .seg-btn, .cast-pill):not(.primary, .quiet, .pink, .active, .tools-freeze-btn) {
+  border-color: var(--control-edge);
+}
+.btn[data-sticker]:not(.primary, .pink, .voice-enabled, .ptt-listening, .tools-freeze-btn, .bedtime-tuck) {
+  color: var(--control-ink);
+  background: var(--control-enamel);
+  border-color: var(--control-edge);
+  box-shadow: var(--control-gloss);
+}
+.btn[data-sticker="trash"]:not(.primary) {
+  color: #ffc4ce;
+  border-color: #bc767f;
+}
+.btn[data-sticker]:hover:not(:disabled) { border-color: var(--control-pink); }
+.btn.primary {
+  border-color: #ffecf6;
+  box-shadow: inset 0 1px #fff8, 0 2px 0 #9c5d97, 0 4px 12px #f37acf45;
+}
+.btn.primary[data-sticker]:not(.sm) { --sticker-size: 1.75em; }
+.btn.sm[data-sticker] { --sticker-size: 1.38em; }
+.btn[data-sticker]:active:not(:disabled) { box-shadow: inset 0 1px 3px #21142e55; }
+.btn[data-sticker]:disabled { box-shadow: none; }
+
+:where(label), .field-label, .settings-field legend, .toggle > span:first-child, .premise-field-label,
+.stage-sticker-label, .subview-nav .subview-btn {
+  font-family: var(--heading-font);
+}
+.field-label, .settings-field legend, .stage-sticker-label {
+  color: var(--control-lilac);
+  font-weight: 700;
+}
+.subview-btn[aria-pressed="true"], .seg-btn[aria-pressed="true"] { color: var(--control-ink); }
+.stage-controls-body legend::before, .settings-sheet-head h2::before {
+  content: "" / "";
+  display: inline-block;
+  width: .4em;
+  height: .4em;
+  margin-inline-end: .5em;
+  transform: rotate(45deg);
+  vertical-align: .16em;
+  border-radius: 1px;
+  background: linear-gradient(135deg, #fff0cb, #f29bd3);
+  box-shadow: 0 0 5px #f29bd355;
+}
+
+@media (max-width: 495px) {
+  .view-btn .sticker-glyph { --sticker-size: 23px; }
+}
+@media (forced-colors: active) {
+  .sticker-glyph, :is(button, a)[data-sticker]::before { display: none; }
+  .view-btn[aria-pressed="true"], .btn[aria-pressed="true"], .subview-btn[aria-pressed="true"], .seg-btn[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+  }
+}

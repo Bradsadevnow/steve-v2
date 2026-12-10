@@ -110,7 +110,7 @@ export class ConsolidationPanel {
   render() {
     const { running, step, available, lastRun, waiting } = this.state;
     this.runButton.disabled = Boolean(running || !available || this.busy);
-    this.runButton.textContent = running ? '✦ Consolidating…' : '✦ Consolidate';
+    this.runButton.textContent = running ? 'Steve is sleeping...' : 'Tuck Steve in';
     const parts = [];
     if (waiting.conversations) parts.push(`${plural(waiting.conversations, 'conversation')} to dream about`);
     if (waiting.memories) parts.push(`${waiting.memories} new ${waiting.memories === 1 ? 'memory' : 'memories'}`);
@@ -119,7 +119,7 @@ export class ConsolidationPanel {
     if (this.state.auto) {
       const { every, ready } = this.state.auto;
       this.autoMeter.hidden = false;
-      this.autoMeter.title = `Steve consolidates on his own after ${every} reviewed conversations.`;
+      this.autoMeter.title = `Bedtime is due after ${every} reviewed conversations.`;
       this.autoLabel.textContent = running ? 'Consolidating…' : `Sleepy at ${every} reviewed · ${Math.min(ready, every)} of ${every}`;
       this.autoPips.innerHTML = '';
       for (let index = 0; index < every; index++) {

@@ -134,14 +134,10 @@ async function request(path = '', body) {
 }
 
 export class BehaviorControls {
-  constructor(document, showChat) {
+  constructor(document) {
     this.document = document;
-    this.showChat = showChat;
     this.byId = id => document.getElementById(`behavior-${id}`);
-    this.note = this.byId('note-text');
-    this.noteStatus = this.byId('note-status');
     this.dialog = this.byId('detail');
-    this.fields = new Map();
     this.turns = [];
     this.families = [];
     this.cueBands = new Map();
@@ -152,20 +148,6 @@ export class BehaviorControls {
     this.limit = 30;
     this.listRequest = 0;
     this.detailRequest = 0;
-    for (const [key, label] of Object.entries(criteria)) {
-      const field = this.element('select');
-      this.options(field, Object.entries(ratings), 'Unrated');
-      const group = this.element('label', label);
-      group.append(field);
-      this.byId('rating-fields').append(group);
-      this.fields.set(key, field);
-    }
-    this.byId('note-form').addEventListener('submit', event => {
-      event.preventDefault();
-      this.saveFeedback();
-    });
-    this.byId('note-latest').addEventListener('click', () => this.selectTarget(this.latest));
-    this.byId('pin').addEventListener('click', () => this.togglePin());
     this.byId('refresh').addEventListener('click', () => this.load());
     const toggleTurns = this.byId('toggle-turns');
     const turnsBody = this.byId('turns-body');
@@ -184,12 +166,10 @@ export class BehaviorControls {
     this.byId('reset-cell').addEventListener('click', () => this.selectCell(null));
     this.byId('close').addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('close', () => { this.detailId = null; });
-    this.byId('note-on-turn').addEventListener('click', () => this.noteOnTurn());
     this.byId('episode-form').addEventListener('submit', event => {
       event.preventDefault();
       this.saveEpisode();
     });
-    this.updateTarget();
   }
 
   element(tag, label, className) {
@@ -197,17 +177,6 @@ export class BehaviorControls {
     if (label !== undefined) node.textContent = label;
     if (className) node.className = className;
     return node;
-  }
-
-  options(field, entries, first = 'All') {
-    const selected = field.value;
-    field.innerHTML = '';
-    for (const [value, label] of [['', first], ...entries]) {
-      const option = this.element('option', label);
-      option.value = value;
-      field.append(option);
-    }
-    field.value = entries.some(([value]) => value === selected) ? selected : '';
   }
 
   setVisible(visible) {
@@ -226,74 +195,13 @@ export class BehaviorControls {
     this.updateReplayControls();
   }
 
-  updated({ id, feedbackTarget, quickRating }) {
-    this.pin = feedbackTarget;
-    this.updateTarget();
-    if (quickRating) this.byId('quick-status').textContent = `· ${ratings[quickRating.rating]} saved on ${turnLabel(quickRating.number)}`;
+  updated({ id }) {
     if (this.visible || id === this.detailId) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => {
         if (this.visible) this.load();
         if (this.detailId) this.loadDetail(this.detailId);
       }, 200);
-    }
-  }
-
-  hasDraft() {
-    return Boolean(this.note.value.trim() || [...this.fields.values()].some(field => field.value));
-  }
-
-  observeTurn(turn) {
-    if (!turn?.id || this.latest?.number > turn.number) return;
-    this.latest = turn;
-    if (!this.target || (!this.targetLocked && !this.hasDraft())) this.selectTarget(turn);
-  }
-
-  selectTarget(turn, locked = false) {
-    this.target = turn;
-    this.targetLocked = locked;
-    this.updateTarget();
-  }
-
-  updateTarget() {
-    const pinned = this.pin?.id && this.pin.id === this.target?.id;
-    this.byId('note-target').textContent = this.target ? `· ${turnLabel(this.target.number)}${pinned ? ' · Pinned' : ''}` : '';
-    this.byId('note-save').disabled = !this.target || Boolean(this.saving);
-    this.byId('pin').disabled = !this.target;
-    this.byId('pin').textContent = pinned ? 'Unpin Stream Deck' : 'Pin for Stream Deck';
-  }
-
-  async togglePin() {
-    const id = this.pin?.id === this.target.id ? null : this.target.id;
-    try {
-      const data = await request('/pin', { id });
-      this.pin = data.feedbackTarget;
-      this.updateTarget();
-      this.noteStatus.textContent = this.pin ? `${turnLabel(this.pin.number)} pinned for quick ratings.` : 'Quick ratings follow the latest committed turn.';
-    } catch (error) {
-      this.noteStatus.textContent = error.message;
-    }
-  }
-
-  async saveFeedback() {
-    if (!this.target || this.saving) return;
-    const note = this.note.value;
-    const selected = Object.fromEntries([...this.fields].map(([key, field]) => [key, field.value]).filter(([, value]) => value));
-    this.saving = true;
-    this.updateTarget();
-    try {
-      const { number } = await request(`/${this.target.id}/feedback`, { note, ratings: selected });
-      if (this.note.value === note) this.note.value = '';
-      for (const [key, value] of Object.entries(selected)) {
-        if (this.fields.get(key).value === value) this.fields.get(key).value = '';
-      }
-      this.noteStatus.textContent = `Saved on ${turnLabel(number)}.`;
-      if (!this.targetLocked && !this.hasDraft()) this.selectTarget(this.latest);
-    } catch (error) {
-      this.noteStatus.textContent = error.message;
-    } finally {
-      this.saving = false;
-      this.updateTarget();
     }
   }
 
@@ -309,8 +217,6 @@ export class BehaviorControls {
       this.turns = data.turns;
       this.families = data.families;
       this.clipped = data.clipped;
-      this.pin = data.feedbackTarget;
-      this.updateTarget();
       this.render();
     } catch (error) {
       if (version === this.listRequest) status.textContent = error.message;
@@ -369,7 +275,7 @@ export class BehaviorControls {
       ['Turns', count(turns.length), this.cell ? `of ${count(committed.length)} committed` : 'Committed replies'],
       ['Most often', top ? this.familyLabel(top) : '—', top ? `${percent(topCount, turns.length)} of these turns` : 'No reactions yet', top],
       ['Big reactions', percent(big, turns.length), 'Intensity 4 or 5'],
-      ['Reaction fit', scored ? `${fit}/${scored}` : 'Unrated', scored ? `${percent(fit, scored)} rated as working` : 'Rate turns in Chat’s rehearsal notes'],
+      ['Reaction fit', scored ? `${fit}/${scored}` : 'Unrated', scored ? `${percent(fit, scored)} rated as working` : 'No ratings recorded'],
     ]);
     return this.renderHeatmap(committed);
   }
@@ -387,7 +293,7 @@ export class BehaviorControls {
         ? ` · ${(recalled.reduce((sum, turn) => sum + turn.recallCount, 0) / recalled.length).toFixed(1)} per reply` : ''}`],
       ['Mood match', tinted.length ? percent(tinted.reduce((sum, ref) => sum + ref.moodMatch, 0), tinted.length) : '—',
         tinted.length ? `Average over ${tinted.length} memories` : 'Starts with mood-tinted recall'],
-      ['Memory helped', rated ? `${helped}/${rated}` : 'Unrated', rated ? `${percent(helped, rated)} rated as helping` : 'Rate turns in Chat’s rehearsal notes'],
+      ['Memory helped', rated ? `${helped}/${rated}` : 'Unrated', rated ? `${percent(helped, rated)} rated as helping` : 'No ratings recorded'],
       ['Back to back', count(reused), 'Turns reusing a memory from the turn before'],
     ]);
     const list = this.byId('top-memories');
@@ -585,18 +491,19 @@ export class BehaviorControls {
     }
   }
 
-  /** One row per body part; each move is a bar, its hold a bright plateau, and a faint ghost marks where Steve asked for a delayed move. */
+  /** Keep every cue at its recorded time and give overlapping marks separate tracks within each body part. */
   laneTimeline(cues) {
     const ends = cues.flatMap(cue => [startAt(cue) + (cue.durationMs || 0),
       (cue.sentenceAtMs || 0) + (cue.requestedStartMs ?? 0) + (cue.durationMs || 0)]);
     const spanMs = Math.max(1000, Math.ceil(Math.max(...ends) / 500) * 500);
     const pct = ms => `${(100 * ms / spanMs).toFixed(2)}%`;
-    const used = new Set(cues.flatMap(cue => cue.regions || this.cueRegions.get(cue.id) || []));
+    const regionsOf = cue => cue.regions || this.cueRegions.get(cue.id) || [];
+    const used = new Set(cues.flatMap(regionsOf));
     const rows = BODY_PARTS.filter(([region]) => used.has(region));
     const chart = this.element('div', undefined, 'behavior-lanes');
     chart.setAttribute('role', 'img');
     chart.setAttribute('aria-label', `Timeline of ${cues.length} ${cues.length === 1 ? 'move' : 'moves'} over ${seconds(spanMs)}: `
-      + cues.map(cue => `${cue.label || title(cue.id)} on ${partList(cue.regions).toLowerCase() || 'the stage'} at ${seconds(startAt(cue))}`).join('; '));
+      + cues.map(cue => `${cue.label || title(cue.id)} on ${partList(regionsOf(cue)).toLowerCase() || 'the stage'} at ${seconds(startAt(cue))}`).join('; '));
     const axis = this.element('div', undefined, 'behavior-lane-axis');
     for (let ms = 0; ms <= spanMs; ms += 500) {
       const tick = this.element('span', ms % 1000 === 0 ? `${ms / 1000}s` : '', ms % 1000 === 0 ? 'major' : undefined);
@@ -606,23 +513,32 @@ export class BehaviorControls {
     for (const [region, name] of rows) {
       const row = this.element('div', undefined, 'behavior-lane');
       row.append(this.element('span', name, 'behavior-lane-label'));
-      const track = this.element('div', undefined, 'behavior-lane-track');
-      for (const cue of cues.filter(item => (item.regions || this.cueRegions.get(item.id) || []).includes(region))) {
+      const tracks = this.element('div', undefined, 'behavior-lane-tracks');
+      const occupied = [];
+      const place = (block, start, duration) => {
+        const end = start + Math.max(duration, 1);
+        let track = occupied.find(entry =>
+          entry.intervals.every(interval => end <= interval.start || start >= interval.end));
+        if (!track) {
+          track = { element: this.element('div', undefined, 'behavior-lane-track'), intervals: [] };
+          occupied.push(track);
+          tracks.append(track.element);
+        }
+        block.style.left = pct(start);
+        block.style.width = pct(duration);
+        track.intervals.push({ start, end });
+        track.element.append(block);
+      };
+      const moves = cues.filter(cue => regionsOf(cue).includes(region));
+      // Played moves get first pick of the closest track to the body-part label.
+      const skipped = moves.filter(cue => cue.status === 'skipped');
+      for (const cue of [...moves.filter(cue => cue.status !== 'skipped'), ...skipped]) {
         const label = cue.label || title(cue.id);
         const duration = cue.durationMs || 0;
-        if (Number.isFinite(cue.requestedStartMs) && cue.startMs > cue.requestedStartMs) {
-          const ghost = this.element('div', undefined, 'behavior-move-ghost');
-          ghost.style.left = pct((cue.sentenceAtMs || 0) + cue.requestedStartMs);
-          ghost.style.width = pct(duration);
-          ghost.title = `${label} was asked for at ${seconds(cue.requestedStartMs)}`;
-          track.append(ghost);
-        }
         const bar = this.element('div', undefined, 'behavior-move');
         bar.dataset.status = cue.status || 'selected';
         bar.dataset.kind = cue.independent === false ? 'acted' : cue.independent ? 'simple' : 'unknown';
-        bar.style.left = pct(startAt(cue));
-        bar.style.width = pct(duration);
-        if (cue.holdMs > 0 && Number.isFinite(cue.enterMs) && duration) {
+        if (cue.status !== 'skipped' && cue.holdMs > 0 && Number.isFinite(cue.enterMs) && duration) {
           const hold = this.element('span', undefined, 'behavior-move-hold');
           hold.style.left = `${(100 * cue.enterMs / duration).toFixed(2)}%`;
           hold.style.width = `${(100 * cue.holdMs / duration).toFixed(2)}%`;
@@ -633,9 +549,16 @@ export class BehaviorControls {
           cue.sentence ? `sentence ${cue.sentence}` : null,
           cue.holdMs > 0 ? `held ${seconds(cue.holdMs)}` : null,
           cue.waitedFor?.length ? `waited for ${partList(cue.waitedFor).toLowerCase()}` : null, title(cue.status)].filter(Boolean).join(' · ');
-        track.append(bar);
+        place(bar, startAt(cue), duration);
       }
-      row.append(track);
+      for (const cue of moves) {
+        if (!Number.isFinite(cue.requestedStartMs) || cue.startMs <= cue.requestedStartMs) continue;
+        const ghost = this.element('div', undefined, 'behavior-move-ghost');
+        const requestedAt = (cue.sentenceAtMs || 0) + cue.requestedStartMs;
+        ghost.title = `${cue.label || title(cue.id)} was requested at ${seconds(requestedAt)}`;
+        place(ghost, requestedAt, cue.durationMs || 0);
+      }
+      row.append(tracks);
       chart.append(row);
     }
     chart.append(axis);
@@ -644,6 +567,7 @@ export class BehaviorControls {
 
   replayButton(label, turn, cue) {
     const button = this.element('button', label, 'btn quiet sm');
+    button.dataset.sticker = 'play';
     button.type = 'button';
     if (cue) button.setAttribute('aria-label', `Replay ${cue.label || title(cue.id)}`);
     button.addEventListener('click', () => this.replayTurn(turn, cue));
@@ -687,7 +611,6 @@ export class BehaviorControls {
   openDetail(id) {
     this.detailId = id;
     this.detailTurn = null;
-    this.byId('note-on-turn').disabled = true;
     this.byId('episode').hidden = true;
     this.byId('episode').open = false;
     this.byId('episode-title').value = '';
@@ -711,11 +634,8 @@ export class BehaviorControls {
   }
 
   renderDetail(data) {
-    const { turn, dialogue, feedbackTarget } = data;
+    const { turn, dialogue } = data;
     this.detailTurn = turn;
-    this.pin = feedbackTarget;
-    this.updateTarget();
-    this.byId('note-on-turn').disabled = false;
     this.byId('episode').hidden = turn.status !== 'committed' || dialogue.length < 2;
     this.byId('detail-title').textContent = turnLabel(turn.number);
     this.renderStory(this.byId('detail-body'), data);
@@ -908,21 +828,6 @@ export class BehaviorControls {
       rows.append(row);
     }
     panel.append(rows);
-  }
-
-  noteOnTurn() {
-    if (!this.detailTurn) return;
-    if (this.target?.id !== this.detailTurn.id && this.hasDraft()) {
-      this.dialog.close();
-      this.showChat();
-      this.noteStatus.textContent = 'Save the current draft before switching turns.';
-    } else {
-      this.selectTarget(this.detailTurn, true);
-      this.dialog.close();
-      this.showChat();
-    }
-    this.document.getElementById('rehearsal-notes').open = true;
-    this.note.focus();
   }
 
   async saveEpisode() {

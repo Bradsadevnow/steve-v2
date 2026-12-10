@@ -16,6 +16,7 @@ const close = byId('premise-close');
 const status = byId('premise-status');
 const error = byId('premise-error');
 const topic = byId('premise-topic');
+const topicFilter = byId('premise-topic-filter');
 const help = byId('premise-editor-help');
 
 let cards = [];
@@ -27,45 +28,64 @@ let selected = 0;
 let dirty = false;
 let busy = false;
 
+const itemName = () => questionMode ? 'question' : 'position';
+
 function renderList() {
-  list.replaceChildren();
+  const scrollTop = list.scrollTop;
+  const fragment = document.createDocumentFragment();
   const filter = search.value.trim().toLowerCase();
+  const pickedTopic = questionMode ? topicFilter.value : '';
   const topicNames = new Map(topics.map(entry => [entry.id, entry.label]));
+  let shown = 0;
   cards.forEach((card, index) => {
-    const question = card.text.trim() || 'New card';
-    const label = questionMode ? `${topicNames.get(card.topic_id) || ''} · ${question}` : question;
-    if (filter && !label.toLowerCase().includes(filter)) return;
+    const name = card.text.trim() || ('New ' + itemName());
+    const category = questionMode ? topicNames.get(card.topic_id) || '' : '';
+    if (pickedTopic && card.topic_id !== pickedTopic) return;
+    if (filter && !(category + ' ' + name).toLowerCase().includes(filter)) return;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn';
-    button.title = label;
     button.setAttribute('aria-pressed', String(index === selected));
-    button.setAttribute('data-excluded', String(!card.enabled));
+    button.dataset.excluded = String(!card.enabled);
     button.disabled = busy;
-    const position = document.createElement('span');
-    position.textContent = String(index + 1);
-    position.setAttribute('aria-hidden', 'true');
-    const name = document.createElement('span');
-    name.className = 'premise-list-text';
-    name.textContent = label;
-    button.append(position, name);
-    if (!card.enabled) {
-      const skipped = document.createElement('span');
-      skipped.className = 'premise-list-skip subtext';
-      skipped.textContent = 'Skipped';
-      button.appendChild(skipped);
+    if (!questionMode) {
+      const position = document.createElement('span');
+      position.className = 'premise-list-position';
+      position.textContent = String(index + 1);
+      button.append(position);
     }
+    const content = document.createElement('span');
+    content.className = 'premise-list-content';
+    const title = document.createElement('span');
+    title.className = 'premise-list-text';
+    title.textContent = name;
+    content.append(title);
+    if (category || !card.enabled) {
+      const meta = document.createElement('span');
+      meta.className = 'premise-list-meta';
+      meta.textContent = [category, card.enabled ? '' : 'Skipped'].filter(Boolean).join(' \u00b7 ');
+      content.append(meta);
+    }
+    button.append(content);
     button.addEventListener('click', () => {
       selected = index;
       render();
       text.focus();
     });
-    list.appendChild(button);
+    fragment.append(button);
+    shown += 1;
   });
-  if (!list.children.length && cards.length) {
-    list.textContent = 'No matching cards.';
+  if (!shown && (cards.length || (!busy && revision !== null))) {
+    const empty = document.createElement('p');
+    empty.className = 'premise-list-empty subtext';
+    empty.textContent = cards.length ? 'No matches. Try a different search or topic.' : 'Your deck is empty. Add a ' + itemName() + ' to get started.';
+    fragment.append(empty);
   }
-  count.textContent = cards.length ? `${cards.filter(card => card.enabled).length} included of ${cards.length}` : '';
+  list.replaceChildren(fragment);
+  list.scrollTop = scrollTop;
+  const included = cards.filter(card => card.enabled).length;
+  const total = cards.length ? included + ' of ' + cards.length + ' included' : '';
+  count.textContent = total && (filter || pickedTopic) ? shown + ' found \u00b7 ' + total : total;
 }
 
 function syncButtons() {
@@ -74,11 +94,11 @@ function syncButtons() {
   add.disabled = revision === null || busy || cards.length >= (questionMode ? 600 : 300);
   save.disabled = !dirty || busy;
   close.disabled = busy;
-  close.textContent = dirty ? 'Cancel' : 'Close';
+  close.textContent = dirty ? 'Discard changes' : 'Close';
   first.disabled = earlier.disabled = selected === 0;
   later.disabled = selected >= cards.length - 1;
   removeDraft.hidden = !card;
-  removeDraft.textContent = card?.id == null ? 'Discard new card' : 'Delete card';
+  removeDraft.textContent = (card?.id == null ? 'Discard new ' : 'Delete ') + itemName();
 }
 
 function render() {
@@ -107,7 +127,12 @@ async function request(options) {
 
 byId('manage-premises').addEventListener('click', async () => {
   questionMode = byId('starter-format').value === 'conversation_starters';
-  byId('premise-topic-field').hidden = !questionMode;
+  byId('premise-topic-field').hidden = byId('premise-filter-field').hidden = !questionMode;
+  const name = itemName();
+  add.textContent = 'Add ' + name;
+  byId('premise-search-label').textContent = 'Find a ' + name;
+  byId('premise-text-label').textContent = questionMode ? 'Question' : 'Position';
+  list.setAttribute('aria-label', questionMode ? 'Questions' : 'Positions');
   byId('premise-order-buttons').hidden = questionMode;
   byId('premise-editor-title').textContent = questionMode ? 'Manage questions' : 'Manage positions';
   help.textContent = questionMode ? 'Saved changes apply to the next round.' : 'Test order follows this list. Saved changes apply to the next round.';
@@ -115,6 +140,11 @@ byId('manage-premises').addEventListener('click', async () => {
   topics = [];
   deletedIds = [];
   topic.replaceChildren();
+  const allTopics = document.createElement('option');
+  allTopics.value = '';
+  allTopics.textContent = 'All topics';
+  topicFilter.replaceChildren(allTopics);
+  list.scrollTop = 0;
   revision = null;
   search.value = '';
   selected = 0;
@@ -131,6 +161,7 @@ byId('manage-premises').addEventListener('click', async () => {
       option.value = entry.id;
       option.textContent = entry.label;
       topic.append(option);
+      topicFilter.append(option.cloneNode(true));
     }
     status.textContent = '';
   } catch (err) {
@@ -142,7 +173,12 @@ byId('manage-premises').addEventListener('click', async () => {
   }
 });
 
-search.addEventListener('input', renderList);
+function filterList() {
+  list.scrollTop = 0;
+  renderList();
+}
+search.addEventListener('input', filterList);
+topicFilter.addEventListener('change', filterList);
 text.addEventListener('input', () => {
   cards[selected].text = text.value;
   markEdited();
@@ -159,9 +195,10 @@ add.addEventListener('click', () => {
   const topic_id = cards[selected]?.topic_id || topics[0]?.id;
   cards.push({ id: null, text: '', enabled: true, ...(questionMode ? { topic_id } : {}) });
   selected = cards.length - 1;
-  search.value = '';
+  search.value = topicFilter.value = '';
   markEdited();
   render();
+  list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   text.focus();
 });
 removeDraft.addEventListener('click', () => {
@@ -172,7 +209,8 @@ removeDraft.addEventListener('click', () => {
   selected = Math.max(0, Math.min(selected, cards.length - 1));
   markEdited();
   render();
-  text.focus();
+  status.textContent = 'Removed from this draft. Save changes to apply.';
+  (cards.length ? text : add).focus();
 });
 
 function moveCard(index, control) {
@@ -194,8 +232,8 @@ save.addEventListener('click', async () => {
   const blank = cards.findIndex(card => !card.text.trim());
   if (blank !== -1) {
     selected = blank;
-    search.value = '';
-    error.textContent = 'Enter card text or discard the blank card.';
+    search.value = topicFilter.value = '';
+    error.textContent = 'Enter the text or discard the blank ' + itemName() + '.';
     render();
     text.focus();
     return;

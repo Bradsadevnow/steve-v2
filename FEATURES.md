@@ -4,22 +4,26 @@ Steve is a local AI co-host you can chat with, give a ridiculous position to def
 
 ## Cockpit at a glance
 
+The cockpit uses a left navigation rail on wide screens and a top navigation bar in smaller windows.
+
 | Tab | What you can do |
 | --- | --- |
-| **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), see a card for each search or rickroll under his reply, and leave rehearsal notes. |
+| **Chat** | Talk to Steve, draw a starter, watch his holographic **Mood Prism** (click it for his **Emotional Universe**), see a card for each search or rickroll, and check the token pressure bar above the composer. |
 | **Starters** | Choose a format (**Ask a question** or **Defend a position**), pick topics or draw order, edit cards, and look up recent questions. |
-| **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), **Blender sets & props** launcher (23 sets, 21 props, `Anchor_*` snapping), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, and control **Whimsy bed music** (including Mute). |
+| **Stage** | Cast bar (`Steve`, `+ Girl`, `+ Carol`), **Blender sets & props** launcher (23 sets, 21 props, `Anchor_*` snapping), pop open **Mood demo on stage**, adjust camera/backdrop/overlay/motion, filter **Move library** by body-part pills, fine-tune in **Tune**, double-click or drag onto **Sequence** timeline, control **Whimsy bed music** (including Mute), and open **Manual stage tools** for base poses, reset, and fireworks. |
 | **Memory** | Browse the memory sky (each star glows in the feeling Steve had in the chat it came from; a seeded memory with no chat glows in its mood stamp's strongest emotions; each dream hangs among its memories as a moon; links are quiet threads until you pick a star or feeling, and 🔗 explains / context for / related chips hide or show each kind of link), review suggestions and links, approve **Identity** notes, tuck Steve in for **Bedtime** (consolidation), and manage snapshots. |
 | **Dreams & Imagination** | Play the **✨ Daydream deck** under the constellation, explore Steve’s **Imagination** constellation/tree (expands live on new consolidation dreams) with a toggleable **Dream library** (highlighting linked Places/Characters/Artifacts grouped by type) & **Inspector**, plus **Dream Theater** shows directly below (using up to 16 labeled UW anchor PNGs via `gpt-image-2` `/v1/images/edits`). |
 | **NerdStats** | Tool receipts and attestation, then **Turn by turn**: how Steve reads, remembers, feels, speaks and performs across recent turns, and each turn's whole story. |
-| **Settings** | Set Sparkle level, model, voice, diagnostics, and live 6-emotion readouts. |
+| **Settings** | Set Sparkle level, model, voice, and chat and memory preferences. |
+
+**Action sparkle.** With Sparkle on, cockpit page switches sweep stars across the new view, and ordinary button presses sparkle from the pointer or keyboard focus. Actions with custom effects use those instead. Sending a chat message launches the paper-plane sticker and the first reply text gets a gold star. A successful starter draw flips the card in Starters or the draw sticker in Chat. Confirmed memory approvals send a star to the memory on the map when it is visible, with the Memory tab as a fallback. Dropped cues briefly shimmer on the timeline, and Dream Theater opens with a short sweep of cherry blossom petals. These effects honor reduced motion.
 
 ## Chat and model behavior
 
 - **One continuous conversation.** Activities supply a premise, objective, or rules for the current exchange. Steve keeps the same identity, short-term history, long-term memory, and running mood across activity changes.
 - **Live text streaming.** The cockpit shows Steve’s dialogue as it arrives. The model proposes structured dialogue, a base pose, an affect shift, optional expression cues, and memory nominations. The server validates those fields before applying the result and can fall back on malformed proposals.
 - **Retry a provider failure.** Chat shows the error beside **Retry reply**. Turn Details records the failed attempt. Retrying reuses the original message or starter while its activity is current. The successful attempt is the one that joins the conversation.
-- **Thinking on demand.** Chat remembers the selected level across activities and reloads. The six Steve labels map to Off, Low, Medium, High, Extra High, and Max. Thinking-enabled OpenAI chat requests a reasoning summary alongside the reply. Live summaries appear separately in the cockpit and are saved in Turn Details. The conversation history and stage use Steve’s dialogue.
+- **Thinking on demand.** Chat remembers the selected level across activities and reloads. The six Steve labels map to Off, Low, Medium, High, Extra High, and Max on GPT-5.6 Terra. The local fallback receives a single on/off thinking flag, so its non-Off choices behave the same. Thinking-enabled OpenAI chat requests a reasoning summary alongside the reply. Live summaries appear separately in the cockpit and are saved in Turn Details. The conversation history and stage use Steve’s dialogue.
 - **Chat provider.** A configured OpenAI key selects `gpt-5.6-terra` for chat. The cockpit shows the configured provider and the model used on the latest reply. The server retains its OpenAI-compatible local fallback for existing configurations.
 - **Browser microphone input.** **Mic** uses the browser’s speech recognition where supported. Start it to dictate into the chat field, then press it again to send. Steve’s own voice is described below.
 - **Exchange controls.** **Save for training** stores a local review copy with activity and generation references, then clears the active exchange. **Bin exchange** clears it without creating that training copy. Both actions leave structured turn observations and private feedback available. Internal receipts can still hold details from a binned exchange.
@@ -39,7 +43,7 @@ Type a message or dictate one and start talking. After a starter, your next mess
 - The shipped banks contain **300 questions across 12 topics**, including technology, gaming, governance, space, and conspiracy theories.
 - Choose the topics in **Starters**. The deck draws from enabled cards without repeats until it runs out.
 - **Draw a starter** in the Chat sidebar's Activity box (always there, even in open chat) gives Steve the first move; once a starter runs it becomes **Draw next**. He gets the card as context and opens with a quick beat and a question in his own words. Chat shows his opener, and **Recent questions** in Starters keeps the original card text.
-- **Manage cards** supports adding, editing, disabling, and deleting questions. Updates apply after a deck reset.
+- **Manage questions** supports searching and filtering by topic, adding, editing, disabling, and deleting questions. Saved changes apply to the next round.
 
 ### Defend a Position
 
@@ -85,7 +89,7 @@ See [appraisal](server/appraisal.mjs), the [reaction registry and scheduler](ser
 
 ## 3D stage and operator controls
 
-- **Separate avatar view.** `/stage` renders the VRM with Three.js inside a 3D room (`public/models/hostage_studio.glb`, made in `blender/hostage_studio.blend`). `/controls` is a separate cockpit, so rehearsal notes and diagnostics stay off the stage view. The stage is built to be streamed as its own browser tab.
+- **Separate avatar view.** `/stage` renders the VRM with Three.js. **Studio** uses an illustrated midnight observatory with a nameplate between overlays. **Room** loads the selected 3D set. `/controls` is a separate cockpit, so operator controls and diagnostics stay off the stage view. The stage is built to be streamed as its own browser tab.
 - **Base poses.** Nine presets include Neutral, Happy, Thinking, Confused, Scared, Excited, Speaking, Laughing, and Annoyed. Timed impulse poses can return to the previous or sticky pose.
 - **VRMA and procedural motion.** Matching VRMA clips crossfade on the stage. Poses without an authored clip use procedural posture and motion. Speaking, Laughing, and Excited clips ship with the project.
 - **Stage composition.** Choose face, bust, waist, or full-body framing. Switch backgrounds, including keyed colors or transparent, and toggle captions, the chat overlay, blinking, idle motion, or VFX.
@@ -135,7 +139,7 @@ See [cockpit sparkle](public/js/sparkle.js) and [stage effects](public/js/vfx-la
 - **Consolidation.** **Bedtime**, or early from **Memory → ✦ Consolidate** (the same ritual). Each run first takes a snapshot of Steve’s memory (no snapshot, no run), then: searches older conversations for memories about Steve himself, **sleeps on his memories**, writes one dream from the new conversations and linked memories, and proposes identity notes. The self-memories and identity notes wait for review; the dream and the sleep's changes don't.
 - **Snapshots.** The Snapshots card lists saved copies of memory, identity and dreams. Restoring one rolls everything back to that moment.
 - **Identity page.** Identity has its own tab: pinned notes, learned notes in two sections (“Who you talk with” and “Who you are”), and the waiting proposal to approve or dismiss.
-- **Sleep.** The older **Run Sleep** pass in Chat’s memory tools still exists. It consolidates a batch with the chat model and writes a short dream summary. Consolidation is the main path now.
+- **Token pressure.** The Chat bar shows the estimated tokens in the active conversation against the configured threshold. Bedtime is still available through the memory workflow.
 
 See [memory storage](server/memory.mjs), [recall and episode admission](server/memory-recall.mjs), [embeddings](server/memory-embeddings.mjs), [consolidation](server/consolidation.mjs), [snapshots](server/memory-snapshots.mjs), and [Sleep](server/sleep.mjs).
 
@@ -162,11 +166,11 @@ Files live in `data/dreams/shows/<id>/` (`scene-N.png`, `scene-N-detail.png`, `s
 - **Read the actual playback result.** A cue selected by the model is a proposal. Playback receipts distinguish what played, what was interrupted, and what was skipped because of stage availability or manual control.
 - **See which phrases finished.** A turn's story (NerdStats, or the Chat tab's turn sidebar) shows streamed voice phrases the stage confirmed, phrases that were cut off, and phrases whose playback is unconfirmed.
 - **Turn by turn.** NerdStats loads up to 500 recent turns into five glowing bands in the order a turn happens. **Reads**: turn count, most frequent reaction, big reactions, reaction fit, and the candy heatmap of reaction × intensity. **Remembers**: how often memories came up and how many, average mood match, recall ratings, back-to-back reuse, and the memories brought up most (memories no longer in the library are counted, not listed). **Feels**: a ribbon of Steve's six emotions after each reply (the last 40 turns with six-emotion moods), with today's values. **Speaks**: time to first words and to a saved reply, tokens, and gate fixes. **Performs**: stage start, moves at once, on-time moves, repeated move patterns, playback counts, and favourite moves. Pick a heatmap square to scope every band and the turn list to that reaction and intensity; pick it again or **Show every reaction** to clear.
-- **A turn's whole story.** Each turn card opens one popup in pipeline order: the exchange, how he read it, what he remembered (with mood tint and each memory's match), how he answered and what the gate checked, what he performed (body-part lanes with replay on the live stage), voice playback, how each emotion moved, and private feedback. **Keep an episode** and **Note on this turn** live there too. Every part folds, and the cockpit remembers which parts you folded.
+- **A turn's whole story.** Each turn card opens one popup in pipeline order: the exchange, how he read it, what he remembered (with mood tint and each memory's match), how he answered and what the gate checked, what he performed (body-part lanes with replay on the live stage), voice playback, how each emotion moved, and private feedback. **Keep an episode** lives there too. Every part folds, and the cockpit remembers which parts you folded.
 - **The whole story beside the chat.** The Chat tab's turn sidebar (a reply's details link, or **Recent turns**) draws the same story with the same renderer, minus the exchange the chat already shows, plus his reasoning summary. Open on the newest turn, it follows each new reply; open an older reply to pin that turn. You never need to leave Chat for NerdStats.
 - **Tool receipts fold.** Long tool results (search notes) show a short preview with **Show all**.
-- **Leave private rehearsal feedback.** On a specific turn, save a note and optionally rate reaction fit, recall usefulness, expression fit, mood continuity, or repetition. Feedback stays attached to that turn as the conversation advances. Separate storage keeps it out of model recall and training exports.
-- **Quick feedback for hardware.** Pin a turn in Chat for local Stream Deck ratings. Without a pin, a quick rating applies to the latest committed turn. The cockpit confirms the target turn number.
+- **Saved feedback.** Existing private notes and ratings remain attached to their turns and stay out of model recall and training exports.
+- **Quick feedback for hardware.** Local Stream Deck ratings still work. Without a pin, a quick rating applies to the latest committed turn.
 
 See the [turn ledger](server/behavior.mjs) and [Behavior dashboard](public/js/behavior-controls.js).
 

@@ -400,6 +400,8 @@ export class ToolsPanel {
       const undoBtn = doc.createElement('button');
       undoBtn.type = 'button';
       undoBtn.className = 'btn sm quiet tools-receipt-undo';
+      undoBtn.dataset.sticker = 'key';
+      undoBtn.dataset.sparkleClick = 'custom';
       const alreadyUndone = undoneSet.has(String(r.id));
       undoBtn.textContent = alreadyUndone ? 'Undone' : 'Undo';
       undoBtn.disabled = alreadyUndone;

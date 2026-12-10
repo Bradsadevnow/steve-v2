@@ -4,7 +4,7 @@ Start with the [agent instructions](../AGENTS.md). See also the [roadmap](../ROA
 
 ## Current state
 
-Last updated: 2026-12-09 (Session 15). Checkout `main`; Brad has called Steve **feature complete, not integration complete**: the work is wiring up, tuning and polishing what exists. He still adds ideas that grow from it (Bedtime, the imagination window, dream moons were all his on 2026-12-09).
+Last updated: 2026-12-10 (Session 16). Checkout `main`; Brad has called Steve **feature complete, not integration complete**: the work is wiring up, tuning and polishing what exists. He still adds ideas that grow from it (Bedtime, the imagination window, dream moons were all his on 2026-12-09).
 
 Steve runs on Node 24 (`http://127.0.0.1:3737`). Affect is six emotions (`joy`, `sadness`, `anger`, `anxiety`, `excitement`, `curiosity`) across appraisal, motion, Whimsy music and recall. Consolidation runs only at **Bedtime** ([D-012](DECISIONS.md)), every 5 reviewed conversations; Steve's real data has had one bedtime run (#2, 2026-12-09). Bedtime now sorts his whole memory itself ([D-014](DECISIONS.md)); open question: whether review-time links and merge suggestions should go too.
 
@@ -22,6 +22,27 @@ Steve runs on Node 24 (`http://127.0.0.1:3737`). Affect is six emotions (`joy`, 
 - An anchor for Steve himself ([ROADMAP P3-03](../ROADMAP.md)). P1-01 applies if the maintainer chooses a custom voice; the [voice setup](../README.md#run-steve) describes how to enable it.
 
 ## Session log
+
+### Session 16: 2026-12-10: Midnight Observatory
+
+- Added a brief glitter sweep on cockpit page changes and click bursts for ordinary controls. Buttons with custom sparkle keep their dedicated effects. Both new effects honor Sparkle Off and reduced motion.
+
+- Added one-shot cockpit sparkle for Send, the first visible reply text, successful starter draws and memory approvals, and accepted cue drops. Dream Theater gets a timed cherry blossom entrance. Memory effects wait for the server and land on the actual star when it is visible.
+
+- Added a shared 16-icon sticker sheet for navigation and actions, with matching typography and state styles for compact controls. Kept text labels, keyboard focus, and the existing action handlers.
+
+- Restyled the shared deck editor. Question cards wrap and show topics separately, with a topic filter for the question deck. Position cards keep their ordering controls and list numbers.
+
+- Extended the observatory art across the cockpit. Purple panel surfaces are translucent, with stronger tint behind chat and opaque controls over the art. The stage presentation stays on its existing backdrop.
+
+- Replaced Chat’s Memory tools and Rehearsal notes with a token pressure bar. Removed the manual Run Sleep button and cockpit note editor while preserving stored feedback and the Bedtime flow.
+
+- Moved manual poses, reset, and fireworks from Settings to Stage. Retired the old Diagnostics panel and raw pose simulator from the cockpit. Turn details now put overlapping played cues, skipped cues, and requested starts on separate tracks at their recorded times.
+
+- Follow-up: Shantell Sans now carries the heading hierarchy in gold, lilac, and rose across cockpit and stage. Existing color cues in Dream Theater and diagnostics still distinguish their content.
+
+- Added the observatory art to Studio and the cockpit rail. Aligned cockpit panel and dialog styles and cleaned up labels in Memory, Dreams & Imagination, and NerdStats.
+- Chrome on the local app: all seven cockpit views opened without horizontal overflow at desktop size. Emotional Universe opened and Escape returned focus to the Mood Prism. Steve rendered against both the Studio art and the existing Room set. The Studio nameplate moved to the lower left to clear the hoodie logo. Live Bedtime and Dream Theater transitions still need rehearsal.
 
 ### Session 15: 2026-12-09: Bedtime, the imagination window, and dream moons
 

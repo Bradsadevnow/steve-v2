@@ -102,6 +102,7 @@ export function toolCard(document, r, { onReplay } = {}) {
     row.append(el(document, 'span', null, 'Never Gonna Give You Up'));
     const replay = el(document, 'button', 'btn sm tool-card-replay', 'Replay 🎵');
     replay.setAttribute('type', 'button');
+    replay.dataset.sparkleClick = 'custom';
     replay.addEventListener('click', () => onReplay?.(replay));
     row.append(replay);
     card.append(row);

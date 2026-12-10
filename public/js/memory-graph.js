@@ -951,6 +951,18 @@ export class MemoryGraph {
 
   // ---- Camera -----------------------------------------------------------------------------
 
+  approvalPoint(id) {
+    const node = this.nodes.get(id);
+    if (!node || !this.visible || this.view !== 'map' || this.canvas.closest('[hidden]')) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const { x, y } = this.toScreen(node);
+    const screenX = rect.left + x;
+    const screenY = rect.top + y;
+    if (x < 0 || x > rect.width || y < 0 || y > rect.height ||
+        screenX < 0 || screenX > innerWidth || screenY < 0 || screenY > innerHeight) return null;
+    return { x: screenX, y: screenY };
+  }
+
   toScreen(node) {
     const { x, y, scale } = this.camera;
     return { x: this.width / 2 + (node.x - x) * scale, y: this.height / 2 + (node.y - y) * scale };

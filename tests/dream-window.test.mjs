@@ -66,6 +66,32 @@ class FakeElement {
 }
 const fakeDocument = () => ({ head: new FakeElement('head'), body: new FakeElement('body'), createElement: tag => new FakeElement(tag), defaultView: null });
 
+test('dream petals appear once per entrance and clear on a stop or reduced motion', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const document = fakeDocument();
+  const window = new DreamWindow(document, { sparkle: () => 'cozy' });
+  const scene = n => ({ showId: 8, n, turnId: 'petals-' + n });
+  const show = { showId: 8, scenes: [{ image: '/a.png' }, { image: '/b.png' }] };
+  window.start(show);
+  window.scene(scene(1));
+  const entrance = window.entryPetals;
+  assert.equal(entrance.children.length, 10);
+  window.scene(scene(2));
+  assert.equal(window.entryPetals, entrance, 'the next scene does not restart the transition');
+  t.mock.timers.tick(1800);
+  assert.equal(window.entryPetals, null);
+  window.start(show);
+  window.scene(scene(1));
+  assert.ok(window.entryPetals);
+  window.end(true);
+  assert.equal(window.entryPetals, null);
+  document.defaultView = { matchMedia: () => ({ matches: true }) };
+  window.start(show);
+  window.scene(scene(1));
+  assert.equal(window.entryPetals, null);
+  window.end(true);
+});
+
 test('the imagination window fills the stage with the dream and brings his thoughts in and out', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const document = fakeDocument();

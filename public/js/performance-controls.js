@@ -1,3 +1,4 @@
+import { sparkleMotion } from './sparkle.js';
 const ACTOR_LABELS = { steve: 'Steve', girl: 'Girl', carol: 'Carol', guest: 'Carol' };
 const ACTOR_CYCLE = ['steve', 'girl', 'carol'];
 function actorLabel(actorId) {
@@ -258,7 +259,7 @@ export class PerformanceControls {
     const previous = this.queue.at(-1);
     const suggested = previous ? previous.startMs + (this.timing.value === 'together' ? 0 : previous.durationMs) : 0;
     this.picked = this.queue.length;
-    this.setQueue([...this.queue, { ...next, requestedStartMs: startMs ?? suggested }]);
+    return this.setQueue([...this.queue, { ...next, requestedStartMs: startMs ?? suggested }]);
   }
 
   setQueue(cues) {
@@ -360,8 +361,11 @@ export class PerformanceControls {
     const { index, move } = this.drag;
     const startMs = this.dropTime(event);
     this.endDrag();
-    if (move) this.addCue(move, startMs);
-    else this.moveCue(index, startMs, '.cue-bar');
+    const updated = move ? this.addCue(move, startMs) : this.moveCue(index, startMs, '.cue-bar');
+    if (updated) {
+      const bar = this.sequence.querySelector('.cue-bar[data-index="' + this.picked + '"]');
+      sparkleMotion(bar, 'cue-landing');
+    }
   }
 
   endDrag() {

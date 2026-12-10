@@ -1,3 +1,5 @@
+import { burst, sparkleMotion, sparkleOrigin } from './sparkle.js';
+
 const QUESTIONS = 'conversation_starters';
 const POSITIONS = 'premise_deck';
 const PREFERENCE = 'steve-opening-setup';
@@ -22,8 +24,8 @@ export class StarterControls {
 
     this.format.addEventListener('change', () => this.changed());
     this.order.addEventListener('change', () => this.changed());
-    this.draw.addEventListener('click', () => this.drawNext());
-    this.chatDraw?.addEventListener('click', () => this.drawNext());
+    this.draw.addEventListener('click', () => this.drawNext(this.draw));
+    this.chatDraw?.addEventListener('click', () => this.drawNext(this.chatDraw));
     this.repeat.addEventListener('click', () => {
       if (!this.repeat.disabled) return this.ask(this.activity.activity_context_id);
     });
@@ -40,12 +42,24 @@ export class StarterControls {
     });
   }
 
-  async drawNext() {
+  async drawNext(opener) {
     if (this.draw.disabled || this.drawing) return;
     this.drawing = true;
     try {
       const next = await this.changeActivity(this.matchesDeck() ? { action: 'draw' } : this.startCommand(true));
-      if (next) await this.ask(next.activity_context_id);
+      if (next) {
+        const card = this.get('starter-current');
+        const target = sparkleOrigin(card) ? card : opener || this.chatDraw;
+        const point = sparkleOrigin(target);
+        if (point) {
+          const topic = next.context?.data?.topic_id || '';
+          const hue = [...topic].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 306);
+          target.style.setProperty('--draw-hue', String(hue));
+          sparkleMotion(target, 'starter-card-flip');
+          burst(point.x, point.y, { count: 14, speed: 110, colors: ['hsl(' + hue + ' 85% 74%)', '#ffe6a0', '#fff3ff'] });
+        }
+        await this.ask(next.activity_context_id);
+      }
     } finally {
       this.drawing = false;
     }
