@@ -810,6 +810,15 @@ textarea.mono { font: .8rem/1.55 ui-monospace, monospace; min-height: 100px; res
   border-top: 2px solid var(--border);
 }
 .memory-card--proposals { border-top-color: #f472b6; }
+/* The proposals card was the one plain browser disclosure left on the Memory page; it now heads like the other cards. */
+.memory-card--proposals > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; color: var(--heading-lilac); font-weight: 720; font-size: .98rem; }
+.memory-card--proposals > summary::-webkit-details-marker { display: none; }
+.memory-card--proposals > summary .memory-proposals-title { flex: 1; }
+.memory-card--proposals > summary::after { content: "▾"; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: .9rem; transform: rotate(-90deg); transition: transform .2s ease, color .2s ease; }
+.memory-card--proposals[open] > summary::after { transform: none; }
+.memory-card--proposals > summary:hover::after { color: var(--text); border-color: color-mix(in srgb, var(--pink) 50%, var(--border)); }
+.memory-card--proposals > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.memory-card--proposals[open] > summary { margin-bottom: 10px; }
 .memory-card--facts { border-top-color: #38bdf8; }
 .memory-card--identity { border-top-color: #c084fc; }
 .memory-card--sleep { border-top-color: #a855f7; }
@@ -2923,6 +2932,18 @@ body::before {
 .chat-panel.has-stage .chat-bubble.assistant { background: rgb(37 24 52 / .78); }
 .chat-panel.has-stage .chat-bubble.user { background: rgb(45 35 57 / .8); }
 .chat-panel.has-stage .chat-mascot { display: none; }
+/* On the stage his words are in its speech bubble: the live reply shows only that he's replying, and his newest
+   reply joins the chat once the bubble is done with it (Brad, 2026-12-10). */
+.chat-panel.has-stage #live-dialogue { display: none; }
+.chat-panel.has-stage .chat-bubble.assistant.is-on-stage { display: none; }
+/* History tucked away (the default): only the turn in progress shows over the stage, with no fade band, and the
+   empty chat area lets clicks through to the stage. 💬 History brings the lower-third chat back. */
+.chat-panel.has-stage:not(.shows-history) .chat-log { display: none; }
+.chat-panel.has-stage:not(.shows-history) .chat-scroll { background: none; -webkit-mask-image: none; mask-image: none; pointer-events: none; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.chat-panel.has-stage:not(.shows-history) .chat-live { pointer-events: auto; }
+.chat-stage-history { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: 700 .78rem/1.2 var(--label); cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
+.chat-stage-history:hover { color: var(--text); }
+.chat-stage-history[aria-pressed="true"] { background: var(--glitter-gradient); color: #2a0f2e; border-color: transparent; box-shadow: 0 0 12px rgb(255 140 210 / .45); }
 @media (prefers-reduced-motion: reduce) { .chat-stage-frame { animation: none; } }
 
 /* ---- Screenshots for Steve (2026-12-10) ------------------------------------------------------------------ */

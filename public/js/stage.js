@@ -96,7 +96,13 @@ const dreamFrame = new DreamWindow(document, {
     runtime.setDreamBackdrop(on);
   },
 });
-const speechBubble = new StageSpeechBubble(steveSpeech);
+// On the chat's stage his words live in this bubble, not the chat (Brad, 2026-12-10). The chat holds his newest
+// reply back until the bubble is done with it, then files it into the history.
+const speechBubble = new StageSpeechBubble(steveSpeech, {
+  onHidden: key => {
+    if (embedded && window.parent !== window) window.parent.postMessage({ type: 'steve-speech-done', key }, location.origin);
+  },
+});
 const whimsy = new StageWhimsyPlayer({
   badgeEl: document.getElementById('whimsy-badge'),
   // The same Stop the cockpit's Tools panel uses, so every stage and the cockpit agree the music is off.
@@ -215,7 +221,7 @@ for (const event of ['pause', 'ended', 'error']) {
 
 function renderStageDialogue() {
   const { stage = {}, lastResponse = '' } = liveStageState || {};
-  const dialogue = stage.showChatOverlay ? latestStmTurns.filter(turn => turn.role !== 'system') : [];
+  const dialogue = stage.showChatOverlay || embedded ? latestStmTurns.filter(turn => turn.role !== 'system') : [];
   const lastAssistant = dialogue.findLast(turn => turn.role === 'assistant' && turn.content?.trim());
   const reply = lastAssistant?.content || '';
   if (lastAssistant) {

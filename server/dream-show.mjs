@@ -24,6 +24,8 @@ const IMAGE_TIMEOUT_MS = 180000;
 const SCRIPT_TIMEOUT_MS = 90000;
 const CHUNK_SAMPLES = VOICE_SAMPLE_RATE / 2;   // half a second per voice message
 const SCENE_GAP_MS = 450;                      // a breath between scenes, where the picture will change
+// On the chat's stage the dream window opens first and he starts telling it a beat later (Brad, 2026-12-10).
+export const CHAT_STAGE_LEAD_IN_MS = 2500;
 const REACTIONS = APPRAISAL_FAMILIES.map(family => family.id);
 /** The move Steve makes as each scene opens, by how it feels. A brow raise always comes with it. */
 export const SCENE_ENTRANCES = {
@@ -720,7 +722,7 @@ function stagePicture(showId, scene, shot, picture) {
  * - broadcast(message): to every stage, for the face (stage_delivery)
  */
 export function createShowPlayer({ send, isLive, perform, stopPerformance, broadcast, readAudio = (id, n) => fs.readFileSync(sceneAudioPath(id, n)),
-  onChange = () => {}, now = () => performance.now(), gapMs = SCENE_GAP_MS }) {
+  onChange = () => {}, now = () => performance.now(), gapMs = SCENE_GAP_MS, leadInMs = () => 0 }) {
   let current = null;   // { show, scene, turnId, lastSeq, timer }
   let nonce = 0;
 
@@ -743,7 +745,11 @@ export function createShowPlayer({ send, isLive, perform, stopPerformance, broad
       image: stagePicture(showId, scene, 'wide', scene),
       detailImage: stagePicture(showId, scene, 'detail', scene.detailShot),
     })) });
-    next();
+    const wait = Math.max(0, Number(leadInMs()) || 0);
+    if (!wait) return next();
+    current.timer = setTimeout(next, wait);
+    current.timer.unref?.();
+    onChange(status());
   }
 
   function next() {

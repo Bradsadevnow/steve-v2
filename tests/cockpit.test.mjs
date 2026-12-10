@@ -1376,7 +1376,9 @@ test('StageSpeechBubble pages long replies into compact chunks and fades after s
   };
   const timers = new Map();
   let nextId = 1;
+  const gone = [];
   const bubble = new StageSpeechBubble(el, {
+    onHidden: key => gone.push(key),
     maxChars: 140,
     fadeMs: 400,
     postVoiceMs: 1200,
@@ -1414,6 +1416,10 @@ test('StageSpeechBubble pages long replies into compact chunks and fades after s
   // Routine pose/brain refreshes with the same key do not re-pop the faded bubble.
   bubble.show(longReply, { key: 'turn-1' });
   assert.equal(el.hidden, true);
+  assert.deepEqual(gone, ['turn-1'], 'the chat hears once that the reply is done on stage');
+  bubble.show('Next!', { key: 'turn-2' });
+  bubble.show('And again!', { key: 'turn-3' });
+  assert.deepEqual(gone, ['turn-1', 'turn-2'], 'a reply replaced by the next one counts as done');
 });
 
 test('ToolsPanel renders Whimsy bed music state and posts /api/tools/whimsy', async () => {
@@ -1667,6 +1673,17 @@ test('the stage above the chat exists only while shown, and remembers off or sta
   buttons[1].listeners.click();
   const again = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage });
   assert.equal(again.mode, 'stage', 'the choice is remembered');
+  // The chat history hides over the stage unless 💬 History is on, and that choice is remembered too.
+  const history = { hidden: true, attrs: {}, listeners: {}, setAttribute(key, value) { this.attrs[key] = value; }, addEventListener(type, fn) { this.listeners[type] = fn; } };
+  const tidy = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, history, storage });
+  assert.equal(history.hidden, false, 'the History switch shows while the stage is on');
+  assert.ok(!classes.has('shows-history'), 'history starts tucked away');
+  history.listeners.click();
+  assert.ok(classes.has('shows-history'));
+  assert.equal(history.attrs['aria-pressed'], 'true');
+  assert.equal(store.get('steve.chat.stageHistory'), 'on');
+  tidy.set('off');
+  assert.equal(history.hidden, true, 'and hides with the stage');
   store.set('steve.chat.stage', 'peek');
   assert.equal(new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage }).mode, 'stage',
     'an old Peek or Stage choice opens as the one Stage layout');

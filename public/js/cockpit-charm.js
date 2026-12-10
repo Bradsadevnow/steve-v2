@@ -113,14 +113,19 @@ export function newIds(before, now) {
 export const STAGE_MODES = ['off', 'stage'];
 const OLD_STAGE_MODES = { behind: 'stage', peek: 'stage' };
 const STAGE_MODE_KEY = 'steve.chat.stage';
+// With the stage on, the chat's history is out of the way unless asked for: just Steve, his speech bubble and the
+// turn in progress (Brad, 2026-12-10). 💬 History brings it back over the lower third.
+const STAGE_HISTORY_KEY = 'steve.chat.stageHistory';
 
 /**
  * Steve's stage behind the chat, for one-screen demos. The frame exists only while it's showing, so turning it off
  * stops its render and frees the GPU; while it's on, the server rests every other stage (one render at a time).
  */
 export class ChatStage {
-  constructor(document, { panel, holder, buttons, storage = globalThis.localStorage } = {}) {
-    Object.assign(this, { document, panel, holder, buttons, storage });
+  constructor(document, { panel, holder, buttons, history = null, storage = globalThis.localStorage } = {}) {
+    Object.assign(this, { document, panel, holder, buttons, history, storage });
+    try { this.showHistory = storage?.getItem(STAGE_HISTORY_KEY) === 'on'; } catch { this.showHistory = false; }
+    history?.addEventListener('click', () => this.setHistory(!this.showHistory));
     let saved = 'off';
     try { saved = storage?.getItem(STAGE_MODE_KEY) || 'off'; } catch { /* first visit */ }
     for (const button of buttons) button.addEventListener('click', () => this.set(button.dataset.stageMode));
@@ -133,6 +138,7 @@ export class ChatStage {
     this.mode = mode;
     for (const button of this.buttons) button.setAttribute('aria-pressed', String(button.dataset.stageMode === mode));
     this.panel.classList.toggle('has-stage', mode !== 'off');
+    this.setHistory(this.showHistory, { save: false });
     this.holder.hidden = mode === 'off';
     if (mode === 'off') {
       this.holder.innerHTML = '';
@@ -147,5 +153,16 @@ export class ChatStage {
       this.frame = frame;
     }
     if (save) try { this.storage?.setItem(STAGE_MODE_KEY, mode); } catch { /* lasts this visit */ }
+  }
+
+  setHistory(on, { save = true } = {}) {
+    this.showHistory = Boolean(on);
+    this.panel.classList.toggle('shows-history', this.showHistory);
+    if (this.history) {
+      this.history.hidden = this.mode === 'off';
+      this.history.setAttribute('aria-pressed', String(this.showHistory));
+      this.history.title = this.showHistory ? 'Hide the chat history, so only Steve and his speech bubble show' : 'Show the chat history over the stage';
+    }
+    if (save) try { this.storage?.setItem(STAGE_HISTORY_KEY, this.showHistory ? 'on' : 'off'); } catch { /* lasts this visit */ }
   }
 }

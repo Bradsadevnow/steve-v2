@@ -115,7 +115,7 @@ const shots = new ChatShots(document, {
 const chatStageHolder = document.getElementById('chat-stage');
 if (chatStageHolder) {
   new ChatStage(document, { panel: chatStageHolder.closest?.('.chat-panel'), holder: chatStageHolder,
-    buttons: [...document.querySelectorAll('[data-stage-mode]')] });
+    buttons: [...document.querySelectorAll('[data-stage-mode]')], history: document.getElementById('chat-stage-history') });
 }
 // The sleepy cat points you to "Tuck him in" instead of pressing it, so bedtime only ever starts from its own button.
 pressureCat?.addEventListener('click', () => {
@@ -745,6 +745,21 @@ function renderChatTitle(name) {
   heading.append(chip);
 }
 
+// On the chat's stage his newest reply is spoken in the stage's speech bubble; the chat holds it back until the
+// stage says the bubble is done, then files it into the history. A stage that never answers doesn't hide it for long.
+const STAGE_SPEECH_WAIT_MS = 90_000;
+const doneOnStage = new Set();
+const releaseStageReply = id => {
+  doneOnStage.add(String(id));
+  for (const bubble of chatLog.querySelectorAll('.chat-bubble.is-on-stage')) {
+    if (bubble.dataset.stageTurn === String(id)) bubble.classList.remove('is-on-stage');
+  }
+};
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.data?.type !== 'steve-speech-done') return;
+  releaseStageReply(String(event.data.key || '').split(':')[0]);
+});
+
 function renderChat(turns = []) {
   renderChatTitle(currentBrain?.conversationTitle);
   const atBottom = isChatAtBottom();
@@ -767,10 +782,16 @@ function renderChat(turns = []) {
     return;
   }
 
+  const newestReply = visibleTurns.findLast(turn => turn.role === 'assistant' && String(turn.content || '').trim());
   for (const t of visibleTurns) {
     const bubble = document.createElement('article');
     const isEvent = t.role === 'system';
     bubble.className = `chat-bubble ${isEvent ? 'event' : t.role === 'assistant' ? 'assistant' : 'user'}`;
+    if (t === newestReply && t.id != null && !doneOnStage.has(String(t.id))) {
+      bubble.classList.add('is-on-stage');
+      bubble.dataset.stageTurn = String(t.id);
+      setTimeout(() => releaseStageReply(t.id), STAGE_SPEECH_WAIT_MS);
+    }
 
     const head = document.createElement('div');
     head.className = 'chat-head';
@@ -847,6 +868,8 @@ function flyNewMemories(items) {
 
 function renderProposals(items = []) {
   proposalCount.textContent = `${items.length} pending`;
+  const summaryCount = document.getElementById('proposal-summary-count');
+  if (summaryCount) summaryCount.textContent = String(items.length);
   if (navProposalBadge) {
     navProposalBadge.hidden = items.length === 0;
     navProposalBadge.textContent = String(items.length);

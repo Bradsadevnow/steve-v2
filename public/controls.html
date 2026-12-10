@@ -115,6 +115,7 @@
                 <button type="button" class="chat-stage-mode" data-stage-mode="off" aria-pressed="true" title="No stage behind the chat">Off</button>
                 <button type="button" class="chat-stage-mode" data-stage-mode="stage" aria-pressed="false" title="Steve's stage above the chat, which tucks into the lower third. Other stage tabs rest, so there's one render at a time.">🎬 Stage</button>
               </div>
+              <button type="button" id="chat-stage-history" class="chat-stage-history" aria-pressed="false" hidden title="Show the chat history over the stage">💬 History</button>
               <button id="save-exchange" data-sticker="save" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
               <button id="bin-exchange" data-sticker="trash" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
               <div id="thinking-options" class="thinking-switch">
@@ -425,7 +426,7 @@
           </div>
         </section>
         <details id="memory-proposals" class="card memory-card memory-card--proposals">
-          <summary>Pending proposals</summary>
+          <summary><span class="memory-proposals-title">Pending proposals</span><span id="proposal-summary-count" class="memory-stat-pill">0</span></summary>
           <div id="proposals-list" class="list-box memory-list"></div>
         </details>
       </section>

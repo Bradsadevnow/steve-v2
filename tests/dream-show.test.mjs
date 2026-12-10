@@ -344,6 +344,19 @@ test('the player streams each scene as its own voice turn, acts it out, and move
     'old shows still use their original pictures without backfilling');
   assert.equal(broadcasts.findLast(m => m.type === 'dream_scene').detailAtMs, null);
   player.stop();
+
+  // On the chat's stage the dream window opens first and the story starts a beat later.
+  const waiting = [];
+  const leadIn = shows.createShowPlayer({
+    send: message => { waiting.push(message); return true; }, isLive: () => true, perform() {}, stopPerformance() {},
+    broadcast: message => waiting.push(message), gapMs: 0, leadInMs: () => 20,
+  });
+  leadIn.play(showId);
+  assert.ok(waiting.some(m => m.type === 'dream_show_start'), 'the dream window opens at once');
+  assert.ok(!waiting.some(m => m.type === 'voice_chunk' || m.type === 'dream_scene'), 'the story waits');
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(waiting.some(m => m.type === 'dream_scene'), 'then he starts telling it');
+  leadIn.stop();
 });
 
 test('a refused picture gets one gentler rewrite, then a soft card; a picture can be painted again on its own', async (t) => {

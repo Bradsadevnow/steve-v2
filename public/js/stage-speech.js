@@ -67,7 +67,10 @@ export class StageSpeechBubble {
     postVoiceMs = 2400,
     setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
     clearTimer = (id) => globalThis.clearTimeout(id),
+    onHidden = null,
   } = {}) {
+    // Told the key of a reply once its bubble is gone (faded out, cleared, or replaced by the next one).
+    this.onHidden = onHidden;
     this.el = element;
     this.maxChars = maxChars;
     this.fadeMs = fadeMs;
@@ -94,6 +97,7 @@ export class StageSpeechBubble {
     if (resolvedKey === this.currentKey) return;
 
     this._stopTimers();
+    this._hidden();
     this.currentKey = resolvedKey;
     if (typeof speaking === 'boolean') this.speaking = speaking;
     this.pendingFade = false;
@@ -117,6 +121,7 @@ export class StageSpeechBubble {
 
   clear() {
     this._stopTimers();
+    this._hidden();
     this.currentKey = null;
     this.chunks = [];
     this.index = 0;
@@ -125,6 +130,13 @@ export class StageSpeechBubble {
     this.el.textContent = '';
     this.el.classList.remove('fading');
     this.el.hidden = true;
+  }
+
+  _hidden() {
+    // Once per reply: a faded bubble keeps its key (so refreshes don't re-pop it) but has already said it's gone.
+    if (this.currentKey == null || this.hiddenKey === this.currentKey) return;
+    this.hiddenKey = this.currentKey;
+    this.onHidden?.(this.currentKey);
   }
 
   _stopTimers() {
@@ -155,6 +167,7 @@ export class StageSpeechBubble {
       if (!this.el) return;
       this.el.hidden = true;
       this.el.classList.remove('fading');
+      this._hidden();
     }, this.fadeMs);
   }
 }
