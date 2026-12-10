@@ -2950,6 +2950,11 @@ body::before {
 .chat-panel.has-stage:not(.shows-history) .chat-log { display: none; }
 .chat-panel.has-stage:not(.shows-history) .chat-scroll { background: none; -webkit-mask-image: none; mask-image: none; pointer-events: none; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .chat-panel.has-stage:not(.shows-history) .chat-live { pointer-events: auto; }
+/* Your message shows in the stage's own chat overlay (bottom left), so the live "You" bubble steps aside and
+   Steve's "replying…" note sits on the right, clear of it. */
+.chat-panel.has-stage:not(.shows-history) #live-user-bubble { display: none; }
+.chat-panel.has-stage:not(.shows-history) .chat-live { display: flex; justify-content: flex-end; }
+.chat-panel.has-stage:not(.shows-history) .chat-live .chat-bubble.assistant { width: auto; max-width: 260px; }
 .chat-stage-history { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: 700 .78rem/1.2 var(--label); cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
 .chat-stage-history:hover { color: var(--text); }
 .chat-stage-history[aria-pressed="true"] { background: var(--glitter-gradient); color: #2a0f2e; border-color: transparent; box-shadow: 0 0 12px rgb(255 140 210 / .45); }

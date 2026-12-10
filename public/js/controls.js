@@ -111,10 +111,11 @@ const shots = new ChatShots(document, {
   input: chatInput, dropZone: chatInput.closest?.('.chat-panel'), tray: document.getElementById('shot-tray'),
   captureButton: document.getElementById('shot-btn'), onChange: () => syncChatAvailability?.(),
 });
-// The stage can sit behind the chat for one-screen demos (off, behind, or peek with the chat in the lower third).
+// The stage can sit above the chat for one-screen demos, with the chat tucked into the lower third.
 const chatStageHolder = document.getElementById('chat-stage');
+let chatStage = null;
 if (chatStageHolder) {
-  new ChatStage(document, { panel: chatStageHolder.closest?.('.chat-panel'), holder: chatStageHolder,
+  chatStage = new ChatStage(document, { panel: chatStageHolder.closest?.('.chat-panel'), holder: chatStageHolder,
     buttons: [...document.querySelectorAll('[data-stage-mode]')], history: document.getElementById('chat-stage-history') });
 }
 // The sleepy cat points you to "Tuck him in" instead of pressing it, so bedtime only ever starts from its own button.
@@ -1316,6 +1317,8 @@ async function sendChat({ openingContextId, retry } = {}) {
   liveUserLabel.textContent = 'You';
   liveUserBubble.hidden = isOpening;
   liveUser.textContent = isOpening ? '' : message;
+  // On the chat's stage your message shows in the stage's own chat overlay, right away.
+  if (!isOpening) chatStage?.echo?.(image ? `${SHOT_MARKER} ${message}`.trim() : message);
   if (image) {
     const img = document.createElement('img');
     img.className = 'chat-shot';

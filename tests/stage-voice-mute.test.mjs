@@ -28,6 +28,21 @@ test('one mute for Steve’s voice: either button mutes him, and a stage that re
   assert.equal(states.at(-1).enabled, true);
 });
 
+test('a stage that loads never steals the voice from the stage in view, but a click does', () => {
+  const speech = createStageSpeech({ available: true, synthesize: async () => Buffer.alloc(0) });
+  const watched = socket();
+  speech.setEnabled(watched, true, { claim: true });
+  const stray = socket();
+  speech.setEnabled(stray, true, { claim: true });
+  assert.equal(speech.getOwner(), watched, 'a second stage loading keeps its hands off');
+  assert.equal(last(stray).enabled, false);
+  watched.visible = false;
+  speech.setEnabled(stray, true, { claim: true });
+  assert.equal(speech.getOwner(), stray, 'a stage out of view gives way to one in view');
+  speech.setEnabled(watched, true);
+  assert.equal(speech.getOwner(), watched, 'clicking a stage’s voice button takes it on purpose');
+});
+
 test('a stage that lets go of the voice keeps the mute', () => {
   const speech = createStageSpeech({ available: true, synthesize: async () => Buffer.alloc(0) });
   const resting = socket();

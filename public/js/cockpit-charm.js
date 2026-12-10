@@ -149,6 +149,7 @@ export class ChatStage {
       frame.title = 'Steve’s stage';
       frame.src = '/stage?embed';
       frame.setAttribute('allow', 'autoplay');
+      frame.addEventListener?.('load', () => this.tell({ type: 'steve-history', on: this.showHistory }));
       this.holder.append(frame);
       this.frame = frame;
     }
@@ -158,11 +159,22 @@ export class ChatStage {
   setHistory(on, { save = true } = {}) {
     this.showHistory = Boolean(on);
     this.panel.classList.toggle('shows-history', this.showHistory);
+    this.tell({ type: 'steve-history', on: this.showHistory });
     if (this.history) {
       this.history.hidden = this.mode === 'off';
       this.history.setAttribute('aria-pressed', String(this.showHistory));
       this.history.title = this.showHistory ? 'Hide the chat history, so only Steve and his speech bubble show' : 'Show the chat history over the stage';
     }
     if (save) try { this.storage?.setItem(STAGE_HISTORY_KEY, this.showHistory ? 'on' : 'off'); } catch { /* lasts this visit */ }
+  }
+
+  /** Shows a message you just sent in the stage's chat overlay, before Steve's reply is saved. */
+  echo(text) {
+    if (this.mode !== 'off' && String(text || '').trim()) this.tell({ type: 'steve-chat-sent', text: String(text) });
+  }
+
+  tell(message) {
+    if (this.mode === 'off') return;
+    try { this.frame?.contentWindow?.postMessage(message, globalThis.location?.origin || '*'); } catch { /* not loaded yet */ }
   }
 }

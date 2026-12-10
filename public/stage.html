@@ -494,11 +494,17 @@
         border: 1px solid rgba(20, 17, 26, 0.15);
       }
       /* Inside the cockpit's Chat: Steve, his world, and his speech bubble, which carries his words there. */
-      body.stage-embedded #status-pill, body.stage-embedded #chat-overlay, body.stage-embedded #caption-bar,
+      body.stage-embedded #status-pill, body.stage-embedded #caption-bar,
       body.stage-embedded #stage-chat, body.stage-embedded #stage-movement,
       body.stage-embedded #stage-mood-toggle,
       body.stage-embedded .studio-nameplate { display: none !important; }
       body.stage-embedded #stage-voice-button { transform: scale(.85); transform-origin: top right; }
+      /* Your messages show in the stage's own chat overlay there (Brad, 2026-12-10), sitting just above the
+         chat's bottom edge; it steps aside while the chat's own history is open, so nothing shows twice. */
+      body.stage-embedded #chat-overlay { left: 16px; bottom: 16px; width: min(370px, 46vw); }
+      body.stage-embedded.cockpit-history #chat-overlay { display: none; }
+      /* The music badge and voice button sit in the top corners there, so his bubble hangs just below them. */
+      body.stage-embedded #steve-speech { top: 48px; max-width: min(500px, calc(100vw - 48px)); }
       /* The chat covers the bottom of the cockpit's stage, so the music badge moves up to the top-left corner. */
       body.stage-embedded #whimsy-badge { top: 12px; bottom: auto; left: 12px; transform: scale(.85); transform-origin: top left; }
       /* Resting while the cockpit shows the stage: one render at a time. */

@@ -219,6 +219,20 @@ for (const event of ['pause', 'ended', 'error']) {
   });
 }
 
+// On the chat's stage the cockpit hands over each message as it's sent, so it shows before his reply is saved.
+let sentFromChat = '';
+if (embedded) {
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin) return;
+    if (event.data?.type === 'steve-chat-sent') {
+      sentFromChat = String(event.data.text || '');
+      renderStageDialogue();
+    } else if (event.data?.type === 'steve-history') {
+      document.body.classList.toggle('cockpit-history', event.data.on === true);
+    }
+  });
+}
+
 function renderStageDialogue() {
   const { stage = {}, lastResponse = '' } = liveStageState || {};
   const dialogue = stage.showChatOverlay || embedded ? latestStmTurns.filter(turn => turn.role !== 'system') : [];
@@ -235,6 +249,11 @@ function renderStageDialogue() {
   captionBar.classList.toggle('visible', Boolean(caption));
 
   const hostTurns = dialogue.slice(-5).filter(turn => turn.role === 'user');
+  if (sentFromChat) {
+    if (hostTurns.at(-1)?.content?.trim() === sentFromChat.trim()) sentFromChat = '';
+    else hostTurns.push({ role: 'user', content: sentFromChat });
+    while (hostTurns.length > 3 && sentFromChat) hostTurns.shift();
+  }
   chatOverlay.classList.toggle('visible', hostTurns.length > 0);
   chatOverlay.innerHTML = '';
   for (const turn of hostTurns) {

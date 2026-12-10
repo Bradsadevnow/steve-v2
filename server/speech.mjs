@@ -194,7 +194,16 @@ export function createStageSpeech({ available = true, synthesize = synthesizeSte
   };
   // `claim` takes Steve's voice for a stage without unmuting him: a stage that loads or reconnects never
   // overrides a mute Brad chose from either button.
+  // A claim never takes the voice from a stage that's open, awake and in view (Brad, 2026-12-10). Otherwise any
+  // stage that loads or reconnects (a forgotten tab, or everyone at once after a restart) stole it, and his voice
+  // played from one stage while the Steve you were watching stood with his mouth shut. Clicking a stage's voice
+  // button still takes it on purpose.
+  const holds = socket => socket?.readyState === 1 && !socket.resting && socket.visible !== false;
   const setEnabled = (socket, enabled, { claim = false } = {}) => {
+    if (available && enabled && claim && socket !== owner && holds(owner)) {
+      send(socket, statePayload(false));
+      return;
+    }
     if (available && enabled) {
       if (socket !== owner) {
         clear();
