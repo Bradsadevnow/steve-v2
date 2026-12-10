@@ -233,7 +233,9 @@ export function initMemoryStore() {
 
   migrateActivitySchema(db);
   const dreamColumns = db.prepare('PRAGMA table_info(dreams)').all();
-  for (const [name, type] of [['title', 'TEXT'], ['source_exchange_id', 'INTEGER'], ['model', 'TEXT'], ['consolidation_run_id', 'INTEGER']]) {
+  for (const [name, type] of [['title', 'TEXT'], ['source_exchange_id', 'INTEGER'], ['model', 'TEXT'], ['consolidation_run_id', 'INTEGER'],
+    // The memories a dream was made from, when it was made from memories alone, so its moon hangs among them.
+    ['memory_ids_json', 'TEXT']]) {
     if (!dreamColumns.some(column => column.name === name)) db.exec(`ALTER TABLE dreams ADD COLUMN ${name} ${type}`);
   }
   db.exec(`
@@ -993,7 +995,7 @@ export function listActiveFacts(limit = 50) {
 
 export function recordDream({
   summary, motifs = [], tags = [], markdownBody = '', turnCount = 0, sourceTurnIds = [],
-  title = null, sourceExchangeId = null, model = null, consolidationRunId = null,
+  title = null, sourceExchangeId = null, model = null, consolidationRunId = null, memoryIds = null,
 }) {
   const d = getDb();
   const now = new Date().toISOString();
@@ -1013,10 +1015,10 @@ export function recordDream({
   try {
     info = d.prepare(`INSERT INTO dreams (
         summary, motifs_json, tags_json, dream_file, turn_count, created_at,
-        source_turn_ids, activity_refs_json, source_scope, title, source_exchange_id, model, consolidation_run_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        source_turn_ids, activity_refs_json, source_scope, title, source_exchange_id, model, consolidation_run_id, memory_ids_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(String(summary), JSON.stringify(motifs), JSON.stringify(tags), fileName, turnCount, now,
-        ...lineageValues(lineage), title, sourceExchangeId, model, consolidationRunId);
+        ...lineageValues(lineage), title, sourceExchangeId, model, consolidationRunId, memoryIds ? JSON.stringify(memoryIds.map(Number)) : null);
   } catch (error) {
     fs.rmSync(filePath, { force: true });
     throw error;

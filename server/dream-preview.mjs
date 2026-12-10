@@ -18,12 +18,13 @@ const dreaming = new Set();
 const failures = new Map();
 
 export function getDreamConsole() {
-  // Daydreams (played cards, tagged 'daydream') have neither source but belong in the library too.
+  // Daydreams (played cards, tagged 'daydream') and dreams made from memories alone have neither source but belong in the library too.
   const dreams = getDb().prepare(`SELECT * FROM dreams WHERE source_exchange_id IS NOT NULL OR consolidation_run_id IS NOT NULL
-    OR tags_json LIKE '%"daydream"%' ORDER BY id DESC LIMIT 100`).all()
+    OR memory_ids_json IS NOT NULL OR tags_json LIKE '%"daydream"%' ORDER BY id DESC LIMIT 100`).all()
     .map(row => ({
       id: row.id, title: row.title, dream: row.summary, motifs: JSON.parse(row.motifs_json),
-      sourceExchangeId: row.source_exchange_id, runId: row.consolidation_run_id, ...daydreamOf(row), model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
+      sourceExchangeId: row.source_exchange_id, runId: row.consolidation_run_id, ...daydreamOf(row),
+      ...(row.memory_ids_json && { memoryIds: JSON.parse(row.memory_ids_json) }), model: row.model, turnCount: row.turn_count, createdAt: row.created_at,
     }));
   const consolidation = getConsolidation();
   return {

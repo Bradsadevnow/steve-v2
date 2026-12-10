@@ -846,6 +846,48 @@ test('dreams keep their own memories first, follow links, and add mood-matched c
   assert.ok(busy.slice(1).every(item => item.linked), 'linked memories fill the rest; callbacks only get spare room');
 });
 
+test('a dream made from memories alone uses the dream writer and hangs exactly among its memories', async (t) => {
+  const root = makeTempWorkspace();
+  const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);
+  const memory = await load('memory');
+  const consolidation = await load('consolidation');
+  t.after(() => {
+    memory.getDb().close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const glad = { joy: 0.8, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.7 };
+  const cake = memory.admitFact({ key: 'loves_breakfast', fact: 'The user loves cinnamon rolls and breakfast.', affect: glad }).id;
+  const glaze = memory.admitFact({ key: 'steve_glaze_side', fact: 'Steve wants cream cheese glaze on the side.', provenance: 'steve_self' }).id;
+  const other = memory.admitFact({ key: 'likes_soup', fact: 'The user likes tomato soup.' }).id;
+  let request = null;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    request = JSON.parse(options.body);
+    assertOpenAiJsonRule(request);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ title: 'The Glaze Treaty', dream: 'A roll on a plate.', motifs: ['glaze'] }) }, finish_reason: 'stop' }] });
+  });
+  const config = { apiKey: 'fixture', chatModel: 'fixture-model' };
+
+  const dream = await consolidation.writeMemoryDream([cake, glaze], config);
+  assert.match(request.messages[0].content, /sleeping on a handful of his memories/);
+  assert.match(request.messages[0].content, /Return one JSON object/, 'it shares the sleep dream rules');
+  const sent = JSON.parse(request.messages[1].content);
+  assert.deepEqual(sent.memories.map(item => [item.id, item.about]), [[cake, 'the user'], [glaze, 'Steve']]);
+  assert.equal(sent.memories[0].feeling, 'joy, curiosity', 'each memory carries what Steve felt');
+  assert.ok(!('conversations' in sent));
+  assert.equal(dream.title, 'The Glaze Treaty');
+  const [moon] = consolidation.listDreamMoons().filter(item => item.id === dream.id);
+  assert.equal(moon.source, 'exact');
+  assert.deepEqual(moon.memoryIds, [cake, glaze], 'the moon hangs by exactly the memories it was made from');
+  assert.equal(memory.getDb().prepare('SELECT count(*) n FROM dream_shows').get()?.n ?? 0, 0, 'no show is made');
+  const { getDreamConsole } = await load('dream-preview');
+  const listed = getDreamConsole().dreams.find(item => item.id === dream.id);
+  assert.deepEqual(listed?.memoryIds, [cake, glaze], 'the Dreams page lists it, with the memories it came from');
+
+  await assert.rejects(consolidation.writeMemoryDream([cake], config), /two or more/);
+  memory.getDb().prepare("UPDATE ltm_facts SET status = 'retired' WHERE id = ?").run(other);
+  await assert.rejects(consolidation.writeMemoryDream([cake, other], config), /two or more active/, 'a retired memory cannot be dreamed');
+});
+
 test('a dream reads a long conversation from both ends, so its ending survives', async (t) => {
   const root = makeTempWorkspace();
   const load = name => import(pathToFileURL(path.join(root, 'server', `${name}.mjs`)).href);

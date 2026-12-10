@@ -305,26 +305,19 @@ export async function selectDreamMemories(d, turnIds, conversations, { limit = 1
   return picked;
 }
 
-async function writeRunDream(runId, exchangeIds, config) {
-  const d = getDb();
-  const conversations = exchangeIds.map(id => conversationExcerpt(d, id));
-  const turnIds = conversations.flatMap(item => item.turnIds);
-  const memories = await selectDreamMemories(d, turnIds, conversations);
+/**
+ * Asks for one dream: the dream prompt, the source material, the last few dreams' motifs, and a scene from his
+ * imagination chosen by what the material is about. Returns the checked title, dream and motifs.
+ */
+async function composeDream(d, { prompt = dreamPrompt, source, queryText }, config) {
   const earlierDreams = d.prepare(`SELECT title, motifs_json FROM dreams WHERE title IS NOT NULL ORDER BY id DESC LIMIT ?`).all(RECENT_DREAMS)
     .map(row => ({ title: row.title, motifs: parse(row.motifs_json, []) }));
-  const queryText = [
-    ...conversations.flatMap(c => [c.card || '', ...c.lines]),
-    ...memories.map(m => m.fact),
-  ].join(' ');
   const scenePacket = sampleDreamScenePacket({ db: d, queryText, placeCount: 1, characterCount: 2, artifactCount: 2 });
   const imagination = scenePacket.nodes.length ? renderImaginationRecord(scenePacket) : undefined;
   const completion = await callOpenAiChat({
     messages: [
-      { role: 'system', content: dreamPrompt },
-      { role: 'user', content: JSON.stringify({
-        conversations: conversations.map(({ turnIds: _, ...item }) => item), memories, earlierDreams,
-        ...(imagination ? { imagination } : {}),
-      }) },
+      { role: 'system', content: prompt },
+      { role: 'user', content: JSON.stringify({ ...source, earlierDreams, ...(imagination ? { imagination } : {}) }) },
     ],
     maxTokens: 1400, timeoutMs: DREAM_TIMEOUT_MS, enableThinking: false,
   }, config);
@@ -334,15 +327,63 @@ async function writeRunDream(runId, exchangeIds, config) {
     || typeof dream !== 'string' || !dream.trim() || dream.length > 6000 || !Array.isArray(motifs)) {
     throw new Error('GPT returned an incomplete dream.');
   }
-  const cleanTitle = title.trim().slice(0, 100);
-  const cleanMotifs = motifs.filter(motif => typeof motif === 'string' && motif.trim()).slice(0, 4).map(motif => motif.trim().slice(0, 70));
+  return {
+    title: title.trim().slice(0, 100), dream: dream.trim(), model: completion.model,
+    motifs: motifs.filter(motif => typeof motif === 'string' && motif.trim()).slice(0, 4).map(motif => motif.trim().slice(0, 70)),
+  };
+}
+
+const dreamMarkdown = ({ title, dream, motifs }, origin) =>
+  `# ${title}\n\n${origin}\n\n${dream}\n\n## Motifs\n${motifs.map(motif => '- ' + motif).join('\n')}\n`;
+
+async function writeRunDream(runId, exchangeIds, config) {
+  const d = getDb();
+  const conversations = exchangeIds.map(id => conversationExcerpt(d, id));
+  const turnIds = conversations.flatMap(item => item.turnIds);
+  const memories = await selectDreamMemories(d, turnIds, conversations);
+  const queryText = [
+    ...conversations.flatMap(c => [c.card || '', ...c.lines]),
+    ...memories.map(m => m.fact),
+  ].join(' ');
+  const made = await composeDream(d, {
+    source: { conversations: conversations.map(({ turnIds: _, ...item }) => item), memories }, queryText,
+  }, config);
   const recorded = recordDream({
-    title: cleanTitle, summary: dream.trim(), motifs: cleanMotifs, turnCount: turnIds.length,
-    consolidationRunId: runId, model: completion.model, sourceTurnIds: turnIds,
-    markdownBody: `# ${cleanTitle}\n\nFictional dream from consolidation run #${runId} · conversations ${exchangeIds.map(id => `#${id}`).join(', ')} · ${completion.model}\n\n${dream.trim()}\n\n## Motifs\n${cleanMotifs.map(motif => '- ' + motif).join('\n')}\n`,
+    title: made.title, summary: made.dream, motifs: made.motifs, turnCount: turnIds.length,
+    consolidationRunId: runId, model: made.model, sourceTurnIds: turnIds,
+    markdownBody: dreamMarkdown(made, `Fictional dream from consolidation run #${runId} · conversations ${exchangeIds.map(id => `#${id}`).join(', ')} · ${made.model}`),
   });
   // Which memories the dream was made from, kept on the run so the constellation can hang it among them.
   return { ...recorded, memoryIds: memories.map(memory => memory.id) };
+}
+
+// A dream from memories alone: the same writer, told it is sleeping on what he remembers rather than on a chat.
+const memoryDreamPrompt = [
+  'Write one fictional dream in Steve’s first-person voice. Steve is an AI co-host; this is a dream he has while sleeping on a handful of his memories.',
+  'Anchor the dream’s emotional core, dialogue, and turning point in those memories: some are about the user, some are Steve’s own.',
+  ...dreamPrompt.split('\n').slice(2),
+].join('\n');
+
+/**
+ * One dream made from chosen memories rather than conversations (Brad, 2026-12-10: dreams for the sky after the
+ * big prune). It goes through the same writer, scene packet and checks as a sleep dream, and remembers exactly
+ * which memories it came from, so its moon hangs among them. It is not animated and does not change his world.
+ */
+export async function writeMemoryDream(memoryIds, config = getOpenAiConfig(), { db = getDb() } = {}) {
+  if (!config) throw new Error('Dreams need GPT.');
+  const ids = [...new Set((memoryIds || []).map(Number))];
+  const rows = ids.length ? db.prepare(`SELECT id, fact, provenance, affect_json FROM ltm_facts
+    WHERE generation = 2 AND status = 'active' AND id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(JSON.stringify(ids)) : [];
+  if (rows.length < 2 || rows.length !== ids.length) throw new Error('A memory dream needs two or more active memories.');
+  const memories = rows.map(row => {
+    const feeling = feelingOf(parse(row.affect_json, null));
+    return { id: row.id, fact: row.fact, about: row.provenance === 'steve_self' ? 'Steve' : 'the user', ...(feeling && { feeling }) };
+  });
+  const made = await composeDream(db, { prompt: memoryDreamPrompt, source: { memories }, queryText: memories.map(m => m.fact).join(' ') }, config);
+  return recordDream({
+    title: made.title, summary: made.dream, motifs: made.motifs, model: made.model, memoryIds: ids,
+    markdownBody: dreamMarkdown(made, `Fictional dream from memories ${ids.map(id => `#${id}`).join(', ')} · ${made.model}`),
+  });
 }
 
 /**
@@ -361,9 +402,10 @@ export function listDreamMoons({ db = getDb() } = {}) {
   const hasShows = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dream_shows'`).get();
   const ready = hasShows ? db.prepare(`SELECT id FROM dream_shows WHERE dream_id = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`) : null;
   let facts = null;
-  return db.prepare('SELECT id, title, summary, created_at, source_turn_ids FROM dreams ORDER BY id').all().map(row => {
-    let memoryIds = fromRuns.get(row.id) ?? traced.all(JSON.stringify(parseList(row.source_turn_ids))).map(item => item.id);
-    let source = fromRuns.has(row.id) ? 'exact' : 'traced';
+  return db.prepare('SELECT id, title, summary, created_at, source_turn_ids, memory_ids_json FROM dreams ORDER BY id').all().map(row => {
+    const madeFrom = row.memory_ids_json ? parseList(row.memory_ids_json) : null;
+    let memoryIds = madeFrom ?? fromRuns.get(row.id) ?? traced.all(JSON.stringify(parseList(row.source_turn_ids))).map(item => item.id);
+    let source = madeFrom || fromRuns.has(row.id) ? 'exact' : 'traced';
     if (!memoryIds.length) {
       // A dream with no conversations behind it hangs by the memories its story echoes most.
       facts ??= db.prepare(`SELECT id, key, fact FROM ltm_facts WHERE status = 'active'`).all()

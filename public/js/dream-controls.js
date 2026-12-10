@@ -202,8 +202,10 @@ export class DreamControls {
       this.title.textContent = dream.title || 'Untitled dream';
       this.date.textContent = dateLabel(dream.createdAt);
       this.storyDisclosure.open = false;
-      this.provenance.textContent = [dream.runId ? `Consolidation run #${dream.runId}` : `From conversation #${dream.sourceExchangeId}`,
-        `${dream.turnCount} messages`, dream.model].filter(Boolean).join(' · ');
+      const from = dream.runId ? `Consolidation run #${dream.runId}`
+        : dream.memoryIds ? `Dreamed from ${dream.memoryIds.length} memories`
+          : dream.sourceExchangeId ? `From conversation #${dream.sourceExchangeId}` : null;
+      this.provenance.textContent = [from, dream.turnCount ? `${dream.turnCount} messages` : null, dream.model].filter(Boolean).join(' · ');
       this.story.textContent = dream.dream;
       this.motifs.textContent = dream.motifs.join(' · ');
       this.motifs.hidden = !dream.motifs.length;
