@@ -6,10 +6,7 @@ const QUIET_GRACE_MS = 650;      // a short pause between phrases is not the end
 // Steve's voice comes out quiet; boost what reaches the speakers. Lip sync listens before the boost,
 // so his mouth moves the same, and a limiter catches loud peaks like laughs instead of letting them crackle.
 const OUTPUT_GAIN = 2.5;
-const MUTED_KEY = 'steve.stageVoice.muted';   // set only when someone mutes Steve on purpose
 
-const storedMute = () => { try { return localStorage.getItem(MUTED_KEY) === '1'; } catch { return false; } };
-const rememberMute = muted => { try { muted ? localStorage.setItem(MUTED_KEY, '1') : localStorage.removeItem(MUTED_KEY); } catch { /* private mode */ } };
 
 export class StageVoice {
   constructor(button, audio, report, setEnabled, sendReport = () => {}) {
@@ -83,14 +80,13 @@ export class StageVoice {
   }
 
   async toggle() {
+    // The same mute the cockpit's Stage Voice button sets: the server holds it, so both buttons always agree.
     if (this.enabled) {
-      rememberMute(true);
       this.setEnabled(false);
       this.requestEnabled(false);
       return;
     }
     if (!this.connected || !this.available) return;
-    rememberMute(false);
     try {
       await this.prepareAudio();
       this.requestEnabled(true);
@@ -105,12 +101,12 @@ export class StageVoice {
    * so if this one says no, the first click or key anywhere turns it on.
    */
   async autoEnable() {
-    if (this.enabled || this.autoPending || storedMute() || !this.connected || !this.available) return;
+    if (this.enabled || this.autoPending || this.resting || !this.connected || !this.available) return;
     this.autoPending = true;
     try {
       await this.prepareAudioQuietly();
       if (this.context?.state === 'running') {
-        this.requestEnabled(true);
+        this.requestEnabled(true, 'claim');
         return;
       }
       this.button.textContent = 'Click anywhere for Steve’s voice';
@@ -122,10 +118,10 @@ export class StageVoice {
         this.unlockArmed = false;
         window.removeEventListener('pointerdown', unlock, true);
         window.removeEventListener('keydown', unlock, true);
-        if (this.enabled || storedMute() || !this.connected || !this.available) return;
+        if (this.enabled || this.resting || !this.connected || !this.available) return;
         try {
           await this.prepareAudio();
-          this.requestEnabled(true);
+          this.requestEnabled(true, 'claim');
         } catch {
           this.report('Could not enable stage audio.', 'error', false);
         }
@@ -151,8 +147,9 @@ export class StageVoice {
     this.setEnabled(connected && this.enabled);
   }
 
-  setState({ available, enabled, stageReady }) {
+  setState({ available, enabled, stageReady, muted }) {
     this.available = available === true;
+    this.muted = muted === true;
     this.setEnabled(this.available && enabled === true);
     // Nobody has Steve's voice yet: take it.
     if (this.available && !this.enabled && stageReady !== true) void this.autoEnable();
@@ -162,7 +159,7 @@ export class StageVoice {
     this.enabled = enabled;
     this.button.hidden = !this.available;
     this.button.disabled = !this.connected || !this.available;
-    this.button.textContent = enabled ? 'Mute Steve' : 'Enable Steve audio';
+    this.button.textContent = enabled ? 'Mute Steve' : this.muted ? 'Unmute Steve' : 'Enable Steve audio';
     this.button.classList.toggle('voice-enabled', enabled);
     this.button.setAttribute('aria-pressed', String(enabled));
     if (!enabled) this.clear();
@@ -337,7 +334,7 @@ export class StageVoice {
 
   failPlayback() {
     this.setEnabled(false);
-    this.requestEnabled(false);
+    this.requestEnabled(false, 'release');
     this.report('Could not play Steve’s voice. Enable audio to try again.', 'error', false);
   }
 

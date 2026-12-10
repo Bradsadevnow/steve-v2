@@ -340,6 +340,26 @@ function getClientCounts() {
   return { stages, controls, agents, stageList };
 }
 
+// One render at a time (Brad, 2026-12-10): while the cockpit shows the stage behind its chat, every other stage
+// (an OBS or /stage tab) rests and draws nothing, and wakes again when the cockpit's stage goes away.
+function syncStageRest() {
+  const stages = [...clients].filter(client => client.role === 'stage' && client.readyState === 1);
+  const resting = stages.some(client => client.embedded);
+  for (const client of stages) {
+    if (client.embedded) continue;
+    if (client.resting === resting) continue;
+    client.resting = resting;
+    client.send(JSON.stringify({ type: 'stage_rest', resting }));
+  }
+  // His voice follows the Steve you can see: a resting stage lets go of it (a mute stays a mute), and whichever
+  // stage is drawing him hears that it's free, so it claims it (its lip sync needs the voice to be its own).
+  const owner = stageSpeech.getOwner();
+  if (resting && owner && !owner.embedded) stageSpeech.setEnabled(owner, false);
+  if (!stageSpeech.getOwner()) {
+    for (const client of stages) if (!resting || client.embedded) client.send(JSON.stringify(stageSpeech.getState(client)));
+  }
+}
+
 function broadcast(payload) {
   const message = JSON.stringify({
     ...payload,
@@ -1487,6 +1507,9 @@ wss.on('connection', (ws) => {
       ws.performanceReady = ws.role === 'stage' && msg.performanceReady === true;
       ws.voiceStream = ws.role === 'stage' && msg.voiceStream === true;
       ws.visible = msg.visible !== false;
+      ws.embedded = ws.role === 'stage' && msg.embedded === true;
+      ws.resting = false;
+      if (ws.role === 'stage') syncStageRest();
       if (ws.role === 'controls' && msg.focused === true) deckCockpit = ws;
       broadcast({ type: 'presence', state });
       if (ws.role === 'controls' || ws.role === 'stage') {
@@ -1548,8 +1571,16 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'stage_voice') {
-      if (ws.role === 'stage') {
-        stageSpeech.setEnabled(ws, msg.enabled === true);
+      // One trigger (Brad, 2026-12-10): the stage's Mute Steve button and the cockpit's Stage Voice button both
+      // mute and unmute the same voice. A stage only lets go of the voice when its playback fails (`release`).
+      if (ws.role === 'stage' && msg.mode === 'claim') {
+        stageSpeech.setEnabled(ws, true, { claim: true });
+      } else if (ws.role === 'stage' && msg.mode === 'release') {
+        stageSpeech.setEnabled(ws, false);
+      } else if (ws.role === 'stage' && msg.enabled === true) {
+        stageSpeech.setEnabled(ws, true);
+      } else if (ws.role === 'stage') {
+        if (ws === stageSpeech.getOwner()) stageSpeech.setMuted(true);
       } else if (ws.role === 'controls') {
         stageSpeech.setMuted(msg.enabled !== true);
       }
@@ -1633,6 +1664,7 @@ wss.on('connection', (ws) => {
     stageSpeech.disconnect(ws);
     clients.delete(ws);
     if (ws.role === 'stage') stagePerformance.disconnect(ws);
+    if (ws.role === 'stage') syncStageRest();
     broadcast({ type: 'presence', state });
   });
 });

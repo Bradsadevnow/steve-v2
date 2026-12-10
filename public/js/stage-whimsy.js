@@ -229,8 +229,10 @@ export class StageWhimsyPlayer {
     clearIntervalFn = (id) => globalThis.clearInterval(id),
     setTimeoutFn = (fn, ms) => globalThis.setTimeout(fn, ms),
     clearTimeoutFn = (id) => globalThis.clearTimeout(id),
+    onStop = null,
   } = {}) {
     this.badgeEl = badgeEl;
+    this.onStop = onStop;
     this.baseUrl = baseUrl;
     this.createContext = createContext;
     this.fetchImpl = fetchImpl;
@@ -252,7 +254,9 @@ export class StageWhimsyPlayer {
     this.affectTarget = affectModulationFor(null);
     this.affectCurrent = { ...this.affectTarget };
 
-    this.badgeEl?.addEventListener?.('click', () => { void this.unlock(); });
+    // Clicking the playing song's name turns the music off (for everyone, through the server); before the browser
+    // allows sound, the same click switches the music on.
+    this.badgeEl?.addEventListener?.('click', () => { void this.clickBadge(); });
     this.renderBadge();
   }
 
@@ -276,7 +280,8 @@ export class StageWhimsyPlayer {
       if (!this.context) {
         this.context = this.createContext();
       }
-      if (this.context?.state === 'suspended' && typeof this.context.resume === 'function') {
+      // A resting stage keeps its music paused: the cockpit's stage is the one playing it.
+      if (!this.resting && this.context?.state === 'suspended' && typeof this.context.resume === 'function') {
         await this.context.resume();
       }
       this.needsGesture = false;
@@ -290,6 +295,25 @@ export class StageWhimsyPlayer {
       this.needsGesture = true;
       this.renderBadge();
     }
+  }
+
+  /**
+   * One stage plays the music at a time, like one renders at a time: while the cockpit shows the stage, this one
+   * pauses its music, and picks up where it left off when it wakes.
+   */
+  setResting(resting) {
+    this.resting = resting === true;
+    if (!this.context) return;
+    try {
+      if (this.resting) void this.context.suspend?.();
+      else if (!this.needsGesture) void this.context.resume?.();
+    } catch { /* the next unlock tries again */ }
+  }
+
+  async clickBadge() {
+    const playing = this.transport && !this.needsGesture && this.bedState.playing && !this.dreamOverride;
+    if (playing && this.onStop) return this.onStop();
+    return this.unlock();
   }
 
   applyState(whimsyState) {
@@ -615,5 +639,6 @@ export class StageWhimsyPlayer {
     const prefix = spec.isDream ? '✦ Dream score' : '♪';
     this.badgeEl.textContent = `${prefix}: ${name} · ${genreLabel}`;
     this.badgeEl.classList?.toggle?.('ducked', this.ducked);
+    if (!spec.isDream && this.onStop) this.badgeEl.title = 'Click to turn the music off';
   }
 }

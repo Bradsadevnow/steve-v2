@@ -493,6 +493,23 @@
         color: #18131f;
         border: 1px solid rgba(20, 17, 26, 0.15);
       }
+      /* Inside the cockpit's Chat: just Steve and his world. The chat bubbles already carry his words. */
+      body.stage-embedded #status-pill, body.stage-embedded #chat-overlay, body.stage-embedded #caption-bar,
+      body.stage-embedded #steve-speech, body.stage-embedded #stage-chat, body.stage-embedded #stage-movement,
+      body.stage-embedded #stage-mood-toggle,
+      body.stage-embedded .studio-nameplate { display: none !important; }
+      body.stage-embedded #stage-voice-button { transform: scale(.85); transform-origin: top right; }
+      /* The chat covers the bottom of the cockpit's stage, so the music badge moves up to the top-left corner. */
+      body.stage-embedded #whimsy-badge { top: 12px; bottom: auto; left: 12px; transform: scale(.85); transform-origin: top left; }
+      /* Resting while the cockpit shows the stage: one render at a time. */
+      #stage-resting { display: none; }
+      body.stage-resting #stage-canvas { visibility: hidden; }
+      body.stage-resting #stage-resting {
+        position: fixed; inset: 0; display: grid; place-content: center; gap: 10px; text-align: center; z-index: 50;
+        color: #f3dcff; font: 700 clamp(18px, 3vw, 34px)/1.3 "Shantell Sans", system-ui, sans-serif;
+        text-shadow: 0 0 18px #ff9fdc88; pointer-events: none;
+      }
+      body.stage-resting #stage-resting small { font-size: .5em; font-weight: 500; opacity: .75; }
     </style>
     <link rel="stylesheet" href="/css/sticker-controls.css" />
 
@@ -517,6 +534,7 @@
       <span id="status-text">Loading Steve…</span>
     </div>
 
+    <div id="stage-resting" aria-live="polite">🐾 Steve is on the cockpit right now<small>He’ll be back here when the cockpit hides its stage.</small></div>
     <div id="chat-overlay"></div>
     <div id="caption-bar"></div>
     <div id="steve-speech" hidden></div>

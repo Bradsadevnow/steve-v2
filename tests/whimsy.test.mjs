@@ -230,3 +230,36 @@ test('bedtime plays the conversation’s own theme as a lullaby, then hands back
   assert.equal(player.transport.genre, 'neo_soul', 'his song comes back when he wakes');
   player.applyState({ playing: false });
 });
+
+test('the music plays wherever Steve is drawn: a resting stage pauses it and resumes when it wakes', async () => {
+  const calls = [];
+  const ctx = { state: 'running', suspend: async () => calls.push('suspend'), resume: async () => calls.push('resume') };
+  const player = new StageWhimsyPlayer({ baseUrl: VENDOR_DIR, createContext: () => ctx, setIntervalFn: () => 1, clearIntervalFn: () => {}, setTimeoutFn: () => 0 });
+  player.setResting(true);
+  assert.deepEqual(calls, [], 'nothing to pause before the music has started');
+  player.context = ctx;
+  player.needsGesture = false;
+  player.setResting(true);
+  assert.deepEqual(calls, ['suspend']);
+  ctx.state = 'suspended';
+  await player.unlock();
+  assert.deepEqual(calls, ['suspend'], 'a click on a resting stage does not wake its music');
+  player.setResting(false);
+  assert.deepEqual(calls, ['suspend', 'resume'], 'it picks up again when the cockpit hides its stage');
+});
+
+test('clicking the playing song’s name turns the music off; before sound is allowed it switches the music on', async () => {
+  let stops = 0;
+  const player = new StageWhimsyPlayer({ baseUrl: VENDOR_DIR, createContext: () => null, setIntervalFn: () => 1, clearIntervalFn: () => {}, setTimeoutFn: () => 0, onStop: () => { stops++; } });
+  let unlocks = 0;
+  player.unlock = async () => { unlocks++; };
+  player.needsGesture = true;
+  await player.clickBadge();
+  assert.deepEqual([stops, unlocks], [0, 1], 'a click before sound is allowed unlocks the music');
+  Object.assign(player, { needsGesture: false, transport: {}, bedState: { ...player.bedState, playing: true } });
+  await player.clickBadge();
+  assert.deepEqual([stops, unlocks], [1, 1], 'a click on the playing song stops it');
+  player.dreamOverride = { title: 'a dream' };
+  await player.clickBadge();
+  assert.equal(stops, 1, 'a dream’s score is left alone');
+});

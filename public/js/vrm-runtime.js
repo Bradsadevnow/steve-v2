@@ -1367,6 +1367,8 @@ export class SteveStageRuntime {
 
     const tick = (now) => {
       requestAnimationFrame(tick);
+      // A resting stage draws nothing while the cockpit's own stage is showing; stage.js keeps its cue clock running.
+      if (this.resting) { lastTime = now; return; }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       this.elapsed += dt;

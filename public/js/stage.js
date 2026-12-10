@@ -20,6 +20,9 @@ const voiceButton = document.getElementById('stage-voice-button');
 const stageAudio = document.getElementById('stage-voice-audio');
 
 let voiceSocket = null;
+// Inside the cockpit's Chat (`/stage?embed`), the stage drops its own overlays: the chat already shows his words.
+const embedded = new URLSearchParams(location.search).has('embed');
+if (embedded) document.body.classList.add('stage-embedded');
 let movementPerformance = null;
 let hideMovementTimer = null;
 const runtime = new SteveStageRuntime(canvas, cue => {
@@ -39,9 +42,9 @@ const runtime = new SteveStageRuntime(canvas, cue => {
     voiceSocket.send(JSON.stringify({ type: 'performance_status', ...cue }));
   }
 });
-const voice = new StageVoice(voiceButton, stageAudio, setStatus, enabled => {
+const voice = new StageVoice(voiceButton, stageAudio, setStatus, (enabled, mode) => {
   if (voiceSocket?.readyState === WebSocket.OPEN) {
-    voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled }));
+    voiceSocket.send(JSON.stringify({ type: 'stage_voice', enabled, mode }));
   }
 }, report => {
   if (voiceSocket?.readyState === WebSocket.OPEN) voiceSocket.send(JSON.stringify(report));
@@ -94,7 +97,11 @@ const dreamFrame = new DreamWindow(document, {
   },
 });
 const speechBubble = new StageSpeechBubble(steveSpeech);
-const whimsy = new StageWhimsyPlayer({ badgeEl: document.getElementById('whimsy-badge') });
+const whimsy = new StageWhimsyPlayer({
+  badgeEl: document.getElementById('whimsy-badge'),
+  // The same Stop the cockpit's Tools panel uses, so every stage and the cockpit agree the music is off.
+  onStop: () => fetch('/api/tools/whimsy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop' }) }).catch(() => {}),
+});
 // Bedtime: when Steve is tucked in from the cockpit, the stage goes to night and he sleeps until the run is done.
 const bedtime = new StageBedtime(document, { runtime, whimsy, isReady: () => avatarLoaded });
 voiceButton.addEventListener('click', () => { void whimsy.unlock(); });
@@ -336,13 +343,26 @@ async function boot() {
 // The server asks a visible stage to report what it played: a hidden tab draws no frames, so it can't.
 document.addEventListener('visibilitychange', () => {
   if (voiceSocket?.readyState === WebSocket.OPEN) {
-    voiceSocket.send(JSON.stringify({ type: 'stage_visibility', visible: document.visibilityState === 'visible' }));
+    voiceSocket.send(JSON.stringify({ type: 'stage_visibility', visible: !resting && document.visibilityState === 'visible' }));
   }
 });
 
-// A hidden tab draws no frames, so keep the cue clock running and reporting while it's in the background.
+// While the cockpit shows the stage, this one rests: no frames, like a hidden tab, so there's one render at a time.
+let resting = false;
+function setResting(next) {
+  resting = next;
+  runtime.resting = next;
+  whimsy.setResting(next);
+  voice.resting = next;
+  document.body.classList.toggle('stage-resting', next);
+  if (voiceSocket?.readyState === WebSocket.OPEN) {
+    voiceSocket.send(JSON.stringify({ type: 'stage_visibility', visible: !next && document.visibilityState === 'visible' }));
+  }
+}
+
+// A hidden or resting tab draws no frames, so keep the cue clock running and reporting while it's in the background.
 setInterval(() => {
-  if (document.visibilityState !== 'hidden') return;
+  if (document.visibilityState !== 'hidden' && !resting) return;
   runtime.timeline.sample(performance.now());
   runtime.timeline.afterRender();
 }, 250);
@@ -353,7 +373,7 @@ function connectWebSocket() {
   voiceSocket = ws;
 
   ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded, voiceStream: true,
+    ws.send(JSON.stringify({ type: 'hello', role: 'stage', performanceReady: avatarLoaded, voiceStream: true, embedded,
       visible: document.visibilityState === 'visible' }));
     voice.setConnected(true);
     if (avatarLoaded) {
@@ -369,6 +389,10 @@ function connectWebSocket() {
       return;
     }
 
+    if (msg.type === 'stage_rest') {
+      setResting(msg.resting === true);
+      return;
+    }
     if (msg.type === 'dream_show_start') {
       dreamFrame.start(msg);
       whimsy.startDream({ title: msg.title, reaction: msg.scenes?.[0]?.reaction });

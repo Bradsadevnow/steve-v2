@@ -176,6 +176,7 @@ export function createStageSpeech({ available = true, synthesize = synthesizeSte
     type: 'stage_voice_state',
     available,
     enabled,
+    muted,
     stageReady: owner?.readyState === 1,
   });
   const notifyAll = () => {
@@ -191,18 +192,19 @@ export function createStageSpeech({ available = true, synthesize = synthesizeSte
     onClear?.();
     send(owner, { type: 'stage_voice_clear' });
   };
-  const setEnabled = (socket, enabled) => {
+  // `claim` takes Steve's voice for a stage without unmuting him: a stage that loads or reconnects never
+  // overrides a mute Brad chose from either button.
+  const setEnabled = (socket, enabled, { claim = false } = {}) => {
     if (available && enabled) {
       if (socket !== owner) {
         clear();
         send(owner, statePayload(false));
         owner = socket;
       }
-      muted = false;
+      if (!claim) muted = false;
     } else if (!enabled && socket === owner) {
       clear();
       owner = null;
-      muted = false;
     }
     if (socket !== owner) {
       send(socket, statePayload(false));

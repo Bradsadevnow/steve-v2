@@ -107,3 +107,42 @@ export function newIds(before, now) {
   if (!before) return [];
   return now.filter(id => !before.has(id));
 }
+
+export const STAGE_MODES = ['off', 'behind', 'peek'];
+const STAGE_MODE_KEY = 'steve.chat.stage';
+
+/**
+ * Steve's stage behind the chat, for one-screen demos. The frame exists only while it's showing, so turning it off
+ * stops its render and frees the GPU; while it's on, the server rests every other stage (one render at a time).
+ */
+export class ChatStage {
+  constructor(document, { panel, holder, buttons, storage = globalThis.localStorage } = {}) {
+    Object.assign(this, { document, panel, holder, buttons, storage });
+    let saved = 'off';
+    try { saved = storage?.getItem(STAGE_MODE_KEY) || 'off'; } catch { /* first visit */ }
+    for (const button of buttons) button.addEventListener('click', () => this.set(button.dataset.stageMode));
+    this.set(STAGE_MODES.includes(saved) ? saved : 'off', { save: false });
+  }
+
+  set(mode, { save = true } = {}) {
+    if (!STAGE_MODES.includes(mode)) return;
+    this.mode = mode;
+    for (const button of this.buttons) button.setAttribute('aria-pressed', String(button.dataset.stageMode === mode));
+    this.panel.classList.toggle('has-stage', mode !== 'off');
+    this.panel.classList.toggle('stage-peek', mode === 'peek');
+    this.holder.hidden = mode === 'off';
+    if (mode === 'off') {
+      this.holder.innerHTML = '';
+      this.frame = null;
+    } else if (!this.frame) {
+      const frame = this.document.createElement('iframe');
+      frame.className = 'chat-stage-frame';
+      frame.title = 'Steve’s stage';
+      frame.src = '/stage?embed';
+      frame.setAttribute('allow', 'autoplay');
+      this.holder.append(frame);
+      this.frame = frame;
+    }
+    if (save) try { this.storage?.setItem(STAGE_MODE_KEY, mode); } catch { /* lasts this visit */ }
+  }
+}

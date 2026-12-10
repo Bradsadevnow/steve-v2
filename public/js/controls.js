@@ -16,7 +16,7 @@ import { RickrollPlayer, toolCard } from './tool-cards.js';
 import { ImaginationPanel } from './imagination-panel.js';
 import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
-import { applyMoodTint, chatMascot, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
+import { applyMoodTint, chatMascot, ChatStage, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel, sparkleMotion, sparkleOrigin, sparklePage } from './sparkle.js';
 
 initSparkle();
@@ -105,6 +105,12 @@ const pressureMeter = document.getElementById('pressure-meter');
 const pressureDetail = document.getElementById('pressure-detail');
 const pressureFill = document.getElementById('pressure-fill');
 const pressureCat = document.getElementById('pressure-cat');
+// The stage can sit behind the chat for one-screen demos (off, behind, or peek with the chat in the lower third).
+const chatStageHolder = document.getElementById('chat-stage');
+if (chatStageHolder) {
+  new ChatStage(document, { panel: chatStageHolder.closest?.('.chat-panel'), holder: chatStageHolder,
+    buttons: [...document.querySelectorAll('[data-stage-mode]')] });
+}
 // The sleepy cat points you to "Tuck him in" instead of pressing it, so bedtime only ever starts from its own button.
 pressureCat?.addEventListener('click', () => {
   const tuck = document.getElementById('bedtime-tuck');

@@ -483,7 +483,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
     send(stage, { type: 'stage_voice', enabled: true });
     send(controls, { type: 'stage_voice', enabled: true });
     for (const state of await Promise.all([stageVoice, cockpitVoice])) {
-      assert.deepEqual(state, { type: 'stage_voice_state', available: false, enabled: false, stageReady: false });
+      assert.deepEqual(state, { type: 'stage_voice_state', available: false, enabled: false, muted: false, stageReady: false });
     }
     const stageMood = nextStageEvent(stage, 'brain_update');
     const chatMood = nextStageEvent(controls, 'brain_update');

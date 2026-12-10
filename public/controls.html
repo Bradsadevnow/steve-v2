@@ -111,6 +111,11 @@
               <span id="activity-label" class="activity-pill" hidden></span>
             </div>
             <div class="row">
+              <div id="chat-stage-modes" class="chat-stage-modes" role="group" aria-label="Stage behind the chat">
+                <button type="button" class="chat-stage-mode" data-stage-mode="off" aria-pressed="true" title="No stage behind the chat">Off</button>
+                <button type="button" class="chat-stage-mode" data-stage-mode="behind" aria-pressed="false" title="Steve's stage behind the chat. Other stage tabs rest, so there's one render at a time.">🎬 Stage</button>
+                <button type="button" class="chat-stage-mode" data-stage-mode="peek" aria-pressed="false" title="Steve's stage with the chat tucked into the lower third">🐾 Peek</button>
+              </div>
               <button id="save-exchange" data-sticker="save" class="btn quiet sm" type="button" title="Save this exchange for later review and clear the chat" disabled>Save for training</button>
               <button id="bin-exchange" data-sticker="trash" class="btn quiet sm" type="button" title="Clear the chat without saving a training copy" disabled>Bin exchange</button>
               <div id="thinking-options" class="thinking-switch">
@@ -129,6 +134,7 @@
               </div>
             </div>
           </div>
+          <div id="chat-stage" class="chat-stage" hidden></div>
           <div id="chat-scroll" class="chat-scroll">
             <div id="chat-log" class="chat-log">
               <div class="chat-empty">Say hey to Steve.</div>

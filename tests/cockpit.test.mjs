@@ -17,7 +17,7 @@ import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel
 import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { feelingLabel } from '../public/js/feelings.js';
-import { applyMoodTint, chatMascot, MASCOT_LINES, moodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState } from '../public/js/cockpit-charm.js';
+import { applyMoodTint, chatMascot, ChatStage, MASCOT_LINES, moodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState } from '../public/js/cockpit-charm.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
@@ -699,7 +699,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     sparklePage: page => pageSweeps.push(page.dataset.view),
     sparkleOrigin: () => ({ x: 1, y: 1 }), sparkleMotion: (_, cls) => sparkleEvents.push(cls), feelingOf, feelingLabel,
     // The empty-chat line rotates on a timer; the test page gets no timer so nothing keeps running after it.
-    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }),
+    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }), ChatStage: class {},
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener(type, handler) { windowEvents[type] = handler; } },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -1609,4 +1609,33 @@ test('cockpit charm: his mood tints the art, the token cat gets sleepy, new memo
   tick();
   assert.equal(line.textContent, MASCOT_LINES[1], 'the line rotates');
   assert.match(empty.children.find(child => child.className === 'chat-mascot-peek').innerHTML, /mascot-ear-left/);
+});
+
+test('the stage behind the chat exists only while shown, and remembers off, behind or peek', () => {
+  const store = new Map();
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  const classes = new Set();
+  const panel = { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
+  const holder = { hidden: true, kids: [], innerHTML: '', append(kid) { this.kids.push(kid); } };
+  Object.defineProperty(holder, 'innerHTML', { set() { this.kids = []; }, get: () => '' });
+  const buttons = ['off', 'behind', 'peek'].map(mode => ({ dataset: { stageMode: mode }, attrs: {}, listeners: {},
+    setAttribute(key, value) { this.attrs[key] = value; }, addEventListener(type, fn) { this.listeners[type] = fn; } }));
+  const doc = { createElement: () => ({ setAttribute() {} }) };
+  const stage = new ChatStage(doc, { panel, holder, buttons, storage });
+  assert.equal(stage.mode, 'off');
+  assert.equal(holder.kids.length, 0, 'no frame, so no render, while off');
+  buttons[1].listeners.click();
+  assert.equal(holder.kids.length, 1);
+  assert.equal(holder.kids[0].src, '/stage?embed', 'the framed stage hides its own overlays');
+  assert.ok(classes.has('has-stage') && !classes.has('stage-peek'));
+  buttons[2].listeners.click();
+  assert.equal(holder.kids.length, 1, 'switching to peek keeps the same stage running');
+  assert.ok(classes.has('stage-peek'));
+  assert.equal(buttons[2].attrs['aria-pressed'], 'true');
+  buttons[0].listeners.click();
+  assert.equal(holder.kids.length, 0, 'turning it off removes the frame and its render');
+  assert.equal(holder.hidden, true);
+  buttons[2].listeners.click();
+  const again = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage });
+  assert.equal(again.mode, 'peek', 'the choice is remembered');
 });

@@ -2900,3 +2900,29 @@ body::before {
   .waiting-paws .paw, .waiting-paws .tail svg, .pressure-cat svg, .pressure-cat .cat-yawn, .cat-z i { animation: none !important; }
   .waiting-paws .paw { opacity: .85; }
 }
+
+/* ---- Stage behind the chat (2026-12-10): one screen for demos -------------------------------------------- */
+.chat-stage-modes { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: rgb(20 12 30 / .55); }
+.chat-stage-mode { padding: 4px 10px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 700 .78rem/1.2 var(--label); cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
+.chat-stage-mode:hover { color: var(--text); }
+.chat-stage-mode[aria-pressed="true"] { background: var(--glitter-gradient); color: #2a0f2e; box-shadow: 0 0 12px rgb(255 140 210 / .45); }
+.chat-panel { position: relative; }
+.chat-stage { grid-row: 2; grid-column: 1; position: relative; overflow: hidden; min-height: 0; background: #0c0714; }
+.chat-scroll { grid-row: 2; grid-column: 1; }
+.chat-stage-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+:root:not([data-sparkle="off"]) .chat-stage-frame { animation: chat-stage-in .8s ease both; }
+@keyframes chat-stage-in { from { opacity: 0; filter: blur(6px) brightness(1.6); } }
+/* With the stage on, the message area turns to glass so Steve shows through; bubbles get a darker backing to read. */
+.chat-panel.has-stage .chat-scroll { position: relative; z-index: 1; background: linear-gradient(180deg, transparent 35%, rgb(12 7 20 / .55)); pointer-events: none; }
+.chat-panel.has-stage .chat-scroll > * { pointer-events: auto; }
+.chat-panel.has-stage .chat-bubble { backdrop-filter: blur(10px) saturate(1.2); box-shadow: 0 6px 22px rgb(0 0 0 / .35); }
+.chat-panel.has-stage .chat-bubble.assistant { background: rgb(37 24 52 / .78); }
+.chat-panel.has-stage .chat-bubble.user { background: rgb(45 35 57 / .8); }
+.chat-panel.has-stage .chat-mascot { display: none; }
+/* Peek: the chat tucks into the lower third so Steve is fully in view above it. */
+.chat-panel.stage-peek .chat-scroll {
+  align-self: end; height: 38%; min-height: 150px;
+  background: linear-gradient(180deg, transparent, rgb(12 7 20 / .72) 30%);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%); mask-image: linear-gradient(180deg, transparent, #000 22%);
+}
+@media (prefers-reduced-motion: reduce) { .chat-stage-frame { animation: none; } }
