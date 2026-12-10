@@ -1317,8 +1317,6 @@ async function sendChat({ openingContextId, retry } = {}) {
   liveUserLabel.textContent = 'You';
   liveUserBubble.hidden = isOpening;
   liveUser.textContent = isOpening ? '' : message;
-  // On the chat's stage your message shows in the stage's own chat overlay, right away.
-  if (!isOpening) chatStage?.echo?.(image ? `${SHOT_MARKER} ${message}`.trim() : message);
   if (image) {
     const img = document.createElement('img');
     img.className = 'chat-shot';

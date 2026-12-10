@@ -1682,17 +1682,8 @@ test('the stage above the chat exists only while shown, and remembers off or sta
   assert.ok(classes.has('shows-history'));
   assert.equal(history.attrs['aria-pressed'], 'true');
   assert.equal(store.get('steve.chat.stageHistory'), 'on');
-  // The stage hears each message as it's sent, and whether the chat's history is open.
-  const posted = [];
-  tidy.frame.contentWindow = { postMessage: message => posted.push(message) };
-  tidy.echo('hey Steve');
-  tidy.echo('   ');
-  history.listeners.click();
-  assert.deepEqual(posted, [{ type: 'steve-chat-sent', text: 'hey Steve' }, { type: 'steve-history', on: false }]);
   tidy.set('off');
   assert.equal(history.hidden, true, 'and hides with the stage');
-  tidy.echo('nobody is watching');
-  assert.equal(posted.length, 2, 'with the stage off, nothing is sent');
   store.set('steve.chat.stage', 'peek');
   assert.equal(new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage }).mode, 'stage',
     'an old Peek or Stage choice opens as the one Stage layout');
