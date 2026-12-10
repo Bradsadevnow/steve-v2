@@ -83,7 +83,7 @@ export class StageVoice {
     // The same mute the cockpit's Stage Voice button sets: the server holds it, so both buttons always agree.
     if (this.enabled) {
       this.setEnabled(false);
-      this.requestEnabled(false);
+      this.requestEnabled(false, 'mute');
       return;
     }
     if (!this.connected || !this.available) return;

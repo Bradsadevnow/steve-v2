@@ -2914,7 +2914,10 @@ body::before {
 @keyframes chat-stage-in { from { opacity: 0; filter: blur(6px) brightness(1.6); } }
 /* With the stage on, the message area turns to glass so Steve shows through; bubbles get a darker backing to read. */
 .chat-panel.has-stage .chat-scroll { position: relative; z-index: 1; background: linear-gradient(180deg, transparent 35%, rgb(12 7 20 / .55)); pointer-events: none; }
-.chat-panel.has-stage .chat-scroll > * { pointer-events: auto; }
+/* Clicks between bubbles reach the stage underneath, so its Enable audio and ♪ buttons (and the first click
+   browsers need before sound) work. Only the bubbles themselves catch the pointer. */
+.chat-panel.has-stage .chat-log, .chat-panel.has-stage .chat-live { pointer-events: none; }
+.chat-panel.has-stage .chat-bubble { pointer-events: auto; }
 .chat-panel.has-stage .chat-bubble { backdrop-filter: blur(10px) saturate(1.2); box-shadow: 0 6px 22px rgb(0 0 0 / .35); }
 .chat-panel.has-stage .chat-bubble.assistant { background: rgb(37 24 52 / .78); }
 .chat-panel.has-stage .chat-bubble.user { background: rgb(45 35 57 / .8); }

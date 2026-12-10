@@ -1575,12 +1575,14 @@ wss.on('connection', (ws) => {
       // mute and unmute the same voice. A stage only lets go of the voice when its playback fails (`release`).
       if (ws.role === 'stage' && msg.mode === 'claim') {
         stageSpeech.setEnabled(ws, true, { claim: true });
-      } else if (ws.role === 'stage' && msg.mode === 'release') {
-        stageSpeech.setEnabled(ws, false);
+      } else if (ws.role === 'stage' && msg.mode === 'mute') {
+        if (ws === stageSpeech.getOwner()) stageSpeech.setMuted(true);
       } else if (ws.role === 'stage' && msg.enabled === true) {
         stageSpeech.setEnabled(ws, true);
       } else if (ws.role === 'stage') {
-        if (ws === stageSpeech.getOwner()) stageSpeech.setMuted(true);
+        // Anything else that turns a stage's voice off lets go of it, never mutes. A stage tab still running older
+        // code sends a bare `enabled: false` when its playback hiccups, and that muted Steve for everyone (2026-12-10).
+        stageSpeech.setEnabled(ws, false);
       } else if (ws.role === 'controls') {
         stageSpeech.setMuted(msg.enabled !== true);
       }
