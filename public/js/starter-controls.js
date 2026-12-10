@@ -129,9 +129,10 @@ export class StarterControls {
     get('starter-topic-panel').hidden = positions;
     get('draw-order-options').hidden = !positions;
     get('starter-topic-count').textContent = this.loaded ? this.selected.size + ' selected · ' + total + ' questions' : '';
-    get('starter-configuration').textContent = positions
+    // Nothing until the deck has loaded, so the sidebar never flashes "0 topics".
+    get('starter-configuration').textContent = !this.loaded ? '' : positions
       ? 'Defend a position · ' + (this.order.value === 'shuffle' ? 'Shuffle' : 'Test order')
-      : 'Ask a question · ' + this.selected.size + ' topics';
+      : 'Ask a question · ' + this.selected.size + (this.selected.size === 1 ? ' topic' : ' topics');
     this.draw.textContent = matches && this.card ? 'Draw next' : 'Draw';
     this.draw.disabled = !this.loaded || this.busy || (!positions && (!total || (matches && this.data?.remaining_count === 0)));
     if (this.chatDraw) {

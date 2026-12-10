@@ -1238,7 +1238,10 @@ function renderBrain(brain) {
     const { totalTokens, thresholdTokens, percent, sleepRecommended } = brain.pressure;
     const fillPercent = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
     const budget = totalTokens.toLocaleString() + ' / ' + thresholdTokens.toLocaleString() + ' tokens';
-    pressureDetail.textContent = budget;
+    // Styled as a little counter: what's used bright, out of the budget softer (Brad, 2026-12-10).
+    const used = document.createElement('b');
+    used.textContent = totalTokens.toLocaleString();
+    pressureDetail.replaceChildren(used, ` / ${thresholdTokens.toLocaleString()} tokens`);
     pressureMeter.setAttribute('aria-valuenow', String(fillPercent));
     pressureMeter.setAttribute('aria-valuetext', budget);
     pressureFill.style.width = fillPercent + '%';
