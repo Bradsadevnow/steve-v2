@@ -17,6 +17,7 @@ For the current checkout, start with the [handoff](../docs/HANDOFF.md) and [docu
 - [Voice handoff (Dec 2, 2026)](handoff-2026-12-02.md): ready voice assets and startup steps for Phase 4.
 - [Cockpit art needs](art-needs.md) — every sticker, label and icon set the cockpit needs for the art consistency pass (2026-12-08).
 - [Working agreement](working-agreement.md): how Brad wants changes evaluated and explained.
+- [Working with Brad](working-with-brad.md): who Brad is, how he likes to work, Steve's house rules that bit before, lessons from mistakes, and laptop setup (written for a fresh Claude, 2026-12-11).
 - [Deferred review findings](review-backlog.md): findings from the initial AI pipeline and stage review. Parked, not approved for implementation.
 - [Inference investigation](inference-investigation.md): measurements, recommendations, and their tradeoffs.
 - [Activities and source records](activities.md): unified chat, the activity registry, and the memory trail.

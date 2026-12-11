@@ -1,6 +1,6 @@
 # Working on Steve v2
 
-This is the canonical instruction file for coding agents. Read [the current handoff](docs/HANDOFF.md) before resuming work and [the documentation map](docs/README.md) when looking for the source of a claim.
+This is the canonical instruction file for coding agents. Read [the current handoff](docs/HANDOFF.md) and [working with Brad](notes/working-with-brad.md) before resuming work and [the documentation map](docs/README.md) when looking for the source of a claim.
 
 ## Start here
 
