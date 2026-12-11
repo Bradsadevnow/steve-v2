@@ -578,6 +578,20 @@ function isLocalDeckRequest(req) {
   return isLocalRequest(req) && !req.headers.origin;
 }
 
+// Names Steve's own pages are opened by. A website that points its own domain at
+// 127.0.0.1 (DNS rebinding) still arrives under its own name, so it is turned away.
+const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+function hostnameOf(host) {
+  try { return new URL(`http://${host}`).hostname; } catch { return ''; }
+}
+
+/** Steve's own cockpit and stage, or a local tool with no Origin: never another website open in the browser. */
+function isOwnPageRequest(req) {
+  if (!isLocalRequest(req) || !LOCAL_HOSTNAMES.has(hostnameOf(req.headers.host || ''))) return false;
+  return !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = decodeURIComponent(reqUrl.pathname);
@@ -1108,6 +1122,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { ok: false, error: error.message });
     }
   }
+  if (req.method === 'POST' && (pathname === '/api/chat' || pathname === '/api/chat/clear') && !isOwnPageRequest(req)) {
+    return sendJson(res, 403, { ok: false, error: 'Only Steve’s own cockpit and stage can chat with him.' });
+  }
   if (req.method === 'POST' && pathname === '/api/chat/clear') {
     try {
       const { disposition, expected_turn_id } = await readJsonBody(req);
@@ -1455,7 +1472,9 @@ const server = http.createServer(async (req, res) => {
   res.end('Method Not Allowed');
 });
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+// The socket's first message carries his conversation, memories and identity, and a
+// socket can drive the stage: browsers let any website open one, so check who's asking.
+const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => isOwnPageRequest(req) });
 onWhimsyChange((whimsy) => broadcast({ type: 'whimsy_state', whimsy }));
 
 onStageAssetChange((receipt) => {

@@ -1,6 +1,6 @@
 # Security boundaries
 
-Steve binds to `127.0.0.1:3737` by default. The server accepts `HOST` and `PORT` overrides and applies local-request and origin checks on sensitive routes such as snapshots and Dreams. Review those checks before changing how the app is exposed. [Server routes](../server/index.mjs)
+Steve binds to `127.0.0.1:3737` by default. The server accepts `HOST` and `PORT` overrides and applies local-request and origin checks on sensitive routes such as snapshots and Dreams. Chat (`/api/chat`, `/api/chat/clear`) and the `/ws` socket, whose `init` carries the conversation, memories and identity, also require a local name in `Host` (`127.0.0.1`, `localhost`, `[::1]`) so a DNS-rebound website is refused (`isOwnPageRequest`). Review those checks before changing how the app is exposed. [Server routes](../server/index.mjs)
 
 | Asset or boundary | Current handling |
 | --- | --- |

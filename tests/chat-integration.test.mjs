@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { WebSocket as WsClient } from 'ws';
 import { readSseEvents } from '../public/js/sse.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -117,6 +118,22 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.deepEqual({ ...archived }, { content: 'An archived workshop turn.', mode: 'collab',
     activity_id: 'legacy_unknown', activity_run_id: null, activity_context_id: null });
   const post = (route, body, signal) => fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+
+  // Only Steve's own pages may chat or open the socket: not another website, and not one that points its name at 127.0.0.1.
+  const crossChat = await fetch(base + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: 'http://evil.example' }, body: JSON.stringify({ message: 'hi from elsewhere' }) });
+  assert.equal(crossChat.status, 403);
+  const crossClear = await fetch(base + '/api/chat/clear', { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: 'http://evil.example' }, body: JSON.stringify({ disposition: 'binned' }) });
+  assert.equal(crossClear.status, 403);
+  assert.equal(requests.length, 0, 'A refused chat never reaches the model.');
+  const socketOpens = options => new Promise(resolve => {
+    const socket = new WsClient(`ws://127.0.0.1:${port}/ws`, options);
+    socket.once('open', () => { socket.close(); resolve(true); });
+    socket.once('error', () => resolve(false));
+  });
+  assert.equal(await socketOpens({ origin: 'http://evil.example' }), false, 'Another website cannot open the socket.');
+  assert.equal(await socketOpens({ origin: `http://evil.example:${port}`, headers: { Host: `evil.example:${port}` } }), false, 'A rebound name cannot open the socket.');
+  assert.equal(await socketOpens({ origin: base }), true, 'Steve’s own pages still connect.');
+  assert.equal(await socketOpens({}), true, 'Local tools without an Origin still connect.');
   async function chat(body) {
     const events = [];
     const before = (await (await fetch(base + '/api/state')).json()).state.updatedAt;
