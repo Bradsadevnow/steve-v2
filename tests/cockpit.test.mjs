@@ -552,7 +552,7 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     sparklePage: page => pageSweeps.push(page.dataset.view),
     sparkleOrigin: () => ({ x: 1, y: 1 }), sparkleMotion: (_, cls) => sparkleEvents.push(cls), feelingOf, feelingLabel,
     // The empty-chat line rotates on a timer; the test page gets no timer so nothing keeps running after it.
-    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }), ChatShots: class { take() { return null; } restore() {} thumbnailFor() { return null; } }, SHOT_MARKER: '📸 (shared a screenshot)',
+    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }),
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener(type, handler) { windowEvents[type] = handler; } },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },

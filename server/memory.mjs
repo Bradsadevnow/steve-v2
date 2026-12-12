@@ -423,7 +423,9 @@ export function getLlmConfig() {
     const { chatMode, collabThinking, ...current } = saved;
     const thinkingEffort = THINKING_EFFORTS.includes(current.thinkingEffort)
       ? current.thinkingEffort : current.thinkingEnabled === true ? 'low' : 'none';
-    return { ...DEFAULT_LLM_CONFIG, ...current, thinkingEffort, thinkingEnabled: thinkingEffort !== 'none' };
+    // A key saved empty (the first boot saves one) must not hide UNSLOTH_API_KEY from .env.local.
+    return { ...DEFAULT_LLM_CONFIG, ...current, apiKey: current.apiKey || DEFAULT_LLM_CONFIG.apiKey,
+      thinkingEffort, thinkingEnabled: thinkingEffort !== 'none' };
   } catch {
     return { ...DEFAULT_LLM_CONFIG };
   }

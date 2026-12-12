@@ -548,17 +548,9 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.ok(!dropped.snapshots.some(entry => entry.name === snap.snapshot.name));
   assert.ok((await fetch(`${base}/api/memory/snapshots/..%2Fsteve/restore`, { method: 'POST' })).status >= 400, 'odd names never restore');
 
-  // A screenshot can be the whole message. This app has no OpenAI key, so the local model is told it can't see it.
+  // Screenshots are gone: an image in the request is ignored and an empty message is still empty.
   const shotImage = { data: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', width: 1280, height: 720 };
-  const asked = requests.length;
-  const shared = await (await post('/api/chat', { message: '', image: shotImage })).json();
-  assert.equal(shared.ok, true, shared.error);
-  const replyCall = requests.slice(asked).find(body => body.messages[0].content.includes('Steve'));
-  assert.match(replyCall.messages.at(-1).content, /can't see images right now/);
-  assert.ok(!JSON.stringify(requests.slice(asked)).includes('/9j/4AAQ'), 'the local model never gets the image itself');
-  const savedShot = shared.brain.stmTurns.findLast(turn => turn.role === 'user');
-  assert.equal(savedShot.content, '📸 (shared a screenshot)', 'only the marker is kept');
-  const refused = await (await post('/api/chat', { message: 'hi', image: { data: 'data:text/html;base64,PGI+' } })).json();
-  assert.equal(refused.ok, false);
-  assert.match(refused.error, /not an image/);
+  const imageOnly = await (await post('/api/chat', { message: '', image: shotImage })).json();
+  assert.equal(imageOnly.ok, false);
+  assert.match(imageOnly.error, /empty/);
 });

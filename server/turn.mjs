@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { callOpenAiChat, callOpenAiThinking, callUnslothChat, extractJsonProposal, getChatConfig } from './llm.mjs';
-import { readShot, shotTokens, shotTurnText, withShot } from './screenshot.mjs';
 import { extractDialoguePreview } from './dialogue-preview.mjs';
 import {
   appendReceipt,
@@ -268,13 +267,9 @@ export async function runGovernedTurn({
   thinkingEffort,
   signal,
   retryId,
-  image,
 }) {
-  let shot = null;
-  try { shot = readShot(image); } catch (error) { return { ok: false, error: error.message }; }
   const isRetry = retryId !== undefined;
-  // A screenshot can be the whole message: Brad often opens a conversation with a meme or a post.
-  const operatorText = shot ? shotTurnText(message) : String(message || '').trim();
+  const operatorText = String(message || '').trim();
   if (!isRetry && openingContextId === undefined && !operatorText) return { ok: false, error: 'Message cannot be empty.' };
   if (thinkingEffort !== undefined && !THINKING_EFFORTS.includes(thinkingEffort)) {
     return { ok: false, error: 'Choose a valid Thinking level.' };
@@ -297,15 +292,14 @@ export async function runGovernedTurn({
     onTurnStarted?.(trace.id);
     onProgress?.({ type: 'turn_started', id: trace.id, attemptId: trace.attemptId, number: trace.number });
     return await runAttempt({ trace, started, activity, sessionId, speaker, userText: trace.text ?? (openingPrompt || operatorText),
-      onBrainUpdate, onProgress, thinking, thinkingEffort, signal,
-      shot: isOpening ? null : shot });
+      onBrainUpdate, onProgress, thinking, thinkingEffort, signal });
   } catch (error) {
     interruptBehaviorTurn(trace, Boolean(signal?.aborted), signal?.aborted ? 'Reply was interrupted.' : 'Turn failed before commit.');
     throw error;
   }
 }
 
-async function runAttempt({ trace, started, activity, sessionId, speaker, userText, onBrainUpdate, onProgress, thinking, thinkingEffort, signal, shot = null }) {
+async function runAttempt({ trace, started, activity, sessionId, speaker, userText, onBrainUpdate, onProgress, thinking, thinkingEffort, signal }) {
   const isOpening = trace.trigger === 'activity_opening';
 
   const cfg = getLlmConfig();
@@ -382,12 +376,7 @@ async function runAttempt({ trace, started, activity, sessionId, speaker, userTe
     conversationTitle,
   });
 
-  // The screenshot rides only on this reply call: the quick appraisal and a tool's follow-up go without it,
-  // so each one is paid for once, and later turns only see the text it left behind.
-  const messages = withShot([{ role: 'system', content: systemPrompt }, ...activeMessages], shot,
-    { openAi: Boolean(openAi), responses: summaryMode, speaker });
-  if (shot) recordBehaviorEvent(trace, 'screenshot', { width: shot.width, height: shot.height, seen: Boolean(openAi),
-    tokens: openAi ? shotTokens(shot.width, shot.height) : 0 });
+  const messages = [{ role: 'system', content: systemPrompt }, ...activeMessages];
   lastPrompt = {
     systemPrompt, promptVersion, at: new Date().toISOString(), activity: activity.label,
     historyMessages: activeMessages.length, recalled: recalled.memories.length,

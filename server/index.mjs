@@ -707,8 +707,7 @@ const server = http.createServer(async (req, res) => {
     };
     res.on('close', disconnected);
     try {
-      // Room for one shared screenshot (a 1280×720 JPEG is about 200 KB as text).
-      const body = await readJsonBody(req, 4 * 1024 * 1024);
+      const body = await readJsonBody(req);
       if (chatsInProgress) return sendJson(res, 409, { ok: false, error: 'Wait for Steve to finish his current reply.' });
       // Bedtime: once he's due, nothing reaches him until someone tucks him in and he wakes up.
       const sleepy = bedtimeBlockReason();
@@ -731,7 +730,6 @@ const server = http.createServer(async (req, res) => {
         speaker: body.speaker || 'Brad',
         thinking: body.thinking,
         thinkingEffort: body.thinking_effort,
-        image: body.image,
         signal: controller.signal,
         onProgress: streaming ? (event) => {
           if (event.type !== 'appraised') sendEvent(event.type, event);
