@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DREAMS_DIR, getDb, listActiveFacts, memoryEvidence, normalizedMemory, stageMemoryProposal } from './memory.mjs';
@@ -75,7 +75,7 @@ function describeExchange(row) {
 export function listMemoryExchanges() {
   return {
     exchanges: getDb().prepare(`${exchangeQuery} ORDER BY x.id DESC`).all().map(describeExchange),
-    available: Boolean(getOpenAiConfig()),
+    available: Boolean(getJobsConfig()),
   };
 }
 
@@ -248,7 +248,7 @@ export async function extractMemoryExchange(id) {
   if (existing?.finished_at || existing?.started_at > now - LEASE_MS) {
     return { exchange: getMemoryExchange(id), replayed: true };
   }
-  const config = getOpenAiConfig();
+  const config = getJobsConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before extracting memories.');
   const token = randomUUID();
   const reserved = d.prepare(`INSERT INTO memory_extractions (exchange_id, run_token, started_at) VALUES (?, ?, ?)
@@ -259,7 +259,7 @@ export async function extractMemoryExchange(id) {
     const turns = archivedTurns(archive.turns_json);
     const active = listActiveFacts(-1).filter(memory => memory.kind === 'fact');
     const targets = candidateTargets(active, turns);
-    const completion = await callOpenAiChat({
+    const completion = await callChat({
       messages: [
         { role: 'system', content: prompt },
         { role: 'user', content: JSON.stringify({
@@ -296,14 +296,14 @@ export async function extractSteveMemories(id) {
   const d = getDb();
   const archive = d.prepare('SELECT turns_json FROM training_exchanges WHERE id = ?').get(id);
   if (!archive || selfPassRunning.has(id) || d.prepare('SELECT 1 FROM self_extractions WHERE exchange_id = ?').get(id)) return { proposals: 0, skipped: true };
-  const config = getOpenAiConfig();
+  const config = getJobsConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before extracting memories.');
   selfPassRunning.add(id);
   try {
     const turns = archivedTurns(archive.turns_json);
     const active = listActiveFacts(-1).filter(memory => memory.kind === 'fact');
     const targets = candidateTargets(active.filter(memory => subjectOf(memory) === 'steve'), turns);
-    const completion = await callOpenAiChat({
+    const completion = await callChat({
       messages: [
         { role: 'system', content: selfPrompt },
         { role: 'user', content: JSON.stringify({

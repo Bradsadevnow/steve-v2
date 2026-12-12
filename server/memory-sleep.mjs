@@ -15,7 +15,7 @@
 // - the night applies in one transaction, each change in its own savepoint, and every change leaves a receipt in
 //   memory_sleep_changes. The snapshot taken before bedtime is for recovery, not for enforcement.
 import { emotionSimilarity, feelingOf } from './affect.mjs';
-import { callOpenAiChat, extractJsonProposal } from './llm.mjs';
+import { callChat, extractJsonProposal } from './llm.mjs';
 import { admitFact, getDb, memoryMoods, mergeMemoryRows } from './memory.mjs';
 import { LINK_RELATIONS, resolvedLinks } from './memory-links.mjs';
 
@@ -113,7 +113,7 @@ export const wordingPrompt = [
 /** Asks the model for JSON. Throws when the reply can't be read, so a night never acts on half a plan. */
 export async function askJson(messages, config) {
   // No maxTokens: the request carries no output cap, so a big night's plan is never cut short.
-  const completion = await callOpenAiChat({ messages, timeoutMs: TIMEOUT_MS, enableThinking: false }, config);
+  const completion = await callChat({ messages, timeoutMs: TIMEOUT_MS, enableThinking: false }, config);
   const parsed = extractJsonProposal(completion.content);
   if (!parsed.ok || completion.finishReason === 'length' || !parsed.parsed || typeof parsed.parsed !== 'object') {
     throw new Error('GPT returned something the sleep pass could not read. Nothing was changed.');

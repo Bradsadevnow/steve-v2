@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from './memory.mjs';
 import { APPRAISAL_FAMILIES } from './appraisal.mjs';
-import { parseWithCurrentReactions } from './reactions.mjs';
+import { parseWithCurrentReactions } from './feelings.mjs';
 
 export const FEEDBACK_CRITERIA = ['appraisal', 'recall', 'expression', 'mood', 'repetition'];
 

@@ -115,32 +115,29 @@ test('governance gate blocks non-string response, malformed envelope leak, and N
   // Case A: non-string response + NaN-inducing affect delta
   nextPayload = JSON.stringify({
     response: { nested: 'object' },
-    pose: 'happy',
     affect_shift: { anger: 'oops', joy: 0.1 },
   });
   const resA = await runGovernedTurn({ message: 'test object response' });
   assert.equal(resA.gateDecision, 'FALLBACK');
   assert.equal(resA.response.includes('[object Object]'), false);
-  assert.equal(resA.pose, 'confused');
   assert.equal(Number.isFinite(resA.affect.anger), true);
   assert.equal(Number.isFinite(resA.affect.joy), true);
 
   // Case B: unsalvageable malformed JSON envelope must not publish JSON syntax
-  nextPayload = '{"pose":"excited","affect_shift":';
+  nextPayload = '{"title":"","affect_shift":';
   const resB = await runGovernedTurn({ message: 'test malformed envelope' });
   assert.equal(resB.gateDecision, 'FALLBACK');
   assert.equal(resB.response.startsWith('{'), false);
-  assert.equal(resB.pose, 'confused');
 
-  // Case C: a legacy speaking pose still delivers the line with a neutral base
+  // Case C: a leftover body field from an old reply format is ignored and the line still lands
   nextPayload = JSON.stringify({
     response: 'Clean follow-up.',
     pose: 'speaking',
     affect_shift: { joy: 0.05, anger: -0.05 },
   });
   const resC = await runGovernedTurn({ message: 'normal follow-up' });
-  assert.equal(resC.gateDecision, 'FALLBACK');
-  assert.equal(resC.pose, 'neutral');
+  assert.equal(resC.gateDecision, 'ACCEPT');
+  assert.equal('pose' in resC, false);
   assert.equal(resC.response, 'Clean follow-up.');
   assert.equal(Number.isFinite(resC.affect.anger), true);
 });
@@ -297,14 +294,12 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   const cloud = 'https://api.openai.com/v1/chat/completions';
   const cloudThinking = 'https://api.openai.com/v1/responses';
   const local = 'http://127.0.0.1:8888/v1/chat/completions';
-  const modelReply = { response: 'A tomato is just a salad with a PR team.', pose: 'happy',
-    cues: [{ id: 'subtle_smirk', intensity: 0.5 }, { id: 'unregistered' }] };
+  const modelReply = { response: 'A tomato is just a salad with a PR team.' };
   const fixtureUsage = { prompt_tokens: 1000, completion_tokens: 45 };
   const thinkingNote = 'The model considers a short joke about salad marketing.';
   const requests = [];
   const appraisals = [];
   let sleepReply = 'stop';
-  let selectedCues = modelReply.cues;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = JSON.parse(options.body);
     if (url === cloud) assertOpenAiJsonRule(body);
@@ -325,7 +320,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
         finish_reason: sleepReply === 'cut' ? 'length' : 'stop' }] });
     }
     if (url === cloudThinking) {
-      const content = JSON.stringify({ ...modelReply, cues: selectedCues });
+      const content = JSON.stringify(modelReply);
       const response = { status: 'completed', model: body.model, output: [
         { type: 'reasoning', summary: [{ type: 'summary_text', text: thinkingNote }] },
         { type: 'message', content: [{ type: 'output_text', text: content }] },
@@ -345,7 +340,7 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
       const dream = { title: 'Night Shift', dream: 'I found a rubber duck operating the elevator.', motifs: ['elevator'] };
       return Response.json({ choices: [{ message: { content: JSON.stringify(dream) }, finish_reason: 'stop' }] });
     }
-    const content = JSON.stringify({ ...modelReply, cues: selectedCues });
+    const content = JSON.stringify(modelReply);
     if (!body.stream) return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
     const events = [
       { choices: [{ delta: { content: content.slice(0, 25) } }] },
@@ -357,25 +352,20 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   });
 
   const progress = [];
-  const played = [];
-  const delivered = [];
   memory.saveLlmConfig({ thinkingEnabled: true });
   assert.equal(memory.getPublicLlmConfig().thinkingEffort, 'low', 'the older toggle still maps to Low');
   memory.saveLlmConfig({ thinkingEffort: 'high' });
-  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', onProgress: event => progress.push(event),
-    applyPoseFn: (pose, options) => delivered.push({ pose, ...options }),
-    playPerformance: (cues, trace) => played.push({ cues, trace }) });
+  const turn = await runGovernedTurn({ message: 'Defend tomatoes.', onProgress: event => progress.push(event) });
   assert.equal(turn.ok, true);
   assert.equal(turn.receipt.provider, 'OpenAI');
   assert.equal(turn.receipt.model, 'gpt-5.6-terra');
   assert.equal(turn.receipt.usage.prompt_tokens, fixtureUsage.prompt_tokens);
   assert.equal(turn.receipt.usage.completion_tokens, fixtureUsage.completion_tokens);
-  assert.equal(turn.pose, modelReply.pose);
+  assert.equal('pose' in turn, false, 'the reply carries no body');
   assert.equal(turn.response, modelReply.response);
   assert.equal(progress.at(-1).text, modelReply.response);
   assert.deepEqual(progress.filter(event => event.type === 'thinking'), [{ type: 'thinking', delta: thinkingNote, source: 'summary' }]);
   assert.equal(turn.reasoningSummary, thinkingNote);
-  assert.equal(turn.spokenResponse, modelReply.response);
   assert.doesNotMatch(JSON.stringify(turn.receipt), /model considers a short joke/);
   assert.equal(requests[0].authorization, 'Bearer fixture-cloud-key');
   assert.equal(requests[0].url, cloudThinking);
@@ -387,15 +377,12 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
   assert.equal(requests[0].body.max_output_tokens, 24000);
   assert.match(requests[0].body.input[0].content, /Immediate reaction: joy, 4\/5/);
   assert.doesNotMatch(requests[0].body.input[0].content, /^- speaking:/m);
-  assert.deepEqual(delivered, [{ pose: modelReply.pose, response: modelReply.response, source: 'ai',
-    delivery: { reaction: 'joy', intensity: 4 } }]);
+  assert.doesNotMatch(requests[0].body.input[0].content, /Gestures by body part|"cues"|"pose"/, 'Steve is not asked to move a body');
   assert.equal(appraisals[0].reasoning_effort, 'none');
-  assert.equal(played[0].trace.id, turn.traceId);
-  assert.deepEqual(played[0].cues.map(cue => cue.id), ['subtle_smirk']);
   const events = memory.getDb().prepare('SELECT kind, data_json FROM behavior_events WHERE turn_id = ? ORDER BY id').all(turn.traceId);
   assert.deepEqual(events.map(event => event.kind), ['stimulus', 'appraisal', 'recall', 'composition', 'gate', 'reasoning_summary', 'commit']);
   assert.deepEqual(JSON.parse(events[5].data_json), { text: thinkingNote, effort: 'high' });
-  assert.equal(JSON.parse(events[4].data_json).rejectedCues.length, 1);
+  assert.equal(JSON.parse(events[4].data_json).decision, 'ACCEPT');
   assert.equal(JSON.parse(events[1].data_json).secondaryReaction, 'curiosity');
   assert.deepEqual(JSON.parse(events[2].data_json).keywords, ['tomato dinner', 'salad marketing']);
 
@@ -559,37 +546,6 @@ test('OpenAI streams live proposals through the gate and Sleep thinks with GPT t
     'Steve is told to trust and use a recalled fact like his host’s name');
   assert.doesNotMatch(namePrompt, /force them in|background for this reply/);
 
-  await runGovernedTurn({ message: 'alright buddy. now can you give me a double take?',
-    playPerformance: (cues, trace) => played.push({ cues, trace }) });
-  const gesturePrompt = requests.at(-1).body.messages[0].content;
-  assert.match(gesturePrompt, /Immediate reaction: joy, 4\/5/);
-  const menu = gesturePrompt.split('\n\n---\n\n').find(section => section.startsWith('Gestures by body part\n'));
-  const groups = JSON.parse(menu.match(/\n(\{\n[\s\S]*?\n\})\n/)[1]);
-  assert.deepEqual(Object.keys(groups), ['head', 'eyes', 'brows', 'authored', 'joy', 'curiosity'], 'the moves for how he feels join the menu');
-  assert.ok(groups.authored.includes('double_take'));
-  assert.deepEqual(groups.eyes, ['eyes_glance_left', 'eyes_glance_right']);
-  assert.deepEqual(groups.brows, ['brow_raise']);
-  assert.match(menu, /"holdMs" \(0–6000\)/);
-  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['subtle_smirk'], 'a named mention never replaces the model’s selection');
-
-  selectedCues = [{ id: 'double_take' }];
-  await runGovernedTurn({ message: 'What have you got?',
-    playPerformance: cues => played.push({ cues }) });
-  assert.deepEqual(played.at(-1).cues.map(cue => cue.id), ['double_take'], 'A Joy appraisal does not block an Excitement cue');
-
-  selectedCues = [{ id: 'eyes_glance_left', holdMs: 1200 }, { id: 'brow_raise', timing: 'together', holdMs: 800 }];
-  await runGovernedTurn({ message: 'Glance left and raise your eyebrows together.', playPerformance: cues => played.push({ cues }) });
-  assert.deepEqual(played.at(-1).cues.map(({ id, holdMs, startMs, sentence }) => ({ id, holdMs, startMs, sentence })), [
-    { id: 'eyes_glance_left', holdMs: 1200, startMs: 0, sentence: 1 }, { id: 'brow_raise', holdMs: 800, startMs: 0, sentence: 1 },
-  ]);
-  assert.match(gesturePrompt, /Add "sentence": N to land a cue on sentence N of your reply/);
-  assert.match(gesturePrompt, /gesture on every sentence, layering 2–4 moves on different body parts/);
-  assert.match(gesturePrompt, /Use up to 60 entries/);
-
-  selectedCues = [];
-  await runGovernedTurn({ message: 'Could you give me a double take?',
-    playPerformance: cues => played.push({ cues }) });
-  assert.deepEqual(played.at(-1).cues, [], 'an empty selection stays empty even with a named request');
 });
 
 test('shared history keeps full legacy conversations together', async (t) => {

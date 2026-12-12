@@ -134,7 +134,7 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(requests.at(-1).enable_thinking, false);
   assert.ok(!stream.some(e => e.event === 'thinking'));
   assert.equal(stream.at(-1).event, 'done');
-  assert.equal(stream.at(-1).data.pose, 'happy');
+  assert.equal(stream.at(-1).data.pose, undefined, 'the reply carries no body');
   assert.equal(stream.at(-1).data.brain.stmTurns.length, 2);
   const openChatPromptVersion = stream.at(-1).data.receipt.promptVersion;
   assert.match(openChatPromptVersion, /^[0-9a-f]{16}$/);
@@ -291,7 +291,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.equal(legacy.ok, true);
   assert.equal(requests.at(-1).stream, false);
   const behaviorDetail = async id => (await fetch(base + '/api/behavior/' + id)).json();
-  await post('/api/pose', { pose: 'happy' });
   const broken = (await chat({ mode: 'stream', message: 'broken-case' })).at(-1).data;
   assert.equal(broken.ok, false);
   assert.equal(broken.gateDecision, 'DENY');
@@ -301,7 +300,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   assert.ok(failed.events.some(event => event.kind === 'failed' && /stream ended/i.test(event.data.reason)));
   assert.equal(broken.retryable, true);
   assert.ok(!broken.brain.stmTurns.some(turn => /broken-case|request failed/i.test(turn.content)));
-  assert.equal((await (await fetch(base + '/api/state')).json()).state.activePose, 'happy');
   const recovered = (await chat({ retry_id: broken.traceId })).at(-1).data;
   assert.equal(recovered.ok, true);
   assert.equal(recovered.traceId, broken.traceId);
@@ -310,7 +308,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const recoveredDetail = await behaviorDetail(broken.traceId);
   assert.equal(recoveredDetail.events.filter(event => event.kind === 'commit').length, 1);
   assert.equal(new Set(recoveredDetail.events.map(event => event.attempt_id)).size, 2);
-  await post('/api/pose', { pose: 'neutral' });
   const controller = new AbortController();
   const pending = await post('/api/chat', { message: 'abort-case', mode: 'stream', stream: true }, controller.signal);
   let retryId;
@@ -320,8 +317,6 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   }
   for (let i = 0; i < 40 && !abortedModel; i++) await delay(25);
   assert.equal(abortedModel, true, 'disconnect must cancel model work');
-  const state = (await (await fetch(base + '/api/state')).json()).state;
-  assert.equal(state.activePose, 'neutral');
   const brain = (await (await fetch(base + '/api/brain')).json()).brain;
   assert.ok(!brain.stmTurns.some(turn => turn.content === 'abort-case'), 'cancelled input must not carry into the next turn');
   const cancelled = await behaviorDetail(retryId);
@@ -413,179 +408,30 @@ test('cockpit API streams drafts, commits once, persists thinking, and aborts cl
   const afterReset = await (await post('/api/activity', { action: 'draw' })).json();
   assert.equal(afterReset.activity.context.data.premise_id, firstCard.activity.context.data.premise_id);
 
-  const stage = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   const controls = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-  const send = (socket, event) => socket.send(JSON.stringify(event));
-  const stageReady = nextStageEvent(controls, 'performance_state', event => event.stageReady);
-  await once(stage, 'open');
+  await once(controls, 'open');
   try {
-    assert.equal(speechRequests.length, 0, 'the stage does not synthesize by default');
-    if (controls.readyState !== WebSocket.OPEN) await once(controls, 'open');
-    const initialStageVoice = nextStageEvent(stage, 'stage_voice_state');
-    const initialCockpitVoice = nextStageEvent(controls, 'stage_voice_state');
-    send(controls, { type: 'hello', role: 'controls' });
-    send(stage, { type: 'hello', role: 'stage', performanceReady: true });
-    await Promise.all([stageReady, initialStageVoice, initialCockpitVoice]);
-    for (const manualPose of [false, true]) {
-      const listening = nextStageEvent(stage, 'stage_listening', event => event.active);
-      const reply = post('/api/chat', { message: `listen-hold-${manualPose}` });
-      try {
-        const started = await listening;
-        const stopped = nextStageEvent(stage, 'stage_listening', event => !event.active && event.turnId === started.turnId);
-        if (manualPose) {
-          await post('/api/pose', { pose: 'neutral' });
-          await stopped;
-        }
-        releaseReply();
-        const result = await (await reply).json();
-        assert.equal(result.ok, true);
-        assert.equal(result.traceId, started.turnId);
-        await stopped;
-      } finally {
-        releaseReply?.();
-        await reply;
-      }
-    }
-    for (const [action, type] of [['draw', 'deck_draw'], ['ptt', 'ptt_toggle']]) {
-      const key = nextStageEvent(controls, type);
-      assert.equal((await fetch(`${base}/api/stream-deck?action=${action}`)).status, 202);
-      assert.equal((await key).source, 'streamdeck');
-    }
-    assert.equal((await fetch(base + '/api/stream-deck?action=quiet')).status, 409);
+    controls.send(JSON.stringify({ type: 'hello', role: 'controls' }));
+    const key = nextStageEvent(controls, 'deck_draw');
+    assert.equal((await fetch(`${base}/api/stream-deck?action=draw`)).status, 202);
+    assert.equal((await key).source, 'streamdeck');
+    assert.equal((await fetch(base + '/api/stream-deck?action=ptt')).status, 400, 'the Stream Deck only draws cards now');
     assert.equal((await fetch(base + '/api/stream-deck?action=draw', {
       headers: { Origin: 'https://example.invalid' },
     })).status, 403);
-    await post('/api/pose', { pose: 'neutral' });
-    const speakingRoute = base + '/api/stage/speaking?reaction=';
-    for (const reaction of ['joy', 'excitement', 'curiosity', 'anger', 'anxiety', 'sadness']) {
-      const preview = nextStageEvent(stage, 'stage_delivery', event => event.reaction === reaction);
-      assert.deepEqual(await (await fetch(speakingRoute + reaction)).json(), { ok: true, reaction });
-      const motion = await preview;
-      assert.equal(motion.intensity, 3);
-      assert.equal(motion.durationMs, 4200);
-      assert.equal(motion.turnId, undefined, 'a preview does not belong to a chat turn');
-    }
-    const legacy = nextStageEvent(stage, 'stage_delivery', event => event.reaction === 'joy');
-    assert.deepEqual(await (await fetch(speakingRoute + 'amused')).json(), { ok: true, reaction: 'joy' }, 'an old Stream Deck name still previews');
-    await legacy;
-    assert.equal((await fetch(speakingRoute + 'unknown')).status, 400);
-    assert.equal((await fetch(speakingRoute + 'amused', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
-    for (const cameraPreset of ['full', 'face', 'bust']) {
-      const cameraUpdate = nextStageEvent(stage, 'state_update', event => event.reason === 'stage_settings');
-      const camera = await fetch(base + '/api/stage?cameraPreset=' + cameraPreset);
-      assert.equal((await camera.json()).stage.cameraPreset, cameraPreset);
-      assert.equal((await cameraUpdate).state.stage.cameraPreset, cameraPreset);
-    }
-    assert.equal((await fetch(base + '/api/stage?cameraPreset=unknown')).status, 400);
-    assert.equal((await fetch(base + '/api/stage?cameraPreset=full', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
-    const stageVoice = nextStageEvent(stage, 'stage_voice_state');
-    const cockpitVoice = nextStageEvent(controls, 'stage_voice_state');
-    send(stage, { type: 'stage_voice', enabled: true });
-    send(controls, { type: 'stage_voice', enabled: true });
-    for (const state of await Promise.all([stageVoice, cockpitVoice])) {
-      assert.deepEqual(state, { type: 'stage_voice_state', available: false, enabled: false, muted: false, stageReady: false });
-    }
-    const stageMood = nextStageEvent(stage, 'brain_update');
+    assert.equal((await fetch(base + '/stage')).status, 404, 'there is no stage to open');
     const chatMood = nextStageEvent(controls, 'brain_update');
-    const deliveryEvent = nextStageEvent(stage, 'stage_delivery');
-    const committed = (await chat({ message: 'Commit this reply with voice deferred.' })).at(-1).data;
+    const committed = (await chat({ message: 'Commit this reply.' })).at(-1).data;
     assert.equal(committed.ok, true);
-    assert.equal(committed.brain.replyPlayback, null);
-    const delivery = await deliveryEvent;
-    assert.equal(delivery.turnId, committed.traceId);
-    assert.equal(delivery.reaction, null);
-    assert.equal(delivery.intensity, null);
-    assert.ok(delivery.durationMs > 2200);
-    assert.equal((await fetch(speakingRoute + 'amused')).status, 409, 'preview leaves a live reply alone');
+    assert.equal(committed.brain.replyPlayback, undefined);
     assert.equal((await behaviorDetail(committed.traceId)).events.some(event => event.kind === 'performance'), false);
-    assert.equal((await post(`/api/behavior/${committed.traceId}/replay`, {})).status, 404);
-    for (const update of await Promise.all([stageMood, chatMood])) {
-      assert.deepEqual(update.brain.affect, committed.brain.affect);
-      assert.deepEqual(update.brain.affect.baseline, {
-        joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4,
-      });
-    }
-
-    const sequence = [{ id: 'side_eye', intensity: 0.8, startMs: 0 }, { id: 'open_palm', intensity: 0.7, startMs: 0 },
-      { id: 'palm_down', intensity: 0.7, startMs: 0 }];
-    const playEvent = nextStageEvent(stage, 'performance_play');
-    send(controls, { type: 'performance_play', cues: sequence });
-    const performance = await playEvent;
-    assert.deepEqual(performance.cues.map(cue => cue.startMs), [0, 0, performance.cues[1].durationMs]);
-    const playing = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.cues[0].status === 'playing');
-    send(stage, { type: 'performance_status', id: performance.id, index: 0, status: 'playing' });
-    await playing;
-    const stopped = nextStageEvent(stage, 'performance_stop');
-    const interrupted = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.reason === 'Manual pose override');
-    send(controls, { type: 'set_pose', pose: 'neutral' });
-    assert.equal((await stopped).id, performance.id);
-    assert.deepEqual((await interrupted).receipts[0].cues.map(cue => cue.status), ['interrupted', 'skipped', 'skipped']);
-
-    const mutedPlay = nextStageEvent(stage, 'performance_play');
-    send(controls, { type: 'performance_play', cues: sequence.slice(0, 1) });
-    const solo = await mutedPlay;
-    const completed = nextStageEvent(controls, 'performance_state', event => event.receipts[0]?.cues[0].status === 'played');
-    send(stage, { type: 'performance_status', id: solo.id, index: 0, status: 'playing' });
-    send(stage, { type: 'performance_status', id: solo.id, index: 0, status: 'played' });
-    assert.equal((await completed).activeId, null);
-    const streamDeckPlay = nextStageEvent(stage, 'performance_play');
-    const pressed = await (await fetch(base + '/api/performance?cue=failed_composure')).json();
-    const signature = await streamDeckPlay;
-    assert.equal(pressed.id, signature.id);
-    assert.deepEqual(signature.cues[0].regions, ['face', 'head', 'torso']);
-    const streamDeckStop = nextStageEvent(stage, 'performance_stop');
-    assert.equal((await fetch(base + '/api/performance?stop=1')).status, 200);
-    assert.equal((await streamDeckStop).id, signature.id);
-    assert.equal((await fetch(base + '/api/performance?cue=chuckle', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
-
-    const currentAttempt = (await behaviorDetail(committed.traceId)).events.find(event => event.kind === 'commit').attempt_id;
-    const history = new DatabaseSync(dbPath);
-    const attempt = retried.events.find(event => event.kind === 'commit').attempt_id;
-    const savedCues = [
-      { index: 0, id: 'side_eye', intensity: 0.65, startMs: 0, status: 'played' },
-      { index: 1, id: 'open_palm', intensity: 0.71, startMs: 450, status: 'skipped' },
-      { index: 2, id: 'brow_raise', intensity: 0.55, startMs: 1500, holdMs: 1200, status: 'played' },
-    ];
-    const currentCues = [{ ...savedCues[0], label: 'Side-eye' }];
-    try {
-      const insert = history.prepare('INSERT INTO behavior_events (turn_id, attempt_id, kind, data_json, created_at) VALUES (?, ?, ?, ?, ?)');
-      insert.run(retryId, attempt, 'performance', JSON.stringify({ cues: savedCues }), new Date().toISOString());
-      insert.run(committed.traceId, currentAttempt, 'performance', JSON.stringify({ cues: currentCues }), new Date().toISOString());
-    } finally {
-      history.close();
-    }
-    const beforeReplay = await behaviorDetail(retryId);
-    const replayRoute = `/api/behavior/${retryId}/replay`;
-    assert.equal((await post(replayRoute, { cueIndex: 1 })).status, 400, 'skipped cues cannot be replayed');
-    const singleReplay = nextStageEvent(stage, 'performance_play');
-    const response = await (await post(replayRoute, { cueIndex: 2 })).json();
-    const single = await singleReplay;
-    assert.equal(response.id, single.id);
-    assert.deepEqual(single.cues.map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })),
-      [{ id: 'brow_raise', intensity: 0.55, startMs: 0, holdMs: 1200 }]);
-    assert.equal((await post(replayRoute, {})).status, 409, 'replay cannot replace a running performance');
-    const singleDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === single.id);
-    send(stage, { type: 'performance_status', id: single.id, index: 0, status: 'playing' });
-    send(stage, { type: 'performance_status', id: single.id, index: 0, status: 'played' });
-    await singleDone;
-    const sequenceReplay = nextStageEvent(stage, 'performance_play');
-    assert.equal((await post(replayRoute, {})).status, 200);
-    const replay = await sequenceReplay;
-    assert.deepEqual(replay.cues.map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })),
-      savedCues.filter(cue => cue.status === 'played').map(({ id, intensity, startMs, holdMs }) => ({ id, intensity, startMs, holdMs })));
-    const replayDone = nextStageEvent(controls, 'performance_state', event => !event.activeId && event.receipts[0]?.id === replay.id);
-    for (const cue of replay.cues) {
-      send(stage, { type: 'performance_status', id: replay.id, index: cue.index, status: 'playing' });
-      send(stage, { type: 'performance_status', id: replay.id, index: cue.index, status: 'played' });
-    }
-    await replayDone;
-    assert.deepEqual(await behaviorDetail(retryId), beforeReplay, 'replay leaves the original trace and feedback intact');
-    const restored = (await (await fetch(base + '/api/brain')).json()).brain;
-    assert.deepEqual(restored.replyPlayback.cues, currentCues, 'manual playback does not replace the latest reply receipt');
-    assert.ok(restored.replyPlayback.eventId > 0);
-    assert.equal(speechRequests.length, 0, 'chat and stage cues stay silent even after voice enable commands');
+    const update = await chatMood;
+    assert.deepEqual(update.brain.affect, committed.brain.affect);
+    assert.deepEqual(update.brain.affect.baseline, {
+      joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4,
+    });
+    assert.equal(speechRequests.length, 0, 'nothing is ever spoken aloud');
   } finally {
-    stage.close();
     controls.close();
   }
 

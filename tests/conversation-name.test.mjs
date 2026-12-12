@@ -8,10 +8,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { reactionFamilyOf } from '../server/reactions.mjs';
-import { WHIMSY_GENRES_BY_FEELING } from '../server/tools/steve-boundary.mjs';
 
-test('Steve names the conversation, the name and his feeling pick the bed music, and the saved conversation keeps it', async (t) => {
+test('Steve names the conversation, renames it, and the saved conversation keeps its latest name', async (t) => {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'steve-name-test-'));
   fs.cpSync(path.join(repo, 'server'), path.join(root, 'server'), { recursive: true });
@@ -32,7 +30,7 @@ test('Steve names the conversation, the name and his feeling pick the bed music,
     prompts.push(body.messages[0].content);
     const text = body.messages.at(-1).content;
     const title = text.startsWith('name:') ? text.slice(5) : '';
-    const content = JSON.stringify({ response: 'Sure thing.', pose: 'happy', cues: [], title });
+    const content = JSON.stringify({ response: 'Sure thing.', title });
     res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
   });
   model.listen(0, '127.0.0.1'); await once(model, 'listening');
@@ -51,9 +49,7 @@ test('Steve names the conversation, the name and his feeling pick the bed music,
     assert.equal(reply.ok, true, `${reply.error}\n${logs}`);
     return reply;
   };
-  const bed = async () => (await (await fetch(base + '/api/tools')).json()).whimsy;
 
-  const before = await bed();
   const first = await chat('hello');
   assert.equal(first.conversationTitle, null);
   assert.equal(first.brain.conversationTitle, null);
@@ -62,27 +58,15 @@ test('Steve names the conversation, the name and his feeling pick the bed music,
   const named = await chat('name:“The Glass Ghost Ferry.”');
   assert.equal(named.renamed, true);
   assert.equal(named.brain.conversationTitle, 'The Glass Ghost Ferry');
-  const scored = await bed();
-  assert.equal(scored.phrase, 'The Glass Ghost Ferry', 'his name becomes the bed music seed');
-  // No appraisal without an OpenAI key, so a resting Steve picks from any group; with a feeling, from its own.
-  const group = WHIMSY_GENRES_BY_FEELING[reactionFamilyOf(named.reaction)] || Object.values(WHIMSY_GENRES_BY_FEELING).flat();
-  assert.ok(group.includes(scored.genre), `${scored.genre} comes from the ${named.reaction ?? 'any'} group`);
-  assert.notEqual(scored.genre, before.genre, 'a new name brings a different style');
-  assert.equal(scored.volume, before.volume, 'the volume stays the operator’s');
-  assert.equal(scored.playing, before.playing);
 
   assert.equal((await chat('name:!!!')).renamed, false, 'a name with no words is ignored');
   const same = await chat('name:the glass ghost ferry');
   assert.equal(same.renamed, false, 'the same name again is not a rename');
-  assert.equal((await bed()).updatedAt, scored.updatedAt);
   assert.match(prompts.at(-1), /This conversation is called "The Glass Ghost Ferry"/);
 
-  await post('/api/tools/whimsy', { action: 'chat_auto', chatAutoScore: false });
   const renamed = await chat('name:Tomato Court');
+  assert.equal(renamed.renamed, true);
   assert.equal(renamed.brain.conversationTitle, 'Tomato Court');
-  const kept = await bed();
-  assert.equal(kept.phrase, 'The Glass Ghost Ferry', 'with scoring off the music keeps its phrase');
-  assert.equal(kept.genre, scored.genre, 'and its style');
 
   const saved = await (await post('/api/chat/clear', { disposition: 'saved_for_training' })).json();
   assert.equal(saved.ok, true);

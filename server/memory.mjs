@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { migrateActivitySchema, sourceLineage, withLineage } from './provenance.mjs';
 // Circular with affect.mjs, which is safe: these are only read inside functions, never at load time.
 import { AFFECT_BASELINE, EMOTION_KEYS } from './affect.mjs';
-import { currentReactionId } from './reactions.mjs';
+import { currentReactionId } from './feelings.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

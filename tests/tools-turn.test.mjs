@@ -110,10 +110,9 @@ test('STEVE_TOOLS on: Steve announces, web_search runs in the gap, and pass 2 sp
   assert.equal(turn.ok, true);
   // The committed turn is pass 2 (the answer), not the announce.
   assert.equal(turn.response, pass2.response);
-  assert.equal(turn.pose, 'happy');
   // All three legs fired exactly once: announce, the web fetch, the follow-up.
   assert.deepEqual(seen, { pass1: 1, webSearch: 1, followup: 1, commons: 0, pictureSeen: [null] }, "no picture asked for, none fetched or sent");
-  // Both the announce and the answer were spoken.
+  // Both the announce and the answer were streamed to the chat.
   const spoken = progress.filter((e) => e.type === 'dialogue').map((e) => e.text);
   assert.ok(spoken.some((t) => /look that up/.test(t)), 'the announce was streamed');
   assert.equal(progress.filter((e) => e.type === 'dialogue').at(-1).text, pass2.response);

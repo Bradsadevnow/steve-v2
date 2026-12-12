@@ -1,5 +1,4 @@
 import { readSseEvents } from './sse.js';
-import { PerformanceControls } from './performance-controls.js';
 import { SteveSidebar } from './steve-sidebar.js';
 import { StarterControls } from './starter-controls.js';
 import { BehaviorControls } from './behavior-controls.js';
@@ -17,7 +16,7 @@ import { ImaginationPanel } from './imagination-panel.js';
 import { DaydreamDeck } from './daydream-deck.js';
 import { feelingLabel } from './feelings.js';
 import { ChatShots, SHOT_MARKER } from './chat-shots.js';
-import { applyMoodTint, chatMascot, ChatStage, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
+import { applyMoodTint, chatMascot, newIds, PRESSURE_CAT_TITLES, pressureCatState } from './cockpit-charm.js';
 import { burstFrom, feelingOf, fireworks, initSparkle, sendToSky, setSparkleLevel, sparkleLevel, sparkleMotion, sparkleOrigin, sparklePage } from './sparkle.js';
 
 initSparkle();
@@ -47,11 +46,6 @@ renderSparkleLevel();
 
 const connDot = document.getElementById('conn-dot');
 const connText = document.getElementById('conn-text');
-
-const poseGrid = document.getElementById('pose-grid');
-const burstBtn = document.getElementById('burst-btn');
-const resetBtn = document.getElementById('reset-btn');
-const manualPoseStatus = document.getElementById('manual-pose-status');
 
 // Chat
 const chatLog = document.getElementById('chat-log');
@@ -92,14 +86,6 @@ const saveMemoryBtn = document.getElementById('save-memory-settings');
 const memorySettingsDraft = new Map();
 let memorySettingsSaving = false;
 
-const toggleBlink = document.getElementById('toggle-blink');
-const toggleIdle = document.getElementById('toggle-idle');
-const toggleVfx = document.getElementById('toggle-vfx');
-const toggleCaption = document.getElementById('toggle-caption');
-const toggleChatOverlay = document.getElementById('toggle-chat-overlay');
-const toggleChatBox = document.getElementById('toggle-chat-box');
-const toggleMusicTitle = document.getElementById('toggle-music-title');
-
 // Memory and identity
 const tokenPressure = document.getElementById('token-pressure');
 const pressureMeter = document.getElementById('pressure-meter');
@@ -111,13 +97,6 @@ const shots = new ChatShots(document, {
   input: chatInput, dropZone: chatInput.closest?.('.chat-panel'), tray: document.getElementById('shot-tray'),
   captureButton: document.getElementById('shot-btn'), onChange: () => syncChatAvailability?.(),
 });
-// The stage can sit above the chat for one-screen demos, with the chat tucked into the lower third.
-const chatStageHolder = document.getElementById('chat-stage');
-let chatStage = null;
-if (chatStageHolder) {
-  chatStage = new ChatStage(document, { panel: chatStageHolder.closest?.('.chat-panel'), holder: chatStageHolder,
-    buttons: [...document.querySelectorAll('[data-stage-mode]')], history: document.getElementById('chat-stage-history') });
-}
 // The sleepy cat points you to "Tuck him in" instead of pressing it, so bedtime only ever starts from its own button.
 pressureCat?.addEventListener('click', () => {
   const tuck = document.getElementById('bedtime-tuck');
@@ -145,13 +124,7 @@ let libraryRequest = 0;
 let recallWindow;
 let memoryLinks = { links: [], merges: [], replaced: [], dreams: [], retired: [], findingLinks: false, linkPass: null };
 
-document.getElementById('stage-mood-demo-open')?.addEventListener('click', () => {
-  sendWs({ type: 'stage_mood_demo_toggle' });
-});
-
 let ws = null;
-let poses = {};
-let poseOrder = [];
 let currentState = null;
 let currentBrain = null;
 let chatInFlight = false;
@@ -202,22 +175,16 @@ function sendWs(payload) {
   }
 }
 
-const performanceControls = new PerformanceControls(document, sendWs);
 const starterControls = new StarterControls(document, {
   changeActivity,
   ask: openingContextId => sendChat({ openingContextId }),
 });
 
-function triggerPose(poseId) {
-  manualPoseStatus.textContent = '';
-  sendWs({ type: 'set_pose', pose: poseId, source: 'human' });
-}
 
 const workspace = document.getElementById('workspace');
 const conversation = document.getElementById('conversation');
 const startersPanel = document.getElementById('starters-panel');
 const memoryPanel = document.getElementById('memory-panel');
-const reactionsPanel = document.getElementById('reactions-panel');
 const nerdstatsPanel = document.getElementById('nerdstats-panel');
 const imaginationPanel = document.getElementById('imagination-panel');
 const memoryDreamsPanel = document.getElementById('memory-dreams-panel');
@@ -312,24 +279,8 @@ function renderImaginationDreamList() {
         const badge = document.createElement('span');
         badge.className = 'dream-choice-badge';
         badge.dataset.status = show.status === 'ready' ? 'ready' : '';
-        badge.textContent = show.status === 'ready' ? 'Show ready' : show.status === 'failed' ? 'Show failed' : 'Show in progress';
+        badge.textContent = show.status === 'ready' ? 'Storybook ready' : show.status === 'failed' ? 'Storybook failed' : 'Storybook in progress';
         meta.append(' · ', badge);
-      }
-      if (show?.status === 'ready') {
-        const play = document.createElement('span');
-        play.className = 'btn sm sticker-action daydream-choice-play';
-        play.setAttribute('role', 'button');
-        play.tabIndex = 0;
-        play.textContent = '▶ Play on stage';
-        const start = async event => {
-          event.stopPropagation();
-          const response = await fetch(`/api/dreams/shows/${show.id}/play`, { method: 'POST' });
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) play.textContent = data.error || 'Couldn’t start it';
-        };
-        play.addEventListener('click', start);
-        play.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') void start(event); });
-        btn.append(play);
       }
     }
     btn.addEventListener('click', () => {
@@ -518,7 +469,6 @@ const expandCard = id => setCollapsed(id, false);
 
 const steveSidebar = new SteveSidebar(document, (id, number, opener) => turnDrawer.show({ id, number }, opener));
 const settingsPanel = document.getElementById('settings-panel');
-const poseSettings = document.getElementById('pose-settings');
 const viewButtons = document.querySelectorAll('.view-btn');
 const memorySubviewButtons = document.querySelectorAll('[data-memory-subview]');
 const dreamsSubviewButtons = document.querySelectorAll('[data-dreams-subview]');
@@ -580,8 +530,6 @@ function showView(requestedView) {
     view = 'imagination';
   } else if (view === 'behavior') {
     view = 'nerdstats';
-  } else if (view === 'stage') {
-    view = 'reactions';
   } else if (view === 'tools') {
     view = 'chat';
   }
@@ -591,10 +539,9 @@ function showView(requestedView) {
   conversation.hidden = view !== 'chat';
   memoryDreamsPanel.hidden = view !== 'memory-dreams';
   if (dreamsImaginationPanel) dreamsImaginationPanel.hidden = view !== 'imagination';
-  reactionsPanel.hidden = view !== 'reactions';
   nerdstatsPanel.hidden = view !== 'nerdstats';
   behavior.setVisible(view === 'nerdstats');
-  tools.setVisible(view === 'chat' || view === 'nerdstats' || view === 'reactions');
+  tools.setVisible(view === 'chat' || view === 'nerdstats');
   settingsPanel.hidden = view !== 'settings';
   startersPanel.hidden = view !== 'starters';
   applyMemorySubview();
@@ -634,90 +581,8 @@ for (const button of document.querySelectorAll('[data-open-starters], [data-open
   button.addEventListener('click', () => showView(button.hasAttribute('data-open-starters') ? 'starters' : 'chat'));
 }
 
-function renderPoses() {
-  poseGrid.innerHTML = '';
-  poseOrder = Object.keys(poses);
-
-  poseOrder.forEach((id, index) => {
-    const def = poses[id];
-    const btn = document.createElement('button');
-    btn.className = 'pose-btn';
-    btn.dataset.poseId = id;
-
-    const top = document.createElement('div');
-    top.className = 'pose-top';
-    const name = document.createElement('span');
-    name.className = 'pose-name';
-    name.textContent = def.label || id;
-    top.appendChild(name);
-
-    if (index < 9) {
-      const key = document.createElement('span');
-      key.className = 'pose-key';
-      key.textContent = String(index + 1);
-      top.appendChild(key);
-    }
-
-    const desc = document.createElement('div');
-    desc.className = 'pose-desc';
-    desc.textContent = def.description || '';
-
-    const meta = document.createElement('div');
-    meta.className = 'pose-meta';
-    const lc = document.createElement('span');
-    lc.className = def.lifecycle === 'impulse' ? 'tag impulse' : 'tag';
-    lc.textContent =
-      def.lifecycle === 'impulse' ? `impulse · ${((def.durationMs || 2400) / 1000).toFixed(1)}s` : 'sticky';
-    meta.appendChild(lc);
-
-    if (def.vrmaAvailable) {
-      const vt = document.createElement('span');
-      vt.className = 'tag vrma';
-      vt.textContent = 'vrma';
-      meta.appendChild(vt);
-    }
-
-    btn.append(top, desc, meta);
-    btn.addEventListener('click', () => triggerPose(id));
-    poseGrid.appendChild(btn);
-  });
-
-  syncActivePoseHighlight();
-}
-
-function syncActivePoseHighlight() {
-  if (!currentState) return;
-  for (const btn of poseGrid.querySelectorAll('.pose-btn')) {
-    btn.classList.toggle('active', btn.dataset.poseId === currentState.activePose);
-  }
-}
-
 function renderState(state) {
   currentState = state;
-
-  if (!state) return;
-
-  syncActivePoseHighlight();
-
-  if (state.stage) {
-    for (const btn of document.querySelectorAll('[data-bg]')) {
-      const active = btn.dataset.bg === state.stage.background;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
-    for (const btn of document.querySelectorAll('[data-cam]')) {
-      const active = btn.dataset.cam === state.stage.cameraPreset;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
-    toggleBlink.checked = Boolean(state.stage.autoBlink);
-    toggleIdle.checked = Boolean(state.stage.idleMotion);
-    toggleVfx.checked = state.stage.effectsEnabled !== false;
-    toggleCaption.checked = Boolean(state.stage.showCaption);
-    toggleChatOverlay.checked = Boolean(state.stage.showChatOverlay);
-    toggleChatBox.checked = Boolean(state.stage.showChatBox);
-    toggleMusicTitle.checked = state.stage.showMusicTitle !== false;
-  }
 }
 
 function replyDetailsLabel(reaction, count, effort) {
@@ -746,21 +611,6 @@ function renderChatTitle(name) {
   heading.append(chip);
 }
 
-// On the chat's stage his newest reply is spoken in the stage's speech bubble; the chat holds it back until the
-// stage says the bubble is done, then files it into the history. A stage that never answers doesn't hide it for long.
-const STAGE_SPEECH_WAIT_MS = 90_000;
-const doneOnStage = new Set();
-const releaseStageReply = id => {
-  doneOnStage.add(String(id));
-  for (const bubble of chatLog.querySelectorAll('.chat-bubble.is-on-stage')) {
-    if (bubble.dataset.stageTurn === String(id)) bubble.classList.remove('is-on-stage');
-  }
-};
-window.addEventListener('message', event => {
-  if (event.origin !== location.origin || event.data?.type !== 'steve-speech-done') return;
-  releaseStageReply(String(event.data.key || '').split(':')[0]);
-});
-
 function renderChat(turns = []) {
   renderChatTitle(currentBrain?.conversationTitle);
   const atBottom = isChatAtBottom();
@@ -783,23 +633,17 @@ function renderChat(turns = []) {
     return;
   }
 
-  const newestReply = visibleTurns.findLast(turn => turn.role === 'assistant' && String(turn.content || '').trim());
   for (const t of visibleTurns) {
     const bubble = document.createElement('article');
     const isEvent = t.role === 'system';
     bubble.className = `chat-bubble ${isEvent ? 'event' : t.role === 'assistant' ? 'assistant' : 'user'}`;
-    if (t === newestReply && t.id != null && !doneOnStage.has(String(t.id))) {
-      bubble.classList.add('is-on-stage');
-      bubble.dataset.stageTurn = String(t.id);
-      setTimeout(() => releaseStageReply(t.id), STAGE_SPEECH_WAIT_MS);
-    }
 
     const head = document.createElement('div');
     head.className = 'chat-head';
     const who = document.createElement('strong');
     const activityName = t.activity?.label || 'Activity unknown';
     who.textContent = isEvent ? activityName : t.role === 'assistant' ? 'Steve' : 'You';
-    who.title = t.role === 'assistant' ? `${activityName} · Reply pose: ${t.pose || 'neutral'}` : activityName;
+    who.title = activityName;
     const ts = document.createElement('time');
     if (t.created_at) ts.dateTime = t.created_at;
     ts.textContent = t.created_at ? new Date(t.created_at).toLocaleTimeString() : '';
@@ -1225,7 +1069,7 @@ function renderBrain(brain) {
   if (brain.llm) {
     syncThinkingLevel();
     liveModelStatus.textContent = brain.llm.liveProvider === 'openai' ? 'OpenAI'
-      : brain.llm.liveProvider === 'unsloth' ? 'Local fallback' : '—';
+      : brain.llm.liveProvider === 'unsloth' ? 'Local · Unsloth Studio' : '—';
     if (!memorySettingsDraft.has('sleepThresholdTokens')) {
       llmThreshold.value = String(brain.llm.sleepThresholdTokens ?? llmThreshold.defaultValue);
     }
@@ -1479,25 +1323,6 @@ async function saveMemorySettings(event) {
   }
 }
 
-const cockpitVoiceBtn = document.getElementById('cockpit-voice-button');
-let stageVoiceAvailable = false;
-let stageVoiceEnabled = false;
-let stageVoiceReady = false;
-
-function renderStageVoiceButton() {
-  cockpitVoiceBtn.disabled = !stageVoiceAvailable || !stageVoiceReady;
-  cockpitVoiceBtn.textContent = stageVoiceAvailable ? `Stage Voice: ${stageVoiceEnabled ? 'On' : 'Off'}` : 'Stage voice paused';
-  cockpitVoiceBtn.classList.toggle('voice-enabled', stageVoiceEnabled);
-  cockpitVoiceBtn.setAttribute('aria-pressed', String(stageVoiceEnabled));
-  if (!stageVoiceAvailable) cockpitVoiceBtn.title = 'Stage voice is deferred';
-  else cockpitVoiceBtn.title = stageVoiceReady ? 'Mute or unmute Steve’s voice on /stage' : 'Enable Steve audio on /stage first';
-}
-
-cockpitVoiceBtn.addEventListener('click', () => {
-  if (!stageVoiceAvailable || !stageVoiceReady) return;
-  sendWs({ type: 'stage_voice', enabled: !stageVoiceEnabled });
-});
-
 const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
 let pttRecognition = null;
 let pttListening = false;
@@ -1584,19 +1409,8 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'init') {
-      poses = msg.poses || {};
-      performanceControls.setCatalog(msg.reactions);
-      behavior.setCatalog(msg.reactions);
-
-      renderPoses();
       renderState(msg.state);
       renderBrain(msg.brain);
-      void refreshStageAssets();
-      return;
-    }
-
-    if (msg.type === 'stage_set' || msg.type === 'stage_prop') {
-      void refreshStageAssets();
       return;
     }
 
@@ -1612,34 +1426,8 @@ function connectWebSocket() {
 
     if (msg.type === 'behavior_update') {
       behavior.updated(msg);
-      steveSidebar.setPlayback(msg.id, msg.playback);
       turnDrawer.setPlayback(msg.id, msg.playback);
       updateChatCueCount(msg.id, msg.playback?.cues?.length);
-      return;
-    }
-
-    if (msg.type === 'stage_voice_state') {
-      stageVoiceAvailable = msg.available === true;
-      stageVoiceEnabled = msg.enabled === true;
-      stageVoiceReady = msg.stageReady === true;
-      renderStageVoiceButton();
-      return;
-    }
-
-    if (msg.type === 'performance_state') {
-      performanceControls.setState(msg);
-      behavior.setPerformanceState(msg);
-
-      return;
-    }
-
-    if (msg.type === 'performance_error') {
-      performanceControls.showError(msg.error || 'Could not play cues.');
-      return;
-    }
-
-    if (msg.type === 'ptt_toggle') {
-      togglePtt();
       return;
     }
 
@@ -1649,20 +1437,13 @@ function connectWebSocket() {
     }
 
     if (msg.type === 'error') {
-      manualPoseStatus.textContent = msg.error || 'Command rejected.';
+      console.warn('Server rejected a command:', msg.error);
     }
   });
 
   ws.addEventListener('close', () => {
-    performanceControls.setState({ stageReady: false, activeId: null, receipts: [] });
-    behavior.setPerformanceState({ stageReady: false, activeId: null, receipts: [] });
-
-
     connDot.className = 'dot err';
     connText.textContent = 'Reconnecting…';
-    stageVoiceEnabled = false;
-    stageVoiceReady = false;
-    renderStageVoiceButton();
     setTimeout(connectWebSocket, 1500);
   });
 }
@@ -1685,268 +1466,5 @@ llmThreshold.addEventListener('input', () => editMemorySetting('sleepThresholdTo
 toggleAutoSleep.addEventListener('change', () => editMemorySetting('autoSleep', toggleAutoSleep.checked));
 memoryPreferences.addEventListener('submit', saveMemorySettings);
 syncMemorySettings();
-
-burstBtn.addEventListener('click', () => {
-  sendWs({ type: 'trigger_burst', kind: 'fireworks_joy' });
-});
-
-resetBtn.addEventListener('click', () => {
-  manualPoseStatus.textContent = '';
-  sendWs({ type: 'reset_neutral', source: 'human-reset' });
-});
-
-for (const btn of document.querySelectorAll('[data-bg]')) {
-  btn.addEventListener('click', () => {
-    sendWs({ type: 'set_stage', patch: { background: btn.dataset.bg } });
-  });
-}
-
-for (const btn of document.querySelectorAll('[data-cam]')) {
-  btn.addEventListener('click', () => {
-    sendWs({ type: 'set_stage', patch: { cameraPreset: btn.dataset.cam } });
-  });
-}
-
-toggleBlink.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { autoBlink: toggleBlink.checked } });
-});
-
-toggleIdle.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { idleMotion: toggleIdle.checked } });
-});
-
-toggleVfx.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { effectsEnabled: toggleVfx.checked } });
-});
-
-toggleCaption.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { showCaption: toggleCaption.checked } });
-});
-
-toggleChatOverlay.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { showChatOverlay: toggleChatOverlay.checked } });
-});
-// Talk to Steve from the stage window itself, so the cockpit can stay on whatever you are tuning.
-toggleChatBox.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { showChatBox: toggleChatBox.checked } });
-});
-// The bottom-left song title on the stage; the "Enable Whimsy audio" prompt still shows when the music needs a click.
-toggleMusicTitle.addEventListener('change', () => {
-  sendWs({ type: 'set_stage', patch: { showMusicTitle: toggleMusicTitle.checked } });
-});
-
-window.addEventListener('keydown', (event) => {
-  if (workspace.dataset.view !== 'reactions' || !poseSettings.open ||
-      event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
-      event.target?.closest?.('textarea, input, select, [contenteditable]:not([contenteditable="false"]), dialog[open]')) {
-    return;
-  }
-  if (event.key === 'Escape' || event.key === '0') {
-    manualPoseStatus.textContent = '';
-    sendWs({ type: 'reset_neutral', source: 'human-hotkey' });
-    return;
-  }
-  const num = Number(event.key);
-  if (num >= 1 && num <= 9 && poseOrder[num - 1]) {
-    triggerPose(poseOrder[num - 1]);
-  }
-});
-
-const castSteveBtn = document.getElementById('cast-steve');
-const castRoster = [
-  {
-    id: 'girl',
-    label: 'Girl',
-    url: '/assets/girl.vrm',
-    position: null,
-    btn: document.getElementById('cast-girl'),
-    clearBtn: document.getElementById('cast-girl-clear'),
-    onStage: false,
-  },
-  {
-    id: 'carol',
-    label: 'Carol',
-    url: '/outfits/Carol_from_Payroll.vrm',
-    position: null,
-    btn: document.getElementById('cast-carol'),
-    clearBtn: document.getElementById('cast-carol-clear'),
-    onStage: false,
-  },
-];
-
-function syncCastBar(activeActor) {
-  performanceControls.setActor(activeActor);
-  castSteveBtn?.classList.toggle('active', activeActor === 'steve');
-  castSteveBtn?.setAttribute('aria-pressed', String(activeActor === 'steve'));
-  for (const member of castRoster) {
-    member.btn?.classList.toggle('active', activeActor === member.id);
-    member.btn?.setAttribute('aria-pressed', String(activeActor === member.id));
-    if (member.btn) member.btn.textContent = member.onStage ? member.label : `+ ${member.label}`;
-    if (member.clearBtn) member.clearBtn.hidden = !member.onStage;
-  }
-}
-
-castSteveBtn?.addEventListener('click', () => syncCastBar('steve'));
-for (const member of castRoster) {
-  member.btn?.addEventListener('click', () => {
-    if (!member.onStage) {
-      sendWs({ type: 'cast_stage', action: 'spawn', actorId: member.id, url: member.url, position: member.position, style: null });
-      member.onStage = true;
-    }
-    syncCastBar(member.id);
-  });
-  member.clearBtn?.addEventListener('click', () => {
-    sendWs({ type: 'cast_stage', action: 'clear', actorId: member.id });
-    member.onStage = false;
-    syncCastBar('steve');
-  });
-}
-
-const stageSetSelect = document.getElementById('stage-set-select');
-const stagePropSelect = document.getElementById('stage-prop-select');
-const stageAnchorSelect = document.getElementById('stage-anchor-select');
-const stagePropSpawnBtn = document.getElementById('stage-prop-spawn');
-const stagePropClearBtn = document.getElementById('stage-prop-clear');
-const stageActivePropsEl = document.getElementById('stage-active-props');
-const stagePropsSummary = document.getElementById('stage-props-summary');
-
-let stageSetCatalog = [];
-let stagePropCatalog = [];
-let stageActiveSet = null;
-let stageActiveProps = [];
-
-function renderStageAnchors(setDef) {
-  if (!stageAnchorSelect) return;
-  const prev = stageAnchorSelect.value;
-  stageAnchorSelect.innerHTML = '';
-  const defaultOpt = document.createElement('option');
-  defaultOpt.value = '';
-  defaultOpt.textContent = '(Default position)';
-  stageAnchorSelect.appendChild(defaultOpt);
-  for (const anchor of setDef?.anchors || []) {
-    const opt = document.createElement('option');
-    opt.value = anchor;
-    opt.textContent = anchor.replace(/^Anchor_/, '');
-    stageAnchorSelect.appendChild(opt);
-  }
-  if (prev && [...stageAnchorSelect.options].some(o => o.value === prev)) {
-    stageAnchorSelect.value = prev;
-  }
-}
-
-function renderStageAssetControls() {
-  if (stageSetSelect) {
-    stageSetSelect.innerHTML = '';
-    for (const s of stageSetCatalog) {
-      const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = s.nodeId ? `${s.name} (${s.nodeId})` : s.name;
-      stageSetSelect.appendChild(opt);
-    }
-    if (stageActiveSet?.id) stageSetSelect.value = stageActiveSet.id;
-  }
-  renderStageAnchors(stageActiveSet);
-
-  if (stagePropSelect && !stagePropSelect.options.length) {
-    for (const p of stagePropCatalog) {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = `${p.name} (${p.nodeId})`;
-      stagePropSelect.appendChild(opt);
-    }
-  }
-
-  if (stagePropsSummary) {
-    const setName = stageActiveSet?.name || 'Hostage Studio';
-    stagePropsSummary.textContent = `${setName} · ${stageActiveProps.length} prop${stageActiveProps.length === 1 ? '' : 's'} active`;
-  }
-
-  if (stageActivePropsEl) {
-    stageActivePropsEl.innerHTML = '';
-    for (const prop of stageActiveProps) {
-      const group = document.createElement('div');
-      group.className = 'cast-pill-group';
-
-      const pill = document.createElement('span');
-      pill.className = 'cast-pill active';
-      const anchorLabel = prop.anchor ? ` @ ${prop.anchor.replace(/^Anchor_/, '')}` : '';
-      pill.textContent = `${prop.name}${anchorLabel}`;
-
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'cast-clear';
-      removeBtn.textContent = '×';
-      removeBtn.title = `Remove ${prop.name}`;
-      removeBtn.addEventListener('click', async () => {
-        await fetch('/api/stage/props', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'remove', propId: prop.propId }),
-        });
-        void refreshStageAssets();
-      });
-
-      group.append(pill, removeBtn);
-      stageActivePropsEl.appendChild(group);
-    }
-  }
-}
-
-async function refreshStageAssets() {
-  try {
-    const [setsRes, propsRes] = await Promise.all([
-      fetch('/api/stage/sets').then(r => r.json()),
-      fetch('/api/stage/props').then(r => r.json()),
-    ]);
-    if (setsRes?.ok) {
-      stageSetCatalog = setsRes.catalog || [];
-      stageActiveSet = setsRes.active || null;
-    }
-    if (propsRes?.ok) {
-      stagePropCatalog = propsRes.catalog || [];
-      stageActiveProps = propsRes.active || [];
-    }
-    renderStageAssetControls();
-  } catch (err) {
-    console.warn('Failed to load stage assets:', err);
-  }
-}
-
-stageSetSelect?.addEventListener('change', async () => {
-  const setId = stageSetSelect.value;
-  if (!setId) return;
-  await fetch('/api/stage/sets', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ setId }),
-  });
-  await fetch('/api/stage', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ background: 'room' }),
-  });
-  void refreshStageAssets();
-});
-
-stagePropSpawnBtn?.addEventListener('click', async () => {
-  const propId = stagePropSelect?.value;
-  if (!propId) return;
-  const anchor = stageAnchorSelect?.value || undefined;
-  await fetch('/api/stage/props', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'spawn', propId, anchor }),
-  });
-  void refreshStageAssets();
-});
-
-stagePropClearBtn?.addEventListener('click', async () => {
-  await fetch('/api/stage/props', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'clear' }),
-  });
-  void refreshStageAssets();
-});
 
 connectWebSocket();

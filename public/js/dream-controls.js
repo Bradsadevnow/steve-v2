@@ -3,13 +3,13 @@ import { burstFrom } from './sparkle.js';
 const dateLabel = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const shortDate = value => new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
 const label = id => String(id).replace(/_/g, ' ');
-const SHOW_STEPS = { scripting: 'Writing the script…', anchors: 'Painting new world art…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…' };
+const SHOW_STEPS = { scripting: 'Writing the story…', anchors: 'Painting new world art…', producing: 'Painting the pictures…' };
 const SHOW_STATUS = {
-  scripting: 'Writing the script…', producing: 'Painting the pictures and recording his voice…', voicing: 'Recording his voice…', ready: 'Ready to play',
-  needs_voice: 'Needs narration', failed: 'Couldn’t make this show',
+  scripting: 'Writing the story…', producing: 'Painting the pictures…', ready: 'Ready to read',
+  needs_voice: 'Ready to read', failed: 'Couldn’t make this storybook',
 };
 const isPainting = scene => scene.painting || scene.detailShot?.painting;
-const showBadge = { scripting: 'Writing', producing: 'Painting', voicing: 'Recording', ready: 'Ready', needs_voice: 'Needs voice', failed: 'Needs attention' };
+const showBadge = { scripting: 'Writing', producing: 'Painting', ready: 'Ready', needs_voice: 'Ready', failed: 'Needs attention' };
 
 function pendingPictures(show) {
   return show.scenes.some(scene => scene.imageStatus !== 'ready' || (scene.detailShot && scene.detailShot.imageStatus !== 'ready'));
@@ -34,7 +34,6 @@ export class DreamControls {
     this.story = get('story');
     this.motifs = get('motifs');
     this.make = get('make');
-    this.stop = get('stop');
     this.theater = get('theater');
     this.showStatus = get('show-status');
     this.versionPicker = get('version-picker');
@@ -56,7 +55,6 @@ export class DreamControls {
       if (dreamId) this.act(`make-${dreamId}`, `/api/dreams/${dreamId}/show`, 'POST',
         ({ showId }) => { if (showId) this.showByDream.set(dreamId, showId); });
     });
-    this.stop.addEventListener('click', () => this.act('stop', '/api/dreams/shows/stop'));
     this.version.addEventListener('change', () => {
       this.showByDream.set(this.dreamId, Number(this.version.value));
       this.render();
@@ -73,8 +71,8 @@ export class DreamControls {
       if (request !== this.request) return;
       this.state = data;
       this.render();
-      const working = data.dreaming.length || data.consolidating || data.making || data.queued?.length || data.playing || data.painting?.length;
-      if (working && this.panel && !this.panel.hidden) this.pollTimer = setTimeout(() => this.load(), data.playing ? 1500 : 3000);
+      const working = data.dreaming.length || data.consolidating || data.making || data.queued?.length || data.painting?.length;
+      if (working && this.panel && !this.panel.hidden) this.pollTimer = setTimeout(() => this.load(), 3000);
     } catch (error) {
       if (request === this.request) this.status.textContent = error.message;
     }
@@ -98,12 +96,7 @@ export class DreamControls {
   }
 
   statusText() {
-    const { dreams, shows = [], dreaming, failures, available, consolidating, making, playing, showFailures = [] } = this.state;
-    if (playing) {
-      const live = shows.find(show => show.id === playing.showId);
-      const title = dreams.find(dream => dream.id === live?.dreamId)?.title;
-      return `On stage · ${title || 'Dream show'} · Scene ${playing.scene} of ${playing.of}`;
-    }
+    const { dreams, shows = [], dreaming, failures, available, consolidating, making, showFailures = [] } = this.state;
     if (consolidating) return 'Steve is dreaming…';
     if (making?.step === 'anchors' && making.anchors?.total) {
       return `Steve is making a show · Painting new world art ${making.anchors.done}/${making.anchors.total}…`;
@@ -147,10 +140,9 @@ export class DreamControls {
   }
 
   render() {
-    const { dreams, shows = [], playing } = this.state;
+    const { dreams, shows = [] } = this.state;
     const status = this.statusText();
     if (this.status.textContent !== status) this.status.textContent = status;
-    this.stop.hidden = !playing;
     const nowReady = new Set(shows.filter(show => show.status === 'ready').map(show => show.id));
     const previousReady = this.readyShows;
     this.readyShows = nowReady;
@@ -158,7 +150,7 @@ export class DreamControls {
     this.dreamId = dream?.id;
     this.empty.hidden = Boolean(dream);
     this.selected.hidden = this.theater.hidden = !dream;
-    this.renderArchive(dreams, shows, playing);
+    this.renderArchive(dreams, shows);
     if (!dream) {
       this.resetShow(null);
       return;
@@ -169,10 +161,10 @@ export class DreamControls {
     if (show) this.showByDream.set(dream.id, show.id);
     this.renderDream(dream, show);
     this.renderVersions(versions, show);
-    this.renderShow(show, playing, show && previousReady && !previousReady.has(show.id) && nowReady.has(show.id));
+    this.renderShow(show, show && previousReady && !previousReady.has(show.id) && nowReady.has(show.id));
   }
 
-  renderArchive(dreams, shows, playing) {
+  renderArchive(dreams, shows) {
     const layout = dreams.map(dream => dream.id).join();
     if (layout !== this.archiveLayout) {
       const old = this.dreamRows;
@@ -198,14 +190,13 @@ export class DreamControls {
       if (focused) this.dreamRows.get(Number(focused))?.button.focus({ preventScroll: true });
       this.archiveLayout = layout;
     }
-    const liveDream = shows.find(show => show.id === playing?.showId)?.dreamId;
     for (const [id, { button, badge }] of this.dreamRows) {
       button.setAttribute('aria-pressed', String(id === this.dreamId));
       const latest = shows.find(show => show.dreamId === id);
-      const status = liveDream === id ? 'live' : this.state.queued?.includes(id) ? 'queued'
+      const status = this.state.queued?.includes(id) ? 'queued'
         : latest?.scenes.some(isPainting) ? 'producing' : latest?.status;
       badge.dataset.status = status || '';
-      badge.textContent = status === 'live' ? 'On stage' : status === 'queued' ? 'Queued' : showBadge[status] || 'No show yet';
+      badge.textContent = status === 'queued' ? 'Queued' : showBadge[status] || 'No storybook yet';
     }
   }
 
@@ -223,7 +214,7 @@ export class DreamControls {
       this.motifs.hidden = !dream.motifs.length;
       this.displayedDreamId = dream.id;
     }
-    this.make.textContent = show ? 'Make another show' : 'Make a show';
+    this.make.textContent = show ? 'Make another storybook' : 'Make a storybook';
     this.make.className = show ? 'btn sm quiet' : 'btn sm sticker-action';
     this.make.hidden = !this.state.available || Boolean(this.state.making) || Boolean(this.state.queued?.length);
   }
@@ -244,70 +235,52 @@ export class DreamControls {
 
   resetShow(id) {
     if (this.displayedShowId === id) return;
-    for (const view of this.sceneRows.values()) view.audio.pause?.();
     this.sceneRows.clear();
     this.scenes.replaceChildren();
     this.showOptions.open = false;
     this.displayedShowId = id;
   }
 
-  renderShow(show, playing, fresh) {
+  renderShow(show, fresh) {
     this.resetShow(show?.id ?? null);
     if (!show) {
       delete this.theater.dataset.status;
-      this.theater.dataset.live = 'false';
-      this.showStatus.textContent = this.state.queued?.includes(this.dreamId) ? 'Queued for a show.' : 'No show for this dream yet.';
+      this.showStatus.textContent = this.state.queued?.includes(this.dreamId) ? 'Queued for a storybook.' : 'No storybook for this dream yet.';
       this.showError.hidden = true;
       this.showOptions.hidden = true;
       this.showActions.replaceChildren();
       this.actionsKey = null;
       return;
     }
-    const live = playing?.showId === show.id;
     const painting = show.scenes.some(isPainting);
     const unpainted = pendingPictures(show);
-    const voiceReady = this.state.voiceReady === true;
     this.theater.dataset.status = show.status;
-    this.theater.dataset.live = String(live);
-    const status = live ? `Playing scene ${playing.scene} of ${playing.of}`
-      : painting ? 'Painting the storyboard…' : SHOW_STATUS[show.status] ?? show.status;
+    const status = painting ? 'Painting the storyboard…' : SHOW_STATUS[show.status] ?? show.status;
     if (this.showStatus.textContent !== status) this.showStatus.textContent = status;
     this.showError.textContent = show.error || '';
     this.showError.hidden = !show.error;
     this.palette.textContent = show.palette ? `Palette · ${show.palette}` : '';
     this.palette.hidden = !show.palette;
-    const key = [show.id, show.status, live, painting, unpainted, voiceReady, show.palette].join();
+    const key = [show.id, show.status, painting, unpainted, show.palette].join();
     if (key !== this.actionsKey) {
-      this.renderShowActions(show, { live, painting, unpainted, voiceReady });
+      this.renderShowActions(show, { painting, unpainted });
       this.actionsKey = key;
     }
-    for (const scene of show.scenes) this.updateScene(show, scene, live, playing?.scene === scene.n);
+    for (const scene of show.scenes) this.updateScene(show, scene);
     if (fresh) setTimeout(() => burstFrom(this.theater, { count: 26 }), 0);
   }
 
-  renderShowActions(show, { live, painting, unpainted, voiceReady }) {
+  renderShowActions(show, { painting, unpainted }) {
     const actions = [];
     const secondary = [];
     const url = `/api/dreams/shows/${show.id}`;
-    if (!live && show.status === 'ready') {
-      actions.push(this.button('▶ Play on stage', () => this.act(`play-${show.id}`, `${url}/play`), 'btn sm primary'));
-    }
-    if (!live && ['needs_voice', 'ready'].includes(show.status)) {
-      const hasNarration = show.status === 'ready';
-      const group = hasNarration ? secondary : actions;
-      const record = this.button(hasNarration ? 'Re-record voice' : 'Record voice',
-        () => this.act(`voice-${show.id}`, `${url}/voice`), hasNarration ? 'btn sm quiet' : 'btn sm primary');
-      record.disabled = !voiceReady;
-      group.push(record);
-      if (!voiceReady) group.push(this.el('span', 'subtext', 'Steve’s local voice engine is unavailable.'));
-    }
     const editable = ['needs_voice', 'ready', 'failed'].includes(show.status);
-    if (!live && unpainted && !painting && editable) {
+    if (unpainted && !painting && editable) {
       actions.push(this.button('Paint missing shots', () => this.act(`paint-${show.id}`, `${url}/pictures`), 'btn sm quiet'));
     }
-    if (!live && editable && !painting) {
-      secondary.push(this.button('Delete show', () => {
-        if (globalThis.confirm?.('Delete this show and its recorded voice? The dream stays.') === false) return;
+    if (editable && !painting) {
+      secondary.push(this.button('Delete storybook', () => {
+        if (globalThis.confirm?.('Delete this storybook and its pictures? The dream stays.') === false) return;
         this.act(`delete-${show.id}`, url, 'DELETE');
       }, 'btn sm quiet'));
     }
@@ -320,51 +293,32 @@ export class DreamControls {
     const item = this.el('li', 'dream-scene');
     const top = this.el('header', 'dream-scene-top');
     const feeling = this.el('span', 'pill');
-    const duration = this.el('span', 'subtext dream-scene-duration');
-    top.append(this.el('h3', '', `Scene ${n}`), feeling, duration);
+    top.append(this.el('h3', '', `Page ${n}`), feeling);
     const pictures = this.el('div', 'dream-pictures');
-    const details = this.el('details', 'dream-scene-details');
+    // The storybook's words sit under the pictures; what the painter was asked for stays tucked away.
     const lines = this.el('p', 'dream-scene-lines');
+    const details = this.el('details', 'dream-scene-details');
     const image = this.el('p', 'subtext dream-scene-image');
-    const gestures = this.el('div', 'dream-scene-gestures');
-    const audio = this.el('audio', 'dream-scene-audio');
-    audio.controls = true;
-    audio.preload = 'none';
-    audio.setAttribute('aria-label', `Preview voice for scene ${n}`);
-    const redo = this.button('Redo actions', () => this.act(`actions-${showId}-${n}`, `/api/dreams/shows/${showId}/scenes/${n}/actions`), 'btn sm quiet dream-redo');
-    details.append(this.el('summary', '', 'Scene details'), lines, audio, gestures, image, redo);
-    item.append(top, pictures, details);
+    details.append(this.el('summary', '', 'What the picture shows'), image);
+    item.append(top, pictures, lines, details);
     this.scenes.append(item);
-    return { item, feeling, duration, pictures, lines, image, gestures, audio, redo };
+    return { item, feeling, pictures, lines, image };
   }
 
-  updateScene(show, scene, live, playing) {
+  updateScene(show, scene) {
     if (!this.sceneRows.has(scene.n)) this.sceneRows.set(scene.n, this.mountScene(show.id, scene.n));
     const view = this.sceneRows.get(scene.n);
-    view.item.classList.toggle('playing', live && playing);
     view.item.dataset.painting = String(Boolean(isPainting(scene)));
     view.feeling.dataset.feeling = scene.reaction;
     view.feeling.textContent = `${label(scene.reaction)} ${'•'.repeat(scene.intensity)}`;
-    view.duration.textContent = scene.voiceMs ? `${(scene.voiceMs / 1000).toFixed(1)} s` : '';
-    view.redo.hidden = live;
     view.lines.textContent = scene.lines;
     view.image.textContent = scene.image;
-    view.audio.hidden = !scene.hasVoice;
-    if (scene.hasVoice && view.voiceMs !== scene.voiceMs) {
-      view.audio.src = `/api/dreams/shows/${show.id}/scene-${scene.n}.wav?v=${scene.voiceMs}`;
-      view.voiceMs = scene.voiceMs;
-    }
     const picturesKey = JSON.stringify([scene.image, scene.imageStatus, scene.paintedAt, scene.imageError, scene.painting, scene.reaction, scene.detailShot]);
     if (view.picturesKey !== picturesKey) {
       const pictures = [this.renderPicture(show, scene)];
       if (scene.detailShot) pictures.push(this.renderPicture(show, scene, 'detail'));
       view.pictures.replaceChildren(...pictures);
       view.picturesKey = picturesKey;
-    }
-    const gesturesKey = JSON.stringify([scene.cues, scene.rejectedCues]);
-    if (view.gesturesKey !== gesturesKey) {
-      view.gestures.replaceChildren(this.renderActions(scene));
-      view.gesturesKey = gesturesKey;
     }
   }
 
@@ -406,24 +360,5 @@ export class DreamControls {
       card.append(this.el('p', 'subtext dream-shot-error', picture.imageError));
     }
     return card;
-  }
-
-  /** His gestures, grouped by the sentence they land on. Rejected ones are struck through. */
-  renderActions(scene) {
-    const wrap = this.el('div', 'dream-actions');
-    const bySentence = new Map();
-    for (const cue of scene.cues) {
-      if (!bySentence.has(cue.sentence)) bySentence.set(cue.sentence, []);
-      bySentence.get(cue.sentence).push(cue);
-    }
-    for (const [sentence, cues] of [...bySentence].sort((a, b) => a[0] - b[0])) {
-      const row = this.el('div', 'dream-action-row');
-      row.append(this.el('span', 'dream-action-sentence', String(sentence)));
-      for (const cue of cues) row.append(this.el('span', 'tag dream-action', `${cue.timing === 'together' ? '+ ' : ''}${label(cue.id)}`));
-      wrap.append(row);
-    }
-    if (!scene.cues.length) wrap.append(this.el('span', 'subtext', 'No actions'));
-    for (const reason of scene.rejectedCues ?? []) wrap.append(this.el('span', 'tag dream-action rejected', reason));
-    return wrap;
   }
 }

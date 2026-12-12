@@ -12,10 +12,7 @@
   "type": "module",
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
-    "@pixiv/three-vrm": "^3.6.1",
-    "@pixiv/three-vrm-animation": "^3.6.1",
     "sqlite-vec": "0.1.9",
-    "three": "^0.187.0",
     "ws": "^8.23.1"
   }
 }

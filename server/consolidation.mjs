@@ -4,7 +4,7 @@
 // 3. Dream: one dream from the conversations since the last run and the memories they touched.
 // 4. Identity: a proposed rewrite of Steve's notes, built only from approved memories and links.
 // Nothing here changes a memory, a link, or the identity without review. Dreams are fiction and kept as written.
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
 import { DATA_DIR, getAffectStateForTurns, getDb, getIdentityAnchors, getIdentityContext, getLatestIdentityRevision, recordDream, writeIdentityContext } from './memory.mjs';
 import { feelingOf, resetAffectOnSleep } from './affect.mjs';
@@ -79,7 +79,7 @@ function reviewedSinceLastRun(d, scope = sinceLastRun(d)) {
  * run going. A run that failed outright lets chat carry on for a while before bedtime comes back, so nobody is stuck.
  */
 export function isBedtimeDue({ every = AUTO_EVERY } = {}) {
-  if (active || !getOpenAiConfig()) return false;
+  if (active || !getJobsConfig()) return false;
   const d = getDb();
   if (reviewedSinceLastRun(d).length < every) return false;
   const last = d.prepare('SELECT status, started_at FROM consolidation_runs ORDER BY id DESC LIMIT 1').get();
@@ -111,7 +111,7 @@ export function getConsolidation() {
     due: isBedtimeDue(),
     running: Boolean(active),
     step: active?.step ?? null,
-    available: Boolean(getOpenAiConfig()),
+    available: Boolean(getJobsConfig()),
     lastRun: describeRun(d.prepare('SELECT * FROM consolidation_runs ORDER BY id DESC LIMIT 1').get()),
     pendingIdentity: describeProposal(d.prepare("SELECT * FROM identity_proposals WHERE status = 'pending' ORDER BY id DESC LIMIT 1").get()),
     waiting: { conversations: pending.exchanges.length, memories: pending.memories.length, selfBacklog: selfMemoryBacklog().length },
@@ -124,7 +124,7 @@ export function getConsolidation() {
  */
 export function startConsolidation({ dataDir = DATA_DIR, trigger = 'manual' } = {}) {
   if (active) return { busy: true };
-  const config = getOpenAiConfig();
+  const config = getJobsConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before running consolidation.');
   const d = getDb();
   let snapshot;
@@ -320,7 +320,7 @@ async function composeDream(d, { prompt = dreamPrompt, source, queryText }, conf
     .map(row => ({ title: row.title, motifs: parse(row.motifs_json, []) }));
   const scenePacket = sampleDreamScenePacket({ db: d, queryText, placeCount: 1, characterCount: 2, artifactCount: 2 });
   const imagination = scenePacket.nodes.length ? renderImaginationRecord(scenePacket) : undefined;
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       { role: 'system', content: prompt },
       { role: 'user', content: JSON.stringify({ ...source, earlierDreams, ...(imagination ? { imagination } : {}) }) },
@@ -375,7 +375,7 @@ const memoryDreamPrompt = [
  * big prune). It goes through the same writer, scene packet and checks as a sleep dream, and remembers exactly
  * which memories it came from, so its moon hangs among them. It is not animated and does not change his world.
  */
-export async function writeMemoryDream(memoryIds, config = getOpenAiConfig(), { db = getDb() } = {}) {
+export async function writeMemoryDream(memoryIds, config = getJobsConfig(), { db = getDb() } = {}) {
   if (!config) throw new Error('Dreams need GPT.');
   const ids = [...new Set((memoryIds || []).map(Number))];
   const rows = ids.length ? db.prepare(`SELECT id, fact, provenance, affect_json FROM ltm_facts
@@ -496,7 +496,7 @@ async function proposeIdentity(runId, config) {
   const links = listMemoryLinks().filter(link => link.status === 'approved' && byId.has(link.from) && byId.has(link.to))
     .map(link => ({ from: byId.get(link.from).fact, relation: link.relation.replace('_', ' '), to: byId.get(link.to).fact, reason: link.reason }));
   const current = getIdentityContext().trim();
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       { role: 'system', content: identityPrompt },
       { role: 'user', content: JSON.stringify({

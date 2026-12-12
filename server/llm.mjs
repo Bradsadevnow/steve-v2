@@ -12,6 +12,42 @@ export function getOpenAiConfig() {
   };
 }
 
+// Who Steve thinks with. STEVE_BRAIN picks the live chat's brain, STEVE_JOBS_BRAIN the background
+// jobs' (sleep, memories, links, dreams, storybooks, imagination); the jobs follow STEVE_BRAIN unless
+// told otherwise. 'local' is the model loaded in Unsloth Studio; 'openai' is GPT. Left unset, Steve
+// uses GPT when there is an OpenAI key, as he always has. Pictures and web search use the OpenAI key
+// whichever brain is chosen, so a local config still carries the key for painting.
+function brainChoice(variable) {
+  const choice = process.env[variable]?.trim().toLowerCase();
+  return choice === 'local' || choice === 'openai' ? choice : null;
+}
+
+function brainConfig(choice) {
+  const openAi = getOpenAiConfig();
+  if (choice === 'local') {
+    return { provider: 'local', chatModel: getLlmConfig().model || 'local model', apiKey: openAi?.apiKey ?? null };
+  }
+  return openAi ? { provider: 'openai', ...openAi } : null;
+}
+
+/** The live chat's brain, or null to use the local model the old way. */
+export function getChatConfig() {
+  return brainConfig(brainChoice('STEVE_BRAIN'));
+}
+
+/** The background jobs' brain, or null when they have none (no key, and not told to think locally). */
+export function getJobsConfig() {
+  return brainConfig(brainChoice('STEVE_JOBS_BRAIN') ?? brainChoice('STEVE_BRAIN'));
+}
+
+/** One call for any job: the local model or GPT, whichever the config names. */
+export async function callChat({ messages, maxTokens, timeoutMs, enableThinking, onDelta, signal, json = true }, config) {
+  if (config?.provider === 'local') {
+    return callUnslothChat({ messages, maxTokens: maxTokens ?? null, timeoutMs, enableThinking, onDelta, signal });
+  }
+  return callOpenAiChat({ messages, maxTokens, timeoutMs, enableThinking, onDelta, signal, json }, config);
+}
+
 function buildHeaders(apiKey) {
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) {

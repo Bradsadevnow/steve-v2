@@ -9,7 +9,7 @@
 // The same pass also suggests merges: memories that say the same thing twice, or where one is only
 // a detail of another, become one memory once the operator approves (mergeMemories in memory.mjs).
 import { emotionSimilarity } from './affect.mjs';
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import { getDb, hasVectorSearch, mergeMemories } from './memory.mjs';
 import { EMBEDDING_VERSION } from './memory-embeddings.mjs';
 
@@ -205,7 +205,7 @@ function cleanLink(raw, ids) {
  */
 export async function suggestMemoryLinks({ focusIds = null, source = 'manual' } = {}) {
   if (suggesting) return { added: 0, busy: true };
-  const config = getOpenAiConfig();
+  const config = getJobsConfig();
   if (!config) throw new Error('Configure Steve’s GPT connection before finding links.');
   const d = getDb();
   const library = activeMemories(d);
@@ -231,7 +231,7 @@ export async function suggestMemoryLinks({ focusIds = null, source = 'manual' } 
         if (emotionSimilarity(moodOf(a), moodOf(b)) >= SHARED_MOOD) sharedMood.push([a.id, b.id]);
       }
     }
-    const completion = await callOpenAiChat({
+    const completion = await callChat({
       messages: [
         { role: 'system', content: focus ? `${prompt}\n${focusRule}` : prompt },
         { role: 'user', content: JSON.stringify({
@@ -309,7 +309,7 @@ const linkingConversations = new Set();
 export async function linkAfterReview(proposalId, { prepare } = {}) {
   const d = getDb();
   const row = d.prepare('SELECT extraction_id FROM memory_proposals WHERE id = ?').get(Number(proposalId));
-  if (!row?.extraction_id || !getOpenAiConfig() || linkingConversations.has(row.extraction_id)) return null;
+  if (!row?.extraction_id || !getJobsConfig() || linkingConversations.has(row.extraction_id)) return null;
   if (d.prepare("SELECT 1 FROM memory_proposals WHERE extraction_id = ? AND status = 'pending' LIMIT 1").get(row.extraction_id)) return null;
   const fresh = () => d.prepare(`SELECT f.id FROM ltm_facts f JOIN memory_proposals p ON p.id = f.proposal_id
     LEFT JOIN memory_link_passes l ON l.memory_id = f.id
@@ -338,7 +338,7 @@ export const linkPassStatus = () => (pass ? { ...pass } : null);
 
 export function startLinkPass({ onDone } = {}) {
   if (pass?.running || suggesting) return { busy: true, ...linkPassStatus() };
-  if (!getOpenAiConfig()) throw new Error('Configure Steve’s GPT connection before finding links.');
+  if (!getJobsConfig()) throw new Error('Configure Steve’s GPT connection before finding links.');
   const unlinked = unlinkedMemoryIds();
   pass = { running: true, total: unlinked.length, done: 0, added: 0, merges: 0, whole: !unlinked.length, startedAt: new Date().toISOString() };
   const current = pass;

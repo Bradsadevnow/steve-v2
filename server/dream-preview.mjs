@@ -1,4 +1,4 @@
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DREAMS_DIR, getDb, recordDream } from './memory.mjs';
@@ -32,7 +32,7 @@ export function getDreamConsole() {
     dreaming: [...dreaming],
     consolidating: consolidation.running && consolidation.step === 'dream',
     failures: [...failures].map(([exchangeId, error]) => ({ exchangeId, error })),
-    available: Boolean(getOpenAiConfig()),
+    available: Boolean(getJobsConfig()),
   };
 }
 
@@ -49,7 +49,7 @@ function daydreamOf(row) {
 
 export async function writeTrainingDream(exchangeId) {
   if (!Number.isSafeInteger(exchangeId) || exchangeId < 1) throw new Error('Choose a saved exchange.');
-  const config = getOpenAiConfig();
+  const config = getJobsConfig();
   if (!config) return null;
   if (dreaming.has(exchangeId)) return null;
   const d = getDb();
@@ -64,7 +64,7 @@ export async function writeTrainingDream(exchangeId) {
   dreaming.add(exchangeId);
   failures.delete(exchangeId);
   try {
-    const completion = await callOpenAiChat({
+    const completion = await callChat({
       messages: [
         { role: 'system', content: dreamPrompt },
         { role: 'user', content: JSON.stringify({ savedExchange: exchangeId, turns }) },

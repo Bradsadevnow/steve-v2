@@ -1,4 +1,4 @@
-import { callOpenAiChat, callUnslothChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callOpenAiChat, callUnslothChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import {
   appendReceipt,
   getActiveStmTurns,
@@ -97,7 +97,8 @@ export async function runSleepCycle({ trigger = 'manual', sessionId = 'main' } =
 
       // Sleep thinks with the same model as chat: GPT when Steve's OpenAI key is set, the local model otherwise.
       // A failed GPT call never falls back to the local model.
-      const openAi = getOpenAiConfig();
+      const brain = getJobsConfig();
+      const openAi = brain?.provider === 'openai' ? brain : null;
       provider = openAi ? 'OpenAI' : 'Unsloth';
       const completion = openAi
         ? await callOpenAiChat({ messages: prompt, maxTokens: 16000, timeoutMs: 240000, enableThinking: true }, openAi)

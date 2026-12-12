@@ -11,7 +11,7 @@
  */
 import { Boundary, Gate, NOMINATION } from './gate.mjs';
 import { SPEC, TOOLMETA, VERBS, WHIMSY_GENRES, WHIMSY_GENRES_BY_FEELING, seed } from './steve-boundary.mjs';
-import { reactionFamilyOf } from '../reactions.mjs';
+import { reactionFamilyOf } from '../feelings.mjs';
 import { Coordinator } from './coordinator.mjs';
 
 /** Tools are on only when STEVE_TOOLS is explicitly enabled. */

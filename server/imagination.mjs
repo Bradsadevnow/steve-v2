@@ -3,7 +3,7 @@
 // Kept strictly separate from factual memory (ltm_facts) and core identity.
 import fs from 'node:fs';
 import path from 'node:path';
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import { generateDreamImage, Refused } from './dream-show.mjs';
 import { DATA_DIR, getDb } from './memory.mjs';
 import { takeSnapshot } from './memory-snapshots.mjs';
@@ -595,7 +595,7 @@ const AISF_REMIX_INSTRUCTIONS = [
 ].join('\n');
 
 /** Extend Steve's imagination world from one dream using the AISF grammar. */
-export async function extendImaginationFromDream(dream, config = getOpenAiConfig(), { dataDir = DATA_DIR, db = getDb(), allowCreate = false } = {}) {
+export async function extendImaginationFromDream(dream, config = getJobsConfig(), { dataDir = DATA_DIR, db = getDb(), allowCreate = false } = {}) {
   if (!config) throw new Error('Configure Steve’s GPT connection before updating imagination.');
   ensureImaginationTables(db);
   const context = selectImaginationContext({ tokenBudget: Infinity, db });
@@ -607,7 +607,7 @@ export async function extendImaginationFromDream(dream, config = getOpenAiConfig
     return [node.name, ...aliases].some(name => name && dreamText.includes(String(name).toLowerCase()));
   }).map(node => node.id));
   const record = renderImaginationRecord(context, { sheets: mentioned });
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       {
         role: 'system',
@@ -649,7 +649,7 @@ export async function extendImaginationFromDream(dream, config = getOpenAiConfig
 }
 
 /** Seed Steve's imagination from all existing dreams without forcing one coherent geography. */
-export async function seedImaginationFromDreams({ dataDir = DATA_DIR, db = getDb(), config = getOpenAiConfig(), reset = false } = {}) {
+export async function seedImaginationFromDreams({ dataDir = DATA_DIR, db = getDb(), config = getJobsConfig(), reset = false } = {}) {
   if (seedInFlight) return { busy: true, seeded: 0 };
   if (!config) throw new Error('Configure Steve’s GPT connection before seeding imagination.');
   ensureImaginationTables(db);
@@ -744,7 +744,7 @@ const PLAIN_VISUAL_PROMPT = [
 
 /** A plain, literal-safe description of how a node looks, used only to retry a refused anchor. */
 async function plainVisualDescription(node, config) {
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       { role: 'system', content: PLAIN_VISUAL_PROMPT },
       { role: 'user', content: JSON.stringify({ name: node.name, type: node.type, description: anchorDescription(node) }) },
@@ -759,7 +759,7 @@ async function plainVisualDescription(node, config) {
 }
 
 /** Generate and save a uniform anchor image for an Imagination node using the OpenAI image model. */
-export async function paintImaginationAnchor(nodeId, { dataDir = DATA_DIR, db = getDb(), config = getOpenAiConfig() } = {}) {
+export async function paintImaginationAnchor(nodeId, { dataDir = DATA_DIR, db = getDb(), config = getJobsConfig() } = {}) {
   if (!config) throw new Error('Configure Steve’s OpenAI connection before painting anchor images.');
   ensureImaginationTables(db);
   const id = Number(nodeId);
@@ -873,7 +873,7 @@ export function fleshOutStatus() {
 }
 
 /** Write the empty sections of one node's sheet with GPT. Filled sections are kept. */
-export async function fleshOutNode(nodeId, { db = getDb(), config = getOpenAiConfig() } = {}) {
+export async function fleshOutNode(nodeId, { db = getDb(), config = getJobsConfig() } = {}) {
   if (!config) throw new Error('Configure Steve’s GPT connection before fleshing out imagination.');
   ensureImaginationTables(db);
   const node = db.prepare('SELECT * FROM imagination_nodes WHERE id = ?').get(Number(nodeId));
@@ -894,7 +894,7 @@ export async function fleshOutNode(nodeId, { db = getDb(), config = getOpenAiCon
   } catch { dreams = []; }
   let aliases = [];
   try { aliases = JSON.parse(node.aliases_json || '[]'); } catch { aliases = []; }
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       { role: 'system', content: FLESH_PROMPT },
       { role: 'user', content: JSON.stringify({
@@ -931,7 +931,7 @@ export async function fleshOutNode(nodeId, { db = getDb(), config = getOpenAiCon
  * Flesh out every node with empty sheet sections, one at a time, in the background.
  * Steve's memory is snapshotted first; without a snapshot nothing runs.
  */
-export function startFleshOut({ dataDir = DATA_DIR, db = getDb(), config = getOpenAiConfig(), snapshot = () => takeSnapshot({ dataDir, db, label: 'before-imagination-flesh-out' }) } = {}) {
+export function startFleshOut({ dataDir = DATA_DIR, db = getDb(), config = getJobsConfig(), snapshot = () => takeSnapshot({ dataDir, db, label: 'before-imagination-flesh-out' }) } = {}) {
   if (fleshState.running) return { busy: true, ...fleshOutStatus() };
   if (!config) throw new Error('Configure Steve’s GPT connection before fleshing out imagination.');
   ensureImaginationTables(db);
@@ -975,7 +975,7 @@ export function anchorPaintStatus() {
  * Paint an anchor for every node that has none, two at a time, in the background.
  * Anchors only add picture files, so no snapshot is needed; existing anchors are never repainted.
  */
-export function startPaintAnchors({ dataDir = DATA_DIR, db = getDb(), config = getOpenAiConfig(), paint = paintImaginationAnchor } = {}) {
+export function startPaintAnchors({ dataDir = DATA_DIR, db = getDb(), config = getJobsConfig(), paint = paintImaginationAnchor } = {}) {
   if (paintState.running) return { busy: true, ...anchorPaintStatus() };
   if (!config) throw new Error('Configure Steve’s OpenAI connection before painting anchor images.');
   ensureImaginationTables(db);

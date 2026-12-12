@@ -1,8 +1,7 @@
 // Steve's tools in the cockpit: whether they are on, the freeze kill switch and
-// budget (Settings), Brad's Whimsy bed music controls (Stage), the boundary
-// attestation and receipts (NerdStats), and the receipts the Chat cards read.
-// The YouTube music deck is gone (2026-12-07): Steve only searches and rickrolls.
-import { WHIMSY_GENRE_LABELS } from './whimsy-genres.js';
+// budget (Settings), the boundary attestation and receipts (NerdStats), and the
+// receipts the Chat cards read. Steve only searches and rickrolls; the music
+// deck (2026-12-07) and the Whimsy bed music (with the stage) are gone.
 import { burstFrom } from './sparkle.js';
 
 const endpoint = '/api/tools';
@@ -54,89 +53,12 @@ export class ToolsPanel {
     this.attGuards = get('tools-attestation-guards');
     this.attProtected = get('tools-attestation-protected');
 
-    // Whimsy bed music elements.
-    this.whimsyCard = get('tools-whimsy-card');
-    this.whimsyEq = get('tools-whimsy-eq');
-    this.whimsyNow = get('tools-whimsy-now');
-    this.whimsyForm = get('tools-whimsy-form');
-    this.whimsyPhrase = get('tools-whimsy-phrase');
-    this.whimsyGenre = get('tools-whimsy-genre');
-    this.whimsyPlay = get('tools-whimsy-play');
-    this.whimsyStop = get('tools-whimsy-stop');
-    this.whimsyDreamAuto = get('tools-whimsy-dream-auto');
-    this.whimsyChatAuto = get('tools-whimsy-chat-auto');
-    this.whimsyVolume = get('tools-whimsy-volume');
-    this.whimsyVolumeVal = get('tools-whimsy-volume-val');
-    this.whimsyMute = get('tools-whimsy-mute');
-    this.whimsyMsg = get('tools-whimsy-msg');
-    this.unmutedWhimsyVolume = 35;
-
     this.state = null;
     this.busy = false;
     this.lastReceiptsKey = '';
-    this.draggingWhimsyVolume = false;
-
-    if (this.whimsyGenre && !this.whimsyGenre.children.length) {
-      for (const [id, label] of Object.entries(WHIMSY_GENRE_LABELS)) {
-        const opt = document.createElement('option');
-        opt.value = id;
-        opt.textContent = label;
-        this.whimsyGenre.append(opt);
-      }
-      this.whimsyGenre.value = 'neo_soul';
-    }
 
     this.freeze?.addEventListener('click', () => this.toggleFreeze());
     this.refresh?.addEventListener('click', () => this.load());
-
-    this.whimsyForm?.addEventListener('submit', event => {
-      event.preventDefault?.();
-      return this.whimsyAction({
-        action: 'play',
-        phrase: this.whimsyPhrase?.value || '',
-        genre: this.whimsyGenre?.value || 'neo_soul',
-      }, { burstEl: this.whimsyPlay });
-    });
-    this.whimsyStop?.addEventListener('click', () => this.whimsyAction({ action: 'stop' }, { burstEl: this.whimsyStop }));
-    this.whimsyGenre?.addEventListener('change', () => {
-      if (this.state?.whimsy?.playing) {
-        return this.whimsyAction({ action: 'genre', genre: this.whimsyGenre.value });
-      }
-    });
-    this.whimsyDreamAuto?.addEventListener('change', () => {
-      return this.whimsyAction({ action: 'dream_auto', dreamAutoScore: Boolean(this.whimsyDreamAuto.checked) });
-    });
-    this.whimsyChatAuto?.addEventListener('change', () => {
-      return this.whimsyAction({ action: 'chat_auto', chatAutoScore: Boolean(this.whimsyChatAuto.checked) });
-    });
-    this.whimsyVolume?.addEventListener('input', () => {
-      this.draggingWhimsyVolume = true;
-      if (this.whimsyVolumeVal) this.whimsyVolumeVal.textContent = String(this.whimsyVolume.value);
-    });
-    this.whimsyVolume?.addEventListener('change', () => {
-      this.draggingWhimsyVolume = false;
-      const level = Number(this.whimsyVolume.value);
-      if (level > 0) this.unmutedWhimsyVolume = level;
-      return this.whimsyAction({ action: 'volume', level });
-    });
-    this.whimsyMute?.addEventListener('click', () => {
-      const current = Number(this.state?.whimsy?.volume ?? this.whimsyVolume?.value ?? 35);
-      if (current > 0) {
-        this.unmutedWhimsyVolume = current;
-        return this.whimsyAction({ action: 'volume', level: 0 }, { burstEl: this.whimsyMute });
-      }
-      const restore = this.unmutedWhimsyVolume > 0 ? this.unmutedWhimsyVolume : 35;
-      return this.whimsyAction({ action: 'volume', level: restore }, { burstEl: this.whimsyMute });
-    });
-    for (const btn of document.querySelectorAll?.('.tools-whimsy-preset') || []) {
-      btn.addEventListener('click', () => {
-        const phrase = btn.dataset.phrase || '';
-        const genre = btn.dataset.genre || 'neo_soul';
-        if (this.whimsyPhrase) this.whimsyPhrase.value = phrase;
-        if (this.whimsyGenre) this.whimsyGenre.value = genre;
-        return this.whimsyAction({ action: 'play', phrase, genre }, { burstEl: btn });
-      });
-    }
   }
 
   receiptsForTurn(turnNumber) {
@@ -150,27 +72,6 @@ export class ToolsPanel {
       this.load();
       this.timer = setInterval(() => this.load({ quiet: true }), POLL_MS);
       this.timer?.unref?.();
-    }
-  }
-
-  setWhimsyMessage(msg) {
-    if (this.whimsyMsg) this.whimsyMsg.textContent = msg || '';
-  }
-
-  async whimsyAction(payload, { burstEl } = {}) {
-    try {
-      const data = await request(`${endpoint}/whimsy`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      this.state = data;
-      this.setWhimsyMessage('');
-      this.render();
-      if (burstEl) burstFrom(burstEl, { count: 10, speed: 120 });
-      return true;
-    } catch (error) {
-      this.setWhimsyMessage(error.message);
-      return false;
     }
   }
 
@@ -260,12 +161,8 @@ export class ToolsPanel {
         chip('This turn', `${b.turn ?? 0} / ${b.perTurn ?? '—'}`),
         chip('Today', `${b.day ?? 0} / ${b.perDay ?? '—'}`),
       );
-      if (s.whimsy) {
-        this.chips.append(chip('Bed music', s.whimsy.playing ? short(s.whimsy.phrase || s.whimsy.genre) : 'quiet'));
-      }
     }
 
-    this.renderWhimsy(s.whimsy);
     this.renderAttestation(s.attestation);
 
     // Receipts, newest first.
@@ -286,47 +183,6 @@ export class ToolsPanel {
     if (key !== this.lastReceiptsKey) {
       this.lastReceiptsKey = key;
       this.onUpdate?.(s);
-    }
-  }
-
-  renderWhimsy(whimsy) {
-    if (!whimsy) return;
-    const isPlaying = Boolean(whimsy.playing);
-    if (this.whimsyCard) this.whimsyCard.dataset.playing = String(isPlaying);
-    if (this.whimsyEq) this.whimsyEq.dataset.playing = String(isPlaying);
-    if (this.whimsyStop) this.whimsyStop.disabled = !isPlaying;
-    if (this.whimsyNow) {
-      this.whimsyNow.dataset.playing = String(isPlaying);
-      const genreLabel = WHIMSY_GENRE_LABELS[whimsy.genre] || whimsy.genre || '';
-      this.whimsyNow.textContent = isPlaying
-        ? `${short(whimsy.phrase || 'whimsy')} · ${genreLabel}`
-        : 'Quiet';
-    }
-    // Fill the phrase on first load, and follow it when it changes elsewhere (Steve naming the
-    // conversation) unless the operator is typing in it.
-    const phraseChanged = whimsy.phrase && whimsy.phrase !== this.lastWhimsyPhrase;
-    if (this.whimsyPhrase && whimsy.phrase && (!this.whimsyPhrase.value
-      || (phraseChanged && this.lastWhimsyPhrase !== undefined && globalThis.document?.activeElement !== this.whimsyPhrase))) {
-      this.whimsyPhrase.value = whimsy.phrase;
-    }
-    this.lastWhimsyPhrase = whimsy.phrase;
-    if (this.whimsyGenre && whimsy.genre) {
-      this.whimsyGenre.value = whimsy.genre;
-    }
-    if (this.whimsyDreamAuto && typeof whimsy.dreamAutoScore === 'boolean') {
-      this.whimsyDreamAuto.checked = whimsy.dreamAutoScore;
-    }
-    if (this.whimsyChatAuto) this.whimsyChatAuto.checked = whimsy.chatAutoScore !== false;
-    if (!this.draggingWhimsyVolume && this.whimsyVolume) {
-      const vol = Number.isFinite(Number(whimsy.volume)) ? Number(whimsy.volume) : 35;
-      if (vol > 0) this.unmutedWhimsyVolume = vol;
-      this.whimsyVolume.value = String(vol);
-      if (this.whimsyVolumeVal) this.whimsyVolumeVal.textContent = String(vol);
-      if (this.whimsyMute) {
-        const muted = vol <= 0;
-        this.whimsyMute.textContent = muted ? 'Unmute' : 'Mute';
-        this.whimsyMute.setAttribute?.('aria-pressed', String(muted));
-      }
     }
   }
 

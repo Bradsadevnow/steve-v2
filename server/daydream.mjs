@@ -5,7 +5,7 @@
 // missing anchors first, then four scenes with pictures, then his voice.
 // Daydreams use the world but don't add pieces to it yet.
 import crypto from 'node:crypto';
-import { callOpenAiChat, extractJsonProposal, getOpenAiConfig } from './llm.mjs';
+import { callChat, extractJsonProposal, getJobsConfig } from './llm.mjs';
 import { getDb, recordDream } from './memory.mjs';
 import { BLACK_CARDS, UW_BLACK_CARDS, UW_WHITE_CARDS, WHITE_CARDS } from './card-round-deck.mjs';
 import { renderImaginationRecord, sampleDreamScenePacket } from './imagination.mjs';
@@ -93,7 +93,7 @@ export function getDaydream() {
     prompt: deck.prompt ? shownCard(deck.prompt) : null,
     hand: deck.hand.map(shownCard),
     status: progress(),
-    available: Boolean(getOpenAiConfig()),
+    available: Boolean(getJobsConfig()),
   };
 }
 
@@ -116,7 +116,7 @@ export function daydreamCast(text, listed = [], db = getDb()) {
 /** GPT writes the daydream from the filled card and a few world pieces that fit it. */
 export async function writeDaydream(filled, config, { db = getDb() } = {}) {
   const packet = sampleDreamScenePacket({ db, queryText: filled, placeCount: DAYDREAM_PLACES, characterCount: 2, artifactCount: 2 });
-  const completion = await callOpenAiChat({
+  const completion = await callChat({
     messages: [
       { role: 'system', content: daydreamPrompt },
       { role: 'user', content: JSON.stringify({ card: filled, ...(packet.nodes.length ? { imagination: renderImaginationRecord(packet) } : {}) }) },
@@ -146,7 +146,7 @@ ${dream}`, Array.isArray(world) ? world : [], db);
 }
 
 /** Play a white card (from the hand, or the player's own): write the daydream, then make its show. */
-export function playDaydream(card, { config = getOpenAiConfig(), db = getDb() } = {}) {
+export function playDaydream(card, { config = getJobsConfig(), db = getDb() } = {}) {
   if (status.running) throw new Error('Steve is still daydreaming.');
   if (!deck.prompt) throw new Error('Draw a black card first.');
   const white = String(card || '').replace(/\s+/gu, ' ').trim().slice(0, CARD_CHARS);

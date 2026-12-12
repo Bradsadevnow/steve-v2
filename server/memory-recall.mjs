@@ -2,7 +2,7 @@ import { AFFECT_BASELINE, EMOTION_KEYS, feelingOf } from './affect.mjs';
 import { admitFact, estimateTokens, getDb, hasVectorSearch, listActiveFacts, memoryEvidence, memoryMoods, normalizedMemory } from './memory.mjs';
 import { EMBEDDING_VERSION, embedMemoryText } from './memory-embeddings.mjs';
 import fs from 'node:fs';
-import { REACTION_FAMILIES, currentReactionId } from './reactions.mjs';
+import { REACTION_FAMILIES, currentReactionId } from './feelings.mjs';
 
 const STOP_WORDS = new Set('and are but can could did does for from had has have here how its just let like more most now one our out really say see she should something steve tell than that the their them then there these they this those too under use user want was were what when where which who why will with would you your'.split(' '));
 // Filler that says nothing about a topic: one of these shared with a memory used to count as a topic match,

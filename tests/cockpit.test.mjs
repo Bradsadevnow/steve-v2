@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { readSseEvents } from '../public/js/sse.js';
-import { PerformanceControls } from '../public/js/performance-controls.js';
 import { SteveSidebar } from '../public/js/steve-sidebar.js';
 import { RickrollPlayer, toolCard } from '../public/js/tool-cards.js';
 import { StarterControls } from '../public/js/starter-controls.js';
@@ -17,14 +16,11 @@ import { ConsolidationPanel, stepResult } from '../public/js/consolidation-panel
 import { IdentityPanel } from '../public/js/identity-panel.js';
 import { feelingOf, SPARKLE_LEVELS, sparkleLevel } from '../public/js/sparkle.js';
 import { feelingLabel } from '../public/js/feelings.js';
-import { applyMoodTint, chatMascot, ChatStage, MASCOT_LINES, moodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState } from '../public/js/cockpit-charm.js';
+import { applyMoodTint, chatMascot, MASCOT_LINES, moodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState } from '../public/js/cockpit-charm.js';
 import { describeSnapshot, snapshotCounts, snapshotTime, SnapshotsPanel } from '../public/js/memory-snapshots.js';
 import { ToolsPanel } from '../public/js/tools-panel.js';
 import { ImaginationPanel } from '../public/js/imagination-panel.js';
 import { DaydreamDeck } from '../public/js/daydream-deck.js';
-import { StageSpeechBubble, splitSpeechChunks } from '../public/js/stage-speech.js';
-import { StageMoodDemo } from '../public/js/stage-mood-demo.js';
-import { reactionCatalog, scheduleCues } from '../server/reactions.mjs';
 
 // Exercise the real cockpit handlers without opening a browser or sending a
 // test conversation to the user's real memory. This does not test layout.
@@ -49,109 +45,6 @@ class Element {
   setPointerCapture() {}
   remove() {}
 }
-
-test('Reactions can find a movement through another body part it uses', () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element() }, () => {});
-  controls.setCatalog(reactionCatalog());
-  get('reaction-family').value = 'surprised';
-  get('cue-body-part').value = 'gaze';
-  get('cue-body-part').listeners.change();
-  const [eyes] = get('reaction-cues').children;
-  assert.equal(eyes.children[0].textContent, 'Eyes');
-  const cue = eyes.children[1].children.find(button => button.dataset.cue === 'double_take');
-  cue.listeners.click();
-  assert.match(get('cue-detail').textContent, /Head, Eyes, Face/);
-});
-
-test('the cockpit queues independent holds and sends the adjusted timing', () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const sent = [];
-  const catalog = reactionCatalog();
-  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element() }, msg => sent.push(msg));
-  controls.setCatalog(catalog);
-  controls.setState({ stageReady: true, activeId: null, receipts: [] });
-  get('reaction-family').value = 'independent';
-  get('reaction-family').listeners.change();
-  controls.selectCue(catalog.cues.find(cue => cue.id === 'brow_raise'));
-  assert.equal(get('cue-hold-field').hidden, false);
-  get('cue-hold').value = '1200';
-  get('add-cue').listeners.click();
-  const heldDuration = controls.queue[0].durationMs;
-  controls.selectCue(catalog.cues.find(cue => cue.id === 'head_shake'));
-  assert.equal(get('cue-hold-field').hidden, true);
-  get('cue-timing').value = 'after';
-  get('add-cue').listeners.click();
-  get('play-cues').listeners.click();
-  assert.deepEqual(sent.at(-1).cues.map(({ id, startMs, holdMs }) => ({ id, startMs, holdMs })), [
-    { id: 'brow_raise', startMs: 0, holdMs: 1200 }, { id: 'head_shake', startMs: heldDuration, holdMs: undefined },
-  ]);
-});
-
-test('the Reactions timeline drops moves, preserves their requested timing, and previews the stage schedule', () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const sent = [];
-  const catalog = reactionCatalog();
-  const controls = new PerformanceControls({ getElementById: get, createElement: () => new Element(), body: new Element() }, msg => sent.push(msg));
-  controls.setCatalog(catalog);
-  controls.setState({ stageReady: true, activeId: null, receipts: [] });
-  get('cue-timeline-axis').getBoundingClientRect = () => ({ left: 0, width: 600 });
-  const timeline = get('cue-timeline');
-  timeline.getBoundingClientRect = () => ({ left: 0, right: 600, top: 100, bottom: 200 });
-  const cueButton = id => get('reaction-cues').children.flatMap(group => group.children[1]?.children || [])
-    .find(button => button.dataset.cue === id);
-  const pointer = (x, y) => ({ clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0 });
-  const drag = (button, x, startX = 0) => {
-    button.listeners.pointerdown(pointer(startX, 0));
-    button.listeners.pointermove(pointer(x, 150));
-    button.listeners.pointerup(pointer(x, 150));
-  };
-
-  drag(cueButton('head_turn_left'), 0);
-  assert.equal(timeline.style['--cue-drop'], '0%');
-  assert.equal(controls.queue[0].startMs, 0);
-
-  drag(cueButton('head_shake'), 0);
-  assert.equal(controls.queue[1].requestedStartMs, 0);
-  assert.equal(controls.queue[1].startMs, controls.queue[0].durationMs);
-
-  drag(cueButton('eyes_glance_left'), 20);
-  assert.equal(controls.queue[2].startMs, 200, 'a compatible move may overlap');
-
-  const rows = get('cue-sequence').children.filter(row => row.className.includes('cue-actor-row'));
-  assert.equal(rows.length, 1, 'all of Steve’s moves share one row');
-  const barFor = index => rows[0].children[1].children.find(child => child.dataset.index === String(index));
-  assert.equal(rows[0].children[1].children.length, 3);
-  assert.equal(barFor(1).textContent, controls.queue[1].label, 'each bar names its move');
-  const bar = barFor(1);
-  const originalTime = controls.queue[1].startMs;
-  drag(bar, 250, originalTime / 10);
-  assert.equal(controls.queue[1].requestedStartMs, 2500);
-  assert.equal(controls.queue[1].startMs, 2500);
-  get('play-cues').listeners.click();
-  const preview = controls.queue.map(cue => [cue.id, cue.startMs]).sort((a, b) => a[1] - b[1]);
-  assert.deepEqual(scheduleCues(sent.at(-1).cues).map(cue => [cue.id, cue.startMs]), preview);
-
-  const firstBar = get('cue-sequence').children[0].children[1].children.find(child => child.dataset.index === '0');
-  firstBar.listeners.click({ detail: 1 });
-  const detail = get('cue-sequence').children.find(row => row.className.includes('cue-move-detail'));
-  assert.equal(detail.children[0].children[0].children[0].textContent, controls.queue[0].label, 'clicking a bar opens its settings');
-  const remove = detail.children[2].children[1];
-  remove.listeners.click();
-  assert.deepEqual(controls.queue.map(cue => cue.id), ['head_shake', 'eyes_glance_left']);
-});
 
 test('the Chat turn sidebar draws the whole story with live playback, follows the newest turn, and ignores stale replies', async (t) => {
   const elements = new Map();
@@ -322,7 +215,7 @@ test('bedtime locks chat when Steve is due, plays each step, and wakes him with 
   assert.equal(corrected.source, 'It was my cousin.');
 });
 
-test('Dreams keeps the selected version, scene details, and audio preview during refreshes', () => {
+test('Dreams keeps the selected version and an open page’s details during refreshes', () => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -332,7 +225,7 @@ test('Dreams keeps the selected version, scene details, and audio preview during
   const createdAt = '2026-12-05T18:30:00.000Z';
   const dream = (id, title) => ({ id, title, createdAt, dream: 'Somewhere among the stars.', motifs: [], runId: id, turnCount: 12 });
   const scene = { n: 1, image: 'Stars riding a ferry', imageStatus: 'ready', paintedAt: createdAt,
-    lines: 'The stars had their own ferry.', reaction: 'amused', intensity: 3, cues: [], hasVoice: true, voiceMs: 4000 };
+    lines: 'The stars had their own ferry.', reaction: 'amused', intensity: 3 };
   const show = (id, dreamId, shot) => ({ id, dreamId, createdAt, status: 'ready', scenes: [shot] });
   const current = show(5, 3, { ...scene, detailShot: { imageStatus: 'pending', painting: true } });
   const legacy = show(4, 3, scene);
@@ -346,58 +239,27 @@ test('Dreams keeps the selected version, scene details, and audio preview during
   get('dream-version').value = '4';
   get('dream-version').listeners.change();
   const row = get('dream-scenes').children[0];
-  const details = row.children[2];
-  const audio = details.children[2];
+  const [top, , words, details] = row.children;
+  assert.equal(top.children[0].textContent, 'Page 1');
+  assert.equal(words.textContent, 'The stars had their own ferry.', 'the story’s words sit under its pictures');
+  assert.equal(details.children[1].textContent, 'Stars riding a ferry');
   details.open = true;
-  audio.currentTime = 1.5;
-  let pauses = 0;
-  audio.pause = () => { pauses++; };
   assert.equal(row.children[1].children.length, 1, 'older versions keep their single picture');
 
   dreams.state = { ...dreams.state, dreams: [dream(6, 'New dream'), ...dreams.state.dreams],
-    shows: [show(7, 3, scene), current, legacy], playing: { showId: 5, scene: 1, of: 4 } };
+    shows: [show(7, 3, scene), current, legacy] };
   dreams.render();
   assert.equal(get('dream-selected-title').textContent, 'Star ferry', 'new dreams do not steal selection');
   assert.equal(get('dream-version').value, '4', 'new versions do not steal selection');
-  assert.equal(get('dream-stop').hidden, false, 'the playing show can be stopped from another version');
   assert.equal(get('dream-scenes').children[0], row);
-  assert.equal(details.children[2], audio);
   assert.equal(details.open, true);
-  assert.equal(audio.currentTime, 1.5);
-  assert.equal(pauses, 0);
 
   get('dream-archive').children[2].listeners.click();
   assert.equal(get('dream-selected-title').textContent, 'Quieter dream');
-  assert.match(get('dream-show-status').textContent, /No show/);
+  assert.match(get('dream-show-status').textContent, /No storybook/);
   assert.equal(get('dream-version-picker').hidden, true);
-  assert.equal(pauses, 1, 'navigating away stops a local preview');
   get('dream-archive').children[1].listeners.click();
   assert.equal(get('dream-version').value, '4');
-});
-
-test('Dreams disables recording until the local voice engine is ready and keeps saved narration playable', () => {
-  const elements = new Map();
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, new Element());
-    return elements.get(id);
-  };
-  const dreams = new DreamControls({ getElementById: get, createElement: () => new Element() });
-  const show = { id: 1, status: 'needs_voice', scenes: [] };
-  dreams.state = { voiceReady: false };
-  dreams.renderShow(show);
-  const actions = () => get('dream-show-actions').children;
-  const record = () => actions().find(node => node.textContent === 'Record voice');
-  assert.equal(record().disabled, true);
-  assert.ok(actions().some(node => node.textContent.includes('voice engine is unavailable')));
-
-  dreams.state.voiceReady = true;
-  dreams.renderShow(show);
-  assert.equal(record().disabled, false, 'a readiness refresh enables recording for the same show');
-
-  dreams.state.voiceReady = false;
-  dreams.renderShow({ ...show, status: 'ready' });
-  assert.equal(actions().find(node => node.textContent.includes('Play on stage')).disabled, false);
-  assert.equal(get('dream-show-secondary').children.find(node => node.textContent === 'Re-record voice').disabled, true);
 });
 
 test('the memory constellation pulls linked memories together and grows from its neighbors', () => {
@@ -547,7 +409,7 @@ test('clicking a memory opens its card, where links are reviewed, and the list d
   }
 });
 
-test('dreams hang in the sky as moons among their memories, with a card that plays the show', async () => {
+test('dreams hang in the sky as moons among their memories, with a card that opens the storybook', async () => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -592,9 +454,7 @@ test('dreams hang in the sky as moons among their memories, with a card that pla
     assert.match(find(popup, node => node.className === 'memory-dream-when').textContent, /made from 2 memories/);
     const listed = find(popup, node => node.className === 'memory-dream-memories').children.slice(1).map(row => row.textContent);
     assert.deepEqual(listed, ['Checkout fees', 'Auditor']);
-    await find(popup, node => node.textContent === '▶ Watch on stage').listeners.click();
-    assert.deepEqual(calls, [['/api/dreams/shows/6/play', 'POST']]);
-    assert.equal(find(popup, node => node.className === 'subtext memory-dream-status').textContent, 'Playing on the stage ✨');
+    assert.ok(!find(popup, node => node.textContent === '📖 Read the storybook'), 'without the Dreams view there is nowhere to read it');
 
     find(popup, node => node.className === 'memory-dream-memories').children[2].listeners.click();
     assert.equal(graph.selected, 2, 'a memory in the dream card opens that star');
@@ -615,7 +475,8 @@ test('dreams hang in the sky as moons among their memories, with a card that pla
     assert.deepEqual(find(popup, node => node.className === 'memory-dream-motifs').children.map(motif => motif.textContent), ['receipts', 'hold music']);
     const pieceNames = find(popup, node => node.className === 'memory-dream-piece-grid').children.map(card => card.children.at(-1).textContent);
     assert.deepEqual(pieceNames, ['The Auditor', 'Fee Desk']);
-    find(popup, node => node.textContent === 'Open in Dreams & Imagination ↗').listeners.click();
+    assert.ok(!find(popup, node => node.textContent === 'Open in Dreams & Imagination ↗'), 'a storybook button replaces the plain link');
+    find(popup, node => node.textContent === '📖 Read the storybook').listeners.click();
     assert.deepEqual(opened, [8]);
     find(popup, node => node.className === 'memory-popup-expand').listeners.click();
     assert.ok(!find(popup, node => node.className === 'memory-dream-full'), 'and folds back up');
@@ -637,7 +498,7 @@ test('dreams hang in the sky as moons among their memories, with a card that pla
   }
 });
 
-test('the Chat sidebar only shows stage cues observed for the latest reply', () => {
+test('the Chat sidebar shows how Steve felt about his latest reply', () => {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -647,65 +508,16 @@ test('the Chat sidebar only shows stage cues observed for the latest reply', () 
   const sidebar = new SteveSidebar({ getElementById: get, querySelectorAll: () => [], createElement: () => new Element() },
     id => inspected.push(id));
   const current = { role: 'assistant', trace_id: 'latest', trace_number: 10, trace_reaction: 'curiosity', trace_intensity: 3 };
-  const queued = { eventId: 1, cues: [{ label: 'Keen interest', status: 'queued' }] };
-  sidebar.setBrain({ stmTurns: [current], replyPlayback: queued });
+  sidebar.setBrain({ stmTurns: [current] });
+  assert.equal(get('steve-reaction').hidden, false);
   assert.equal(get('steve-reaction-appraisal').textContent, 'Curiosity · 3/5');
-  assert.equal(get('steve-reaction-status').textContent, 'Waiting for the stage…');
-  assert.equal(get('steve-reaction-cues').children.length, 0);
-  sidebar.setPlayback('latest', { eventId: 2, cues: [
-    { label: 'Keen interest', status: 'playing' }, { label: 'Listening lean', status: 'queued' },
-  ] });
-  const display = () => get('steve-reaction-cues').children.map(row => row.children.map(cell => cell.textContent));
-  assert.deepEqual(display(), [['Keen interest', 'Playing']]);
-  sidebar.setPlayback('latest', { eventId: 3, cues: [
-    { label: 'Keen interest', status: 'played' }, { label: 'Listening lean', status: 'interrupted' },
-    { label: 'Go on', status: 'skipped' },
-  ] });
-  sidebar.setBrain({ stmTurns: [current], replyPlayback: queued });
-  sidebar.setPlayback('older', { eventId: 4, cues: [{ label: 'Chuckle', status: 'played' }] });
-  assert.deepEqual(display(), [['Keen interest', 'Played'], ['Listening lean', 'Interrupted']]);
+  assert.equal(get('steve-reaction-turn').textContent, 'Turn #10');
   get('steve-reaction-turn').listeners.click();
   assert.deepEqual(inspected, ['latest']);
-  sidebar.setBrain({ stmTurns: [{ ...current, trace_id: 'next', trace_number: 11 }], replyPlayback: null });
-  assert.deepEqual(display(), []);
-  assert.equal(get('steve-reaction-status').textContent, 'No stage cue played.');
+  sidebar.setBrain({ stmTurns: [{ ...current, trace_id: 'next', trace_number: 11, trace_reaction: null }] });
+  assert.equal(get('steve-reaction-appraisal').hidden, true);
   sidebar.setBrain({ stmTurns: [] });
   assert.equal(get('steve-reaction').hidden, true);
-});
-
-test('stage Mood demo changes only the preview and restores the latest live affect', () => {
-  class DemoElement extends Element {
-    get valueAsNumber() { return Number(this.value); }
-    show() { this.open = true; }
-    close() { this.open = false; }
-  }
-  const document = new Element();
-  const elements = new Map();
-  document.getElementById = id => {
-    if (!elements.has(id)) elements.set(id, new DemoElement());
-    return elements.get(id);
-  };
-  const events = [];
-  const demo = new StageMoodDemo(document, {
-    applyMood: mood => events.push(mood),
-    enterPreview: () => events.push('neutral'),
-    exitPreview: () => events.push('restore pose'),
-  });
-  const baseline = { joy: 0.35, sadness: 0.05, anger: 0.02, anxiety: 0.08, excitement: 0.25, curiosity: 0.4 };
-  demo.setLiveMood({ ...baseline, baseline });
-  document.getElementById('stage-mood-toggle').listeners.click();
-  const excitement = document.getElementById('demo-excitement');
-  excitement.value = '1';
-  excitement.listeners.input();
-  assert.equal(events.at(-1).excitement, 1);
-  const live = { ...baseline, baseline, anger: 0.8 };
-  demo.setLiveMood(live);
-  assert.equal(events.at(-1).anger, baseline.anger);
-  document.getElementById('stage-mood-baseline').listeners.click();
-  assert.equal(events.at(-1).excitement, baseline.excitement);
-  document.getElementById('stage-mood-live').listeners.click();
-  assert.deepEqual(events.slice(-2), ['restore pose', live]);
-  assert.equal(demo.active, false);
 });
 
 test('cockpit streams previews and thinking, keeps controls consistent, and handles interruption', async () => {
@@ -733,14 +545,14 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
     send(payload) { stageCommands.push(JSON.parse(payload)); }
   }
   const ctx = vm.createContext({
-    readSseEvents, PerformanceControls, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, Bedtime, MemoryGraph, memoryLabel,
+    readSseEvents, SteveSidebar, StarterControls, BehaviorControls, DreamControls, TurnDrawer, Bedtime, MemoryGraph, memoryLabel,
     MemoryConversations, appendMemoryEvidence, ConsolidationPanel, SnapshotsPanel, IdentityPanel, ToolsPanel, RickrollPlayer, toolCard, ImaginationPanel, DaydreamDeck, console, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: Socket,
     // Glitter is drawn on a canvas the test page doesn't have; the cockpit only needs its calls to exist.
     initSparkle() {}, setSparkleLevel() {}, sparkleLevel: () => 'off', burstFrom() {}, fireworks() {}, sendToSky() {},
     sparklePage: page => pageSweeps.push(page.dataset.view),
     sparkleOrigin: () => ({ x: 1, y: 1 }), sparkleMotion: (_, cls) => sparkleEvents.push(cls), feelingOf, feelingLabel,
     // The empty-chat line rotates on a timer; the test page gets no timer so nothing keeps running after it.
-    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }), ChatStage: class {}, ChatShots: class { take() { return null; } restore() {} thumbnailFor() { return null; } }, SHOT_MARKER: '📸 (shared a screenshot)',
+    applyMoodTint, newIds, PRESSURE_CAT_TITLES, pressureCatState, chatMascot: doc => chatMascot(doc, { timers: {} }), ChatShots: class { take() { return null; } restore() {} thumbnailFor() { return null; } }, SHOT_MARKER: '📸 (shared a screenshot)',
     location: { protocol: 'http:', host: 'test' }, window: { addEventListener(type, handler) { windowEvents[type] = handler; } },
     document: { getElementById: el, querySelectorAll: () => [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -868,31 +680,8 @@ test('cockpit streams previews and thinking, keeps controls consistent, and hand
   assert.equal(el('nerdstats-panel').hidden, true);
   assert.equal(el('memory-panel').hidden, true);
   assert.equal(el('settings-panel').hidden, false);
-  ctx.showView('reactions');
-  assert.equal(el('settings-panel').hidden, true);
-  assert.equal(el('reactions-panel').hidden, false);
-  assert.equal(el('conversation').hidden, true);
-  vm.runInContext('poseOrder = ["happy"]', ctx);
-  stageCommands.length = 0;
-  windowEvents.keydown({ key: '1' });
-  assert.deepEqual(stageCommands, [], 'a closed pose panel ignores shortcuts');
-  el('pose-settings').open = true;
-  windowEvents.keydown({ key: '1', target: { closest: () => ({}) } });
-  assert.deepEqual(stageCommands, [], 'editing ignores pose shortcuts');
-  windowEvents.keydown({ key: '1' });
-  windowEvents.keydown({ key: 'Escape' });
-  el('burst-btn').listeners.click();
-  assert.deepEqual(stageCommands, [
-    { type: 'set_pose', pose: 'happy', source: 'human' },
-    { type: 'reset_neutral', source: 'human-hotkey' },
-    { type: 'trigger_burst', kind: 'fireworks_joy' },
-  ]);
-  ctx.showView('settings');
-  windowEvents.keydown({ key: '1' });
-  assert.equal(stageCommands.length, 3, 'shortcuts stay on the Stage view');
-  ctx.showView('reactions');
   ctx.showView('starters');
-  assert.equal(el('reactions-panel').hidden, true);
+  assert.equal(el('settings-panel').hidden, true);
   assert.equal(el('conversation').hidden, true);
   assert.equal(el('starters-panel').hidden, false);
   ctx.showView('chat');
@@ -1302,11 +1091,9 @@ test('sparkle reads feelings from reaction ids and starts at Cozy unless motion 
   }
 });
 
-test('ToolsPanel renders the attestation and receipt undo, and no longer draws a music deck', async () => {
+test('ToolsPanel renders the attestation and receipt undo, and draws no music', async () => {
   const markup = fs.readFileSync(new URL('../public/controls.html', import.meta.url), 'utf8');
-  const ids = Array.from(markup.matchAll(/\sid="(tools-whimsy-[^"]+)"/g), match => match[1]);
-  assert.ok(ids.includes('tools-whimsy-card'));
-  assert.equal(ids.length, new Set(ids).size, 'Whimsy controls bind to a single set of IDs');
+  assert.doesNotMatch(markup, /tools-whimsy-/, 'the bed music left with the stage');
 
   const elements = new Map();
   const document = {
@@ -1365,127 +1152,6 @@ test('ToolsPanel renders the attestation and receipt undo, and no longer draws a
     await undoBtn.listeners.click();
     assert.deepEqual(calls.at(-1), { url: '/api/tools/undo', body: { receiptId: 77 } });
     assert.equal(elements.get('tools-receipts').children[0].children[0].children.find(c => c.className?.includes('undo')).textContent, 'Undone');
-  } finally {
-    globalThis.fetch = original;
-  }
-});
-
-test('StageSpeechBubble pages long replies into compact chunks and fades after speaking', () => {
-  const longReply = 'This is the first sentence of a very chatty reply from Steve. Here is a second sentence that keeps going so it definitely passes one hundred forty characters total! And one last punchline.';
-  const chunks = splitSpeechChunks(longReply, 140);
-  assert.ok(chunks.length >= 2);
-  assert.ok(chunks.every(c => c.length <= 140));
-
-  const classes = new Set();
-  const el = {
-    textContent: '',
-    hidden: true,
-    classList: {
-      add: c => classes.add(c),
-      remove: c => classes.delete(c),
-    },
-  };
-  const timers = new Map();
-  let nextId = 1;
-  const gone = [];
-  const bubble = new StageSpeechBubble(el, {
-    onHidden: key => gone.push(key),
-    maxChars: 140,
-    fadeMs: 400,
-    postVoiceMs: 1200,
-    setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id; },
-    clearTimer: id => timers.delete(id),
-  });
-  const fireNext = () => {
-    const [id, entry] = timers.entries().next().value;
-    timers.delete(id);
-    entry.fn();
-  };
-
-  bubble.show(longReply, { key: 'turn-1', speaking: true });
-  assert.equal(el.hidden, false);
-  assert.equal(el.textContent, chunks[0]);
-
-  // Step through remaining chunks while still speaking: bubble stays visible until voice stops.
-  for (let i = 1; i < chunks.length; i++) {
-    fireNext();
-    assert.equal(el.textContent, chunks[i]);
-  }
-  fireNext(); // reaches end of chunks while speaking === true
-  assert.equal(el.hidden, false);
-  assert.equal(timers.size, 0);
-
-  // Voice ends -> schedules postVoiceMs -> fades -> hides.
-  bubble.setSpeaking(false);
-  assert.equal(timers.size, 1);
-  fireNext();
-  assert.equal(classes.has('fading'), true);
-  fireNext();
-  assert.equal(el.hidden, true);
-  assert.equal(classes.has('fading'), false);
-
-  // Routine pose/brain refreshes with the same key do not re-pop the faded bubble.
-  bubble.show(longReply, { key: 'turn-1' });
-  assert.equal(el.hidden, true);
-  assert.deepEqual(gone, ['turn-1'], 'the chat hears once that the reply is done on stage');
-  bubble.show('Next!', { key: 'turn-2' });
-  bubble.show('And again!', { key: 'turn-3' });
-  assert.deepEqual(gone, ['turn-1', 'turn-2'], 'a reply replaced by the next one counts as done');
-});
-
-test('ToolsPanel renders Whimsy bed music state and posts /api/tools/whimsy', async () => {
-  const elements = new Map();
-  const document = {
-    getElementById: id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
-    querySelectorAll: () => [],
-    createElement: () => new Element(),
-  };
-  let state = {
-    ok: true,
-    enabled: true,
-    frozen: false,
-    budget: { turn: 0, perTurn: 4, day: 0, perDay: 200 },
-    deck: { playing: null, paused: false, queue: [], queue_count: 0, volume: 50 },
-    whimsy: { playing: false, phrase: '', genre: 'neo_soul', volume: 35, tempo: null, dreamAutoScore: true },
-    receipts: [],
-  };
-  const calls = [];
-  const original = globalThis.fetch;
-  globalThis.fetch = async (url, options) => {
-    const body = options?.body ? JSON.parse(options.body) : null;
-    calls.push({ url, body });
-    if (url === '/api/tools/whimsy') {
-      state = {
-        ...state,
-        whimsy: {
-          ...state.whimsy,
-          playing: body.action !== 'stop',
-          phrase: body.phrase ?? state.whimsy.phrase,
-          genre: body.genre ?? state.whimsy.genre,
-        },
-      };
-    }
-    return Response.json(state);
-  };
-  try {
-    const panel = new ToolsPanel(document);
-    await panel.load();
-    assert.equal(elements.get('tools-whimsy-now').textContent, 'Quiet');
-    assert.equal(elements.get('tools-whimsy-genre').children.length, 23);
-
-    elements.get('tools-whimsy-phrase').value = 'velvet midnight rain';
-    elements.get('tools-whimsy-genre').value = 'bossa_nova_salon';
-    await elements.get('tools-whimsy-form').listeners.submit({ preventDefault() {} });
-    assert.deepEqual(calls.at(-1), {
-      url: '/api/tools/whimsy',
-      body: { action: 'play', phrase: 'velvet midnight rain', genre: 'bossa_nova_salon' },
-    });
-    assert.match(elements.get('tools-whimsy-now').textContent, /Bossa Nova Salon/);
-    assert.equal(elements.get('tools-whimsy-stop').disabled, false);
-
-    await elements.get('tools-whimsy-stop').listeners.click();
-    assert.deepEqual(calls.at(-1), { url: '/api/tools/whimsy', body: { action: 'stop' } });
-    assert.equal(elements.get('tools-whimsy-now').textContent, 'Quiet');
   } finally {
     globalThis.fetch = original;
   }
@@ -1658,44 +1324,4 @@ test('cockpit charm: his mood tints the art, the token cat gets sleepy, new memo
   tick();
   assert.equal(line.textContent, MASCOT_LINES[1], 'the line rotates');
   assert.match(empty.children.find(child => child.className === 'chat-mascot-peek').innerHTML, /mascot-ear-left/);
-});
-
-test('the stage above the chat exists only while shown, and remembers off or stage', () => {
-  const store = new Map();
-  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
-  const classes = new Set();
-  const panel = { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
-  const holder = { hidden: true, kids: [], innerHTML: '', append(kid) { this.kids.push(kid); } };
-  Object.defineProperty(holder, 'innerHTML', { set() { this.kids = []; }, get: () => '' });
-  const buttons = ['off', 'stage'].map(mode => ({ dataset: { stageMode: mode }, attrs: {}, listeners: {},
-    setAttribute(key, value) { this.attrs[key] = value; }, addEventListener(type, fn) { this.listeners[type] = fn; } }));
-  const doc = { createElement: () => ({ setAttribute() {} }) };
-  const stage = new ChatStage(doc, { panel, holder, buttons, storage });
-  assert.equal(stage.mode, 'off');
-  assert.equal(holder.kids.length, 0, 'no frame, so no render, while off');
-  buttons[1].listeners.click();
-  assert.equal(holder.kids.length, 1);
-  assert.equal(holder.kids[0].src, '/stage?embed', 'the framed stage hides its own overlays');
-  assert.ok(classes.has('has-stage'));
-  assert.equal(buttons[1].attrs['aria-pressed'], 'true');
-  buttons[0].listeners.click();
-  assert.equal(holder.kids.length, 0, 'turning it off removes the frame and its render');
-  assert.equal(holder.hidden, true);
-  buttons[1].listeners.click();
-  const again = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage });
-  assert.equal(again.mode, 'stage', 'the choice is remembered');
-  // The chat history hides over the stage unless 💬 History is on, and that choice is remembered too.
-  const history = { hidden: true, attrs: {}, listeners: {}, setAttribute(key, value) { this.attrs[key] = value; }, addEventListener(type, fn) { this.listeners[type] = fn; } };
-  const tidy = new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, history, storage });
-  assert.equal(history.hidden, false, 'the History switch shows while the stage is on');
-  assert.ok(!classes.has('shows-history'), 'history starts tucked away');
-  history.listeners.click();
-  assert.ok(classes.has('shows-history'));
-  assert.equal(history.attrs['aria-pressed'], 'true');
-  assert.equal(store.get('steve.chat.stageHistory'), 'on');
-  tidy.set('off');
-  assert.equal(history.hidden, true, 'and hides with the stage');
-  store.set('steve.chat.stage', 'peek');
-  assert.equal(new ChatStage(doc, { panel, holder: { hidden: true, kids: [], append(kid) { this.kids.push(kid); } }, buttons, storage }).mode, 'stage',
-    'an old Peek or Stage choice opens as the one Stage layout');
 });

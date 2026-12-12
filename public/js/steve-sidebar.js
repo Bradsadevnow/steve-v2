@@ -1,5 +1,5 @@
 import { feelingLabel } from './feelings.js';
-import { burstFrom, feelingOf } from './sparkle.js';
+import { feelingOf } from './sparkle.js';
 import { MoodPrism } from './mood-prism.js';
 import { MoodUniverse } from './mood-universe.js';
 
@@ -42,8 +42,6 @@ export class SteveSidebar {
     this.reaction = document.getElementById('steve-reaction');
     this.reactionTurn = document.getElementById('steve-reaction-turn');
     this.appraisal = document.getElementById('steve-reaction-appraisal');
-    this.cues = document.getElementById('steve-reaction-cues');
-    this.reactionStatus = document.getElementById('steve-reaction-status');
     this.reactionTurn.addEventListener('click', () => {
       if (this.latestReply) inspectTurn(this.latestReply.trace_id, this.latestReply.trace_number, this.reactionTurn);
     });
@@ -92,19 +90,8 @@ export class SteveSidebar {
 
     const latest = brain.stmTurns?.findLast(turn => turn.role === 'assistant');
     const reply = latest?.trace_id ? latest : null;
-    if (reply?.trace_id === this.latestReply?.trace_id) {
-      this.setPlayback(reply?.trace_id, brain.replyPlayback);
-      return;
-    }
+    if (reply?.trace_id === this.latestReply?.trace_id) return;
     this.latestReply = reply;
-    this.replyPlayback = reply ? brain.replyPlayback : null;
-    this.renderReaction();
-  }
-
-  setPlayback(turnId, playback) {
-    if (!playback || turnId !== this.latestReply?.trace_id
-      || (this.replyPlayback?.eventId ?? 0) >= playback.eventId) return;
-    this.replyPlayback = playback;
     this.renderReaction();
   }
 
@@ -122,31 +109,5 @@ export class SteveSidebar {
       ? [feelingLabel(turn.trace_reaction),
         Number.isFinite(turn.trace_intensity) ? `${turn.trace_intensity}/5` : ''].filter(Boolean).join(' · ')
       : '';
-
-    const labels = { playing: 'Playing', played: 'Played', interrupted: 'Interrupted' };
-    const cues = this.replyPlayback?.cues || [];
-    const observed = cues.filter(cue => Object.hasOwn(labels, cue.status));
-    this.cues.innerHTML = '';
-    // A move that just started playing on the stage pops in.
-    const first = this.shownCues === undefined;
-    const before = this.shownCues ?? new Set();
-    this.shownCues = new Set(observed.map(cue => `${turn.trace_id}:${cue.index}`));
-    for (const cue of observed) {
-      const row = this.document.createElement('li');
-      const name = this.document.createElement('span');
-      name.textContent = cue.label || cue.id;
-      const status = this.document.createElement('span');
-      status.className = 'subtext';
-      status.textContent = labels[cue.status];
-      row.append(name, status);
-      this.cues.append(row);
-      if (!first && !before.has(`${turn.trace_id}:${cue.index}`)) {
-        status.classList.add('is-popping');
-        burstFrom(status, { count: 7, speed: 90, size: 4 });
-      }
-    }
-    this.reactionStatus.textContent = observed.length ? ''
-      : cues.some(cue => cue.status === 'queued') ? 'Waiting for the stage…' : 'No stage cue played.';
-    this.reactionStatus.title = this.replyPlayback?.reason || '';
   }
 }

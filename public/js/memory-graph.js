@@ -819,28 +819,13 @@ export class MemoryGraph {
       list.append(row);
     }
     popup.append(list);
-    if (dream.showId) {
-      const status = this.element('p', 'subtext memory-dream-status');
-      const watch = this.button('▶ Watch on stage', async () => {
-        watch.disabled = true;
-        status.textContent = '';
-        try {
-          const response = await fetch(`/api/dreams/shows/${dream.showId}/play`, { method: 'POST' });
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok || data.ok === false) throw new Error(data.error || 'The show couldn’t start.');
-          status.textContent = 'Playing on the stage ✨';
-        } catch (error) {
-          status.textContent = error.message;
-        } finally {
-          watch.disabled = false;
-        }
-      }, 'btn sm memory-dream-watch');
-      popup.append(watch, status);
+    if (dream.showId && this.openDream) {
+      popup.append(this.button('📖 Read the storybook', () => this.openDream(dream.id), 'btn sm memory-dream-watch'));
     } else if (open) {
-      const label = { queued: 'Show queued', producing: 'Show in the making', failed: 'Show didn’t finish' }[dream.show?.status] || 'No show yet';
+      const label = { queued: 'Storybook queued', producing: 'Storybook in the making', failed: 'Storybook didn’t finish' }[dream.show?.status] || 'No storybook yet';
       popup.append(this.element('p', 'subtext memory-dream-status', label));
     }
-    if (open && this.openDream) {
+    if (open && this.openDream && !dream.showId) {
       popup.append(this.button('Open in Dreams & Imagination ↗', () => this.openDream(dream.id), 'btn sm quiet memory-dream-open'));
     }
     this.placePopup();
